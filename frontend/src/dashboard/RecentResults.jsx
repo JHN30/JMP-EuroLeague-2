@@ -28,8 +28,9 @@ function roundLabel(game, format) {
 
 const LIST_ID = "latest-scores-list";
 
-// `featuredReason` (Upcoming games only) marks the card as Game of the round: a highlighted card with the badge and the
-// reason under the teams; the header keeps the round like every card.
+// `featuredReason` (Upcoming games only) marks the card as Game of the round: a highlighted card whose header shows the badge in
+// place of the round (every card in that panel is the same round), with the reason in its tooltip and for screen readers, so the
+// card stays as tall as the others in the grid.
 export function MatchCard({ game, standingByClubCode, seasonCode, showScore, className = "", featuredReason = null }) {
   const format = useSeasonFormat(seasonCode).data;
   const localEntry = game.localTeam?.clubCode ? standingByClubCode.get(game.localTeam.clubCode) : null;
@@ -44,7 +45,15 @@ export function MatchCard({ game, standingByClubCode, seasonCode, showScore, cla
       {...cardHover}
     >
       <div className="match-card-head">
-        <span>{roundLabel(game, format)}</span>
+        {featuredReason ? (
+          // "Top game" is short enough to sit beside the date on the narrowest card; the tooltip and screen readers get it in full.
+          <span className="match-card-featured-label" title={`Game of the round: ${featuredReason}`}>
+            <span aria-hidden="true">★ Top game</span>
+            <span className="sr-only">Game of the round: {featuredReason}</span>
+          </span>
+        ) : (
+          <span>{roundLabel(game, format)}</span>
+        )}
         <span className={`status-chip ${showScore ? "final" : "upcoming"}`}>
           {showScore ? (isForfeit(game) ? "Forfeit" : "Final") : formatTime(game.scheduledAt)}
         </span>
@@ -75,15 +84,6 @@ export function MatchCard({ game, standingByClubCode, seasonCode, showScore, cla
           {showScore ? <span className="score">{game.roadScore ?? "-"}</span> : null}
         </div>
       </div>
-      {featuredReason ? (
-        <p className="mt-1.5 text-xs tabular-nums">
-          <span className="match-card-featured-label block">
-            <span aria-hidden="true">★ </span>Game of the round
-          </span>
-          <span className="sr-only">: </span>
-          <span className="muted block">{featuredReason}</span>
-        </p>
-      ) : null}
     </MotionLink>
   );
 }

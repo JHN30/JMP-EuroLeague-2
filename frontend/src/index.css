@@ -944,16 +944,24 @@ button {
   color: var(--color-primary);
   font-weight: 700;
 }
+/* The round and the date chip are dimmed; Game of the round's badge, in the round's place, is not. One line, whatever the badge. */
 .match-card-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 0.5rem;
   margin-bottom: 0.5rem;
   font-size: 0.68rem;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+.match-card-head > * {
   opacity: 0.7;
+}
+.match-card-head > .match-card-featured-label {
+  opacity: 1;
 }
 .game-teams {
   display: flex;

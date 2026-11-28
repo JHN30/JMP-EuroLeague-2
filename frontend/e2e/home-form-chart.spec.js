@@ -70,10 +70,15 @@ test("Game of the round is the current round's biggest game, picked once for the
     await expect(featured).toHaveCount(0);
   } else {
     await expect(featured).toHaveCount(1);
-    // The badge and the reason are two lines; screen readers hear "Game of the round: 1st vs 4th · 8-2 vs 7-3".
-    await expect(featured).toContainText(/Game of the round: \d+(st|nd|rd|th) vs \d+(st|nd|rd|th) · \d+-\d+ vs \d+-\d+/);
-    await expect(featured.locator(".match-card-head")).toContainText(`Round ${round}`);
-    const gameCode = Number((await featured.getAttribute("href")).split("/").at(-1));
+    // The "★ Top game" badge takes the round's place in the header; its tooltip and screen readers give
+    // "Game of the round: 1st vs 4th · 8-2 vs 7-3".
+    const badge = featured.locator(".match-card-head .match-card-featured-label");
+    const reason = /Game of the round: \d+(st|nd|rd|th) vs \d+(st|nd|rd|th) · \d+-\d+ vs \d+-\d+/;
+    await expect(badge).toContainText("★ Top game");
+    await expect(badge.locator(".sr-only")).toHaveText(reason);
+    await expect(badge).toHaveAttribute("title", reason);
+    await expect(featured.locator(".match-card-head")).not.toContainText(`Round ${round}`);
+    const gameCode = Number((await featured.getAttribute("href")).split("-").at(-1));
     const pick = roundGames.find((game) => game.gameCode === gameCode);
     expect(pick).toBeTruthy();
     expect(combined(pick)).toBe(most);

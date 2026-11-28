@@ -32,6 +32,41 @@ app.get("/api/health", (req, res) => {
   res.json({ status: "ok", ...healthTarget });
 });
 
+// Where the Live page sends visitors on game days: the separate live-games app. It comes from the server's configuration,
+// never from the request, and needs no database.
+app.get("/api/live", (req, res) => {
+  res.json({ url: ENV.LIVE_URL });
+});
+
+// Whether the live app is awake. Render's free plan answers a sleeping service at once with its own waiting page, so the Live page
+// keeps its own message up and asks here until the app itself answers its health address. Anything else (Render's page, a
+// timeout, a network error) is "not ready", never an error, so the page simply asks again.
+async function liveAppReady(): Promise<boolean> {
+  try {
+    const response = await fetch(new URL("api/health", ENV.LIVE_URL), {
+      headers: { accept: "application/json" },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) return false;
+    const body = (await response.json()) as { status?: unknown } | null;
+    return body?.status === "ok";
+  } catch {
+    return false;
+  }
+}
+
+// Viewers waiting at the same time share one check, so a busy game day sends the live app one request at a time.
+let liveCheck: Promise<boolean> | null = null;
+
+app.get("/api/live/status", async (req, res) => {
+  liveCheck ??= liveAppReady().finally(() => {
+    liveCheck = null;
+  });
+  const ready = await liveCheck;
+  res.setHeader("Cache-Control", "no-store");
+  res.json({ ready });
+});
+
 // The database check, for manual use only; Render does not call it.
 app.get("/api/health/db", async (req, res) => {
   try {

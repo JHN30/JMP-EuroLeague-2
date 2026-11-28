@@ -9,6 +9,7 @@ import { useDefaultSeasonCode } from "./season/useDefaultSeasonCode";
 import { useThemePreference } from "./lib/useThemePreference";
 
 const Dashboard = lazy(() => import("./dashboard/Dashboard"));
+const LivePage = lazy(() => import("./live/LivePage"));
 const SeasonOverviewPage = lazy(() => import("./season/SeasonOverviewPage"));
 const StandingsPage = lazy(() => import("./standings/StandingsPage"));
 const FixturesPage = lazy(() => import("./games/FixturesPage"));
@@ -62,6 +63,7 @@ function App() {
           <Route path="/:seasonCode" element={<SeasonLayout themePreference={themePreference} />}>
             <Route index element={<RedirectTo to="home" relative="route" />} />
             <Route path="home" element={<Dashboard />} />
+            <Route path="live" element={<LivePage />} />
             <Route path="overview" element={<SeasonOverviewPage />} />
             <Route path="standings" element={<StandingsPage />} />
             <Route path="games" element={<FixturesPage />} />

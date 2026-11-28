@@ -38,6 +38,7 @@ Users should not need an account or specialist analytics knowledge. The main exp
 - Team and player comparison: the coming round's games to start from, an overview, the full statistics, rosters, advanced numbers and trend charts
 - A Postseason page that follows the selected season's actual knockout path: historical elimination series, direct Top 16-to-Final Four qualification, best-of-three or best-of-five quarterfinals, or the modern Play-In path. Show recorded results and the champion only once decided; project participants only where the season's verified rules and complete eligible data support them.
 - Navigation that exposes the Postseason and Records views alongside the existing season-scoped pages
+- A Live tab for the current season that opens the separate live-games app on game days and shows upcoming games otherwise
 - Responsive loading, empty, unavailable, and error states for every data-driven page
 - Visible notes for known official corrections, anomalies, and incomplete current-season data
 - Historical season support (feature 34): one verified format definition for ordered stages, source phase mappings, groups, participants, qualification and series rules, optional placement games, and exceptional outcomes. Use it across Home, Overview, Standings and race playback, Games and Game Detail, Teams, Players, Leaders, Compare/head-to-head, Postseason, and existing Records/career views. Preserve official group ranks, distinguish cancellation from missing data, and never infer an official overall rank from group positions.
@@ -149,8 +150,8 @@ Current target architecture:
 
 Environment variables (these are the names the code reads):
 
-- Backend: `DB_URL` (PostgreSQL connection string), `PORT`, `NODE_ENV`, and `FRONTEND_URL` (the single allowed frontend origin, used for CORS; it must be a bare HTTP origin with no path)
-- Local backend: `DB_TARGET=local`, `LOCAL_DB_URL`, and optional `LOCAL_DB_SCHEMA` (default `gold`). Neon remains the default production target. Never open the real `.env` when inspecting configuration.
+- Backend: `DB_URL` (PostgreSQL connection string), `PORT`, `NODE_ENV`, and `FRONTEND_URL` (the single allowed frontend origin, used for CORS; it must be a bare HTTP origin with no path), and `LIVE_URL` (the separate live-games app's public https address; not a secret)
+- Local backend: `DB_TARGET=local`, `LOCAL_DB_URL`, and optional `LOCAL_DB_SCHEMA` (default `gold`). Outside production, optional `LIVE_DEV_URL` (the live app's own dev server, http allowed) replaces `LIVE_URL`. Neon remains the default production target. Never open the real `.env` when inspecting configuration.
 - Frontend build: `VITE_API_URL` (public API base URL; optional, defaults to `http://localhost:3000/api` in local development). It is public, so it must never hold a secret.
 
 Deployment rules:

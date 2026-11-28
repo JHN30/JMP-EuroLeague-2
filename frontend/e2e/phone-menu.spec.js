@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 import { HEIGHT, seasonSlug } from "./support/layout";
 
 // The phone menu (below 640px): its list, its animation, its footer, and the logo link to Home.
-const SECTIONS = ["Home", "Overview", "Standings", "Games", "Teams", "Players", "Leaders", "Records", "Compare", "Postseason"];
+const SECTIONS = ["Home", "Live", "Overview", "Standings", "Games", "Teams", "Players", "Leaders", "Records", "Compare", "Postseason"];
 
 const menuButton = (page) => page.getByRole("button", { name: "Menu" });
 const panel = (page) => page.locator("#site-menu");
@@ -146,7 +146,7 @@ for (const size of [{ width: 320, height: 568 }, { width: 360, height: 640 }, { 
   test.describe(`${size.width}x${size.height}`, () => {
     test.use({ viewport: size });
 
-    test("the open menu fits the screen: ten tabs, the season picker and the theme switch, without scrolling", async ({ page }) => {
+    test("the open menu fits the screen: eleven tabs, the season picker and the theme switch, without scrolling", async ({ page }) => {
       await seasonSlug(page);
       await menuButton(page).click();
       await expect(panel(page)).toBeVisible();

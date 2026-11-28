@@ -837,17 +837,18 @@ button {
   }
 }
 
-/* The phone menu on a screen under 37rem (592px) tall: ten rows and the season footer give a few pixels, so the menu fits without
-   scrolling. On a taller screen the rows keep their 44px; the footer's controls keep 44px everywhere. */
+/* The phone menu on a screen under 37rem (592px) tall: eleven rows and the season footer give a few pixels, so the menu fits
+   without scrolling. The rows drop to 40px and the footer's "Season" label goes (the picker shows the season itself). On a taller
+   screen the rows keep their 44px; the footer's controls keep 44px everywhere. */
 @media (max-height: 37rem) {
   .site-menu-row {
-    min-height: 2.625rem;
+    min-height: 2.5rem;
   }
   .site-menu-footer {
     padding-block: 0.5rem;
   }
   .site-menu-footer .eyebrow {
-    margin-bottom: 0.25rem;
+    display: none;
   }
 }
 

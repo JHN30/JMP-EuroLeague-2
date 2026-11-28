@@ -2,7 +2,7 @@ import dotenv from "dotenv";
 
 dotenv.config();
 
-function required(name: "PORT" | "DB_URL" | "LOCAL_DB_URL" | "FRONTEND_URL"): string {
+function required(name: "PORT" | "DB_URL" | "LOCAL_DB_URL" | "FRONTEND_URL" | "LIVE_URL"): string {
   const value = process.env[name]?.trim();
   if (!value) {
     throw new Error(`${name} is required`);
@@ -27,6 +27,29 @@ function httpOrigin(name: "FRONTEND_URL"): string {
     return url.origin;
   } catch {
     throw new Error(`${name} must be an HTTP origin`);
+  }
+}
+
+// The separate live-games app the Live page sends visitors to: a plain address with no user name or password, as the browser goes
+// there. Production uses LIVE_URL, which must be https. Anywhere else LIVE_DEV_URL, the live app's own dev server (http is fine
+// there), is used when it is set, so development and the browser tests never wake the deployed app.
+function liveUrl(): string {
+  if (process.env.NODE_ENV !== "production") {
+    const devValue = process.env.LIVE_DEV_URL?.trim();
+    if (devValue) return checkedLiveUrl("LIVE_DEV_URL", devValue, ["http:", "https:"]);
+  }
+  return checkedLiveUrl("LIVE_URL", required("LIVE_URL"), ["https:"]);
+}
+
+function checkedLiveUrl(name: "LIVE_URL" | "LIVE_DEV_URL", value: string, protocols: string[]): string {
+  try {
+    const url = new URL(value);
+    if (!protocols.includes(url.protocol) || url.username || url.password) {
+      throw new Error("Invalid live URL");
+    }
+    return url.href;
+  } catch {
+    throw new Error(`${name} must be an ${protocols.length > 1 ? "http or https" : "https"} URL`);
   }
 }
 
@@ -81,4 +104,5 @@ export const ENV = {
   // Only for the local database; Neon keeps its default search_path.
   DB_SCHEMA: DB_TARGET === "local" ? localSchema() : null,
   FRONTEND_URL: httpOrigin("FRONTEND_URL"),
+  LIVE_URL: liveUrl(),
 };

@@ -157,7 +157,7 @@ for (const width of MOBILE_WIDTHS) {
 
       await menu.click();
       await expect(menu).toHaveAttribute("aria-expanded", "true");
-      await expect(sections.getByRole("link")).toHaveCount(10);
+      await expect(sections.getByRole("link")).toHaveCount(11);
       await expect(page.getByRole("combobox", { name: "Selected season" })).toBeVisible();
       await expect(page.getByRole("button", { name: /^Switch to/ })).toBeVisible();
       expect((await header.boundingBox()).height).toBe(48);
@@ -202,7 +202,7 @@ for (const width of MOBILE_WIDTHS) {
       await menu.click();
       await page.setViewportSize({ width: 640, height: HEIGHT });
       await expect(menu).toBeHidden();
-      await expect(page.getByRole("navigation", { name: "Sections" }).getByRole("link")).toHaveCount(10);
+      await expect(page.getByRole("navigation", { name: "Sections" }).getByRole("link")).toHaveCount(11);
     });
   });
 }
@@ -238,14 +238,14 @@ for (const width of TABLET_AND_UP_WIDTHS) {
   test.describe(`${width}px header`, () => {
     test.use({ viewport: { width, height: HEIGHT } });
 
-    test("keeps the ten tabs on one row, without scrolling, under the season picker and theme switch", async ({ page }) => {
+    test("keeps the eleven tabs on one row, without scrolling, under the season picker and theme switch", async ({ page }) => {
       await seasonSlug(page);
       const sections = page.getByRole("navigation", { name: "Sections" });
       const links = sections.getByRole("link");
 
       await expect(page.getByRole("button", { name: "Menu" })).toBeHidden();
       await expect(sections).toHaveCount(1);
-      await expect(links).toHaveCount(10);
+      await expect(links).toHaveCount(11);
       const tops = await links.evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
       expect(new Set(tops).size).toBe(1);
       // The row fits: a few pixels too many for the width would leave it scrolling sideways.

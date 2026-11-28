@@ -189,6 +189,11 @@ PORT=3000
 NODE_ENV=development
 FRONTEND_URL=http://localhost:5173
 
+# The separate live-games app the Live tab opens on game days (an https address; public, not a secret)
+LIVE_URL=https://your-live-app.example.com/
+# Outside production, the live app's own dev server is used instead when this is set (http is fine here)
+LIVE_DEV_URL=http://localhost:5174
+
 # Which database the API reads: "neon" (the default, and what production uses) or "local" (your own PostgreSQL copy for development)
 DB_TARGET="local | neon"
 

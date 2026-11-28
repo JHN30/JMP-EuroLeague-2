@@ -6,6 +6,7 @@ import { usePrefersReducedMotion } from "../lib/usePrefersReducedMotion";
 import IconArrowsExchange from "@tabler/icons-react/dist/esm/icons/IconArrowsExchange.mjs";
 import IconAward from "@tabler/icons-react/dist/esm/icons/IconAward.mjs";
 import IconBallBasketball from "@tabler/icons-react/dist/esm/icons/IconBallBasketball.mjs";
+import IconBroadcast from "@tabler/icons-react/dist/esm/icons/IconBroadcast.mjs";
 import IconChartBar from "@tabler/icons-react/dist/esm/icons/IconChartBar.mjs";
 import IconHome from "@tabler/icons-react/dist/esm/icons/IconHome.mjs";
 import IconLayoutDashboard from "@tabler/icons-react/dist/esm/icons/IconLayoutDashboard.mjs";
@@ -13,14 +14,15 @@ import IconListNumbers from "@tabler/icons-react/dist/esm/icons/IconListNumbers.
 import IconTrophy from "@tabler/icons-react/dist/esm/icons/IconTrophy.mjs";
 import IconUserCircle from "@tabler/icons-react/dist/esm/icons/IconUserCircle.mjs";
 import IconUsersGroup from "@tabler/icons-react/dist/esm/icons/IconUsersGroup.mjs";
-import { TABS } from "./sections";
+import { useSeasonTabs } from "./sections";
 
 const MENU_ID = "site-menu";
 
-// The icon before each tab's label, by the tab's path. Each icon is imported from its own file so the bundle holds only these ten; a
+// The icon before each tab's label, by the tab's path. Each icon is imported from its own file so the bundle holds only these eleven; a
 // tab without one shows its label alone.
 const TAB_ICONS = {
   home: IconHome,
+  live: IconBroadcast,
   overview: IconLayoutDashboard,
   standings: IconListNumbers,
   games: IconBallBasketball,
@@ -51,6 +53,7 @@ const row = { hidden: { opacity: 0, x: -8 }, show: { opacity: 1, x: 0, transitio
 // Below sm the header shows only a bar; the tabs, season picker and theme switch live here.
 export default function SiteMenu({ children }) {
   const { seasonCode } = useParams();
+  const tabs = useSeasonTabs(seasonCode);
   const location = useLocation();
   const reduced = usePrefersReducedMotion();
   const [open, setOpen] = useState(false);
@@ -130,7 +133,7 @@ export default function SiteMenu({ children }) {
                 initial={reduced ? false : "hidden"}
                 animate="show"
               >
-                {TABS.map((tab) => {
+                {tabs.map((tab) => {
                   const Icon = TAB_ICONS[tab.path];
                   return (
                   // One column of rows with a hairline between them.

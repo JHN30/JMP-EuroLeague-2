@@ -15,6 +15,18 @@ export async function getSeasonGames(seasonCode, { limit, offset, status, order,
   return data;
 }
 
+// The separate live-games app's address, from the server's configuration.
+export async function getLiveUrl() {
+  const { data } = await api.get("/live");
+  return data.url;
+}
+
+// Whether the live app is awake yet (`{ ready }`); the server asks it, so Render's waiting page is never shown.
+export async function getLiveStatus() {
+  const { data } = await api.get("/live/status");
+  return data;
+}
+
 export async function getGame(seasonCode, gameCode) {
   const { data } = await api.get(`/seasons/${seasonCode}/games/${gameCode}`);
   return data;

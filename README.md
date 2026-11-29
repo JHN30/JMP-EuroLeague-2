@@ -2,7 +2,7 @@
 
 **JMP EuroLeague** is a data-driven web application for exploring EuroLeague basketball seasons. It brings standings, games, teams, players, leaders, comparisons, and the postseason bracket together in one interactive interface.
 
-**Live App:** https://www.jmpeuroleague.com/
+**Website:** https://www.jmpeuroleague.com/
 
 ---
 
@@ -22,7 +22,7 @@ JMP EuroLeague puts the results, the statistics, and the context around them in 
 
 ## Quick Start
 
-### Use the Live App
+### Use the Website
 1. Open https://www.jmpeuroleague.com/
 2. Explore the pages.
 
@@ -38,6 +38,9 @@ Navigate to Compare to start from the games of the coming round, or to Postseaso
 
 - **Home**  
   Standings, recent results, upcoming games, and statistical leaders at a glance.
+
+- **Live**  
+  On game days, opens the separate live-games app in the same tab, matching your light or dark theme. On other days, shows the upcoming games. Current season only.
 
 - **Standings**  
   Track official rankings, records, form, and advanced views by phase.

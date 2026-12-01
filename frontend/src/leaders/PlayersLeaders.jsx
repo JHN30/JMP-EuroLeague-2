@@ -194,7 +194,7 @@ function FormSection({ seasonCode, phaseCode, openMetric }) {
               {[...climbers, ...fallers].map(({ player, change }) => (
                 <li key={player.personKey} className="border-b border-base-300 last:border-0">
                   <Link to={playerPath(seasonCode, player.personKey, player.playerName)} className="board-row-link flex items-center gap-2 py-2 sm:gap-3 lg:py-1">
-                    <span className={`w-10 text-sm font-bold tabular-nums ${change > 0 ? "text-success" : "text-error"}`}>
+                    <span className={`w-10 flex-none text-right text-sm font-bold tabular-nums ${change > 0 ? "text-success" : "text-error"}`}>
                       {change > 0 ? "▲" : "▼"}
                       {Math.abs(change)}
                     </span>

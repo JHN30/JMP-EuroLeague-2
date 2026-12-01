@@ -79,10 +79,10 @@ export default function RaceSnapshotTable({
       <table className="table race-table">
         <thead>
           <tr>
-            <th><HeaderTip tip="Position after this round">#</HeaderTip></th>
+            <th className="text-right"><HeaderTip tip="Position after this round">#</HeaderTip></th>
             <th>Team</th>
-            <th><HeaderTip tip="Record after this round: wins and losses">W-L</HeaderTip></th>
-            <th><HeaderTip tip="Move: places gained (↑) or lost (↓) since the previous round">Move</HeaderTip></th>
+            <th className="text-right"><HeaderTip tip="Record after this round: wins and losses">W-L</HeaderTip></th>
+            <th className="text-right"><HeaderTip tip="Move: places gained (↑) or lost (↓) since the previous round">Move</HeaderTip></th>
           </tr>
         </thead>
         <tbody>
@@ -97,7 +97,7 @@ export default function RaceSnapshotTable({
                 className={`${tierClass(position, tiers)} ${isFocused ? "outline outline-2 outline-primary" : ""} cursor-pointer`}
                 onClick={() => onFocusClub(isFocused ? null : team.clubCode)}
               >
-                <td>{position ?? "-"}</td>
+                <td className="text-right">{position ?? "-"}</td>
                 <td>
                   <Link
                     to={teamPath(seasonCode, { clubCode: team.clubCode, abbreviatedName: abbreviatedNames?.get(team.clubCode), name: team.clubName })}
@@ -120,8 +120,8 @@ export default function RaceSnapshotTable({
                     </span>
                   </Link>
                 </td>
-                <td className="whitespace-nowrap tabular-nums">{record ? `${record.won}-${record.lost}` : "-"}</td>
-                <td>
+                <td className="whitespace-nowrap text-right">{record ? `${record.won}-${record.lost}` : "-"}</td>
+                <td className="text-right">
                   <MovementIndicator change={change} />
                 </td>
               </m.tr>

@@ -70,13 +70,14 @@ function ZoneRow({ label, lines, teams, subtotal = false }) {
         const line = shotLine(lines[teamIndex], located);
         const isBetter = better === teamIndex;
         return [
-          <td key={`${team?.clubCode}-share`} className="text-center tabular-nums">{line.share}</td>,
-          <td key={`${team?.clubCode}-fg`} className="text-center tabular-nums">
-            <span className={isBetter ? `inline-block rounded px-1 font-bold max-sm:px-0.5 ${TEAM_SHADES[teamIndex]}` : undefined}>
+          <td key={`${team?.clubCode}-share`} className="text-right tabular-nums">{line.share}</td>,
+          <td key={`${team?.clubCode}-fg`} className="text-right tabular-nums">
+            <span className={`inline-block rounded px-1 max-sm:px-0.5${isBetter ? ` font-bold ${TEAM_SHADES[teamIndex]}` : ""}`}>
               {line.fg}
               {isBetter ? <span className="sr-only"> (higher)</span> : null}
             </span>
-            {line.detail ? <span className="muted ml-2 text-xs max-sm:ml-0 max-sm:block">{line.detail}</span> : null}
+            {/* The count keeps its slot when there is none, so the percentage above lines up with the others. */}
+            <span className="muted ml-2 text-xs max-sm:ml-0 max-sm:block sm:inline-block sm:min-w-[2.75rem] sm:text-right">{line.detail ?? ""}</span>
           </td>,
         ];
       })}
@@ -116,8 +117,8 @@ export default function ZoneComparison({ localTeam, roadTeam, shots }) {
             </tr>
             <tr>
               {teams.flatMap(({ team }) => [
-                <th key={`${team?.clubCode}-share`} className="text-center">Share</th>,
-                <th key={`${team?.clubCode}-fg`} className="text-center">FG%</th>,
+                <th key={`${team?.clubCode}-share`} className="text-right">Share</th>,
+                <th key={`${team?.clubCode}-fg`} className="text-right">FG%</th>,
               ])}
             </tr>
           </thead>
@@ -144,7 +145,7 @@ export default function ZoneComparison({ localTeam, roadTeam, shots }) {
               <tr>
                 <td>Location unknown</td>
                 {teams.flatMap(({ team, unlocated: count }) => [
-                  <td key={`${team?.clubCode}-count`} colSpan={2} className="text-center tabular-nums">
+                  <td key={`${team?.clubCode}-count`} colSpan={2} className="text-right tabular-nums">
                     {count === 0 ? DASH : count}
                   </td>,
                 ])}

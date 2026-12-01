@@ -52,7 +52,9 @@ function FixtureTeam({ team, entry, won, showGroup, scorer = null, showForm = fa
           {entry.basic.gamesWon}-{entry.basic.gamesLost}
           {position ? <span className="sr-only"> ({position})</span> : null}
         </span>
-      ) : null}
+      ) : (
+        <span className="fixture-team-record muted" aria-hidden="true">–</span>
+      )}
       {scorer ? <TopScorer scorer={scorer} /> : null}
       {showForm ? <RecentForm entry={entry} /> : null}
     </div>

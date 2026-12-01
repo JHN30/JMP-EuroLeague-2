@@ -67,7 +67,7 @@ function GameRow({ game, standingByClubCode, onPick }) {
           {hasScore ? (
             <>
               <span className="text-sm font-bold tabular-nums">
-                {game.localScore}-{game.roadScore}
+                <span className="inline-block w-[3ch] text-right">{game.localScore}</span>-<span className="inline-block w-[3ch] text-left">{game.roadScore}</span>
               </span>
               <span className="muted text-xs">{formatShortDate(game.scheduledAt)}</span>
             </>

@@ -67,7 +67,7 @@ function EdgeColumn({ row, label, leads, edges, side }) {
                   {edge.stat.label}
                 </span>
                 <span className="flex-none tabular-nums">
-                  <b className="text-primary">#{own.rank}</b> <span className="muted text-xs">vs #{other.rank}</span>
+                  <b className="text-primary inline-block min-w-[3ch] text-right">#{own.rank}</b> <span className="muted text-xs">vs #{other.rank}</span>
                 </span>
               </li>
             );

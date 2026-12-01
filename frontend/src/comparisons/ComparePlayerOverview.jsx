@@ -288,7 +288,7 @@ function FormList({ views, player, label, side, seasonCode }) {
                   <HeaderTip tip={`${stat.full} per game over these ${last.length} games, and the change on the season average`}>{stat.label}</HeaderTip>
                 </dt>
                 <dd className="flex items-baseline gap-1">
-                  <span className="text-lg font-bold tabular-nums">{formatPerGame(average(stat.key))}</span>
+                  <span className="inline-block min-w-12 text-right text-lg font-bold tabular-nums">{formatPerGame(average(stat.key))}</span>
                   <Change value={average(stat.key)} season={statNumber(player?.traditional?.[stat.field])} />
                 </dd>
               </div>
@@ -443,7 +443,7 @@ function MeetingsPanel({ games, entityA, entityB, playerA, playerB, seasonCode }
               <span className={SIDE_TEXT.a}>{formatPerGame(pirOf("a"))}</span> vs <span className={SIDE_TEXT.b}>{formatPerGame(pirOf("b"))}</span>
             </p>
             <p aria-hidden="true" className="muted text-center text-xs">PTS &middot; REB &middot; AST &middot; STL &middot; BLK &middot; PIR</p>
-            <div aria-hidden="true" className="grid grid-cols-2 gap-x-3 px-1 text-xs font-semibold sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
+            <div aria-hidden="true" className="grid grid-cols-2 gap-x-3 px-1 text-xs font-semibold sm:grid-cols-[minmax(0,1fr)_10rem_minmax(0,1fr)]">
               <span className={`sm:text-end ${SIDE_TEXT.a}`}>{nameA}</span>
               <span className="max-sm:hidden" />
               <span className={`text-end sm:text-start ${SIDE_TEXT.b}`}>{nameB}</span>
@@ -461,12 +461,12 @@ function MeetingsPanel({ games, entityA, entityB, playerA, playerB, seasonCode }
                         {formatDate(a.game.scheduledAt)} &middot; {roundOf(a.game)}
                       </span>
                       {/* Below sm the score sits on its own line over the two players' lines; from sm the three share one. */}
-                      <span className="grid grid-cols-2 items-center gap-x-3 text-sm sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
+                      <span className="grid grid-cols-2 items-center gap-x-3 text-sm sm:grid-cols-[minmax(0,1fr)_10rem_minmax(0,1fr)]">
                         <span className="row-start-2 tabular-nums sm:row-start-1 sm:text-end">
                           {lineOf(a)} &middot; {pir(a, "a")}
                         </span>
                         <span className="col-span-2 row-start-1 text-center font-semibold whitespace-nowrap tabular-nums sm:col-span-1 sm:col-start-2">
-                          <span className={a.won ? "font-bold" : "muted font-normal"}>{teamCode(clubA)}</span> {a.clubScore}-{b.clubScore}{" "}
+                          <span className={a.won ? "font-bold" : "muted font-normal"}>{teamCode(clubA)}</span> <span className="inline-block w-[3ch] text-right">{a.clubScore}</span>-<span className="inline-block w-[3ch] text-left">{b.clubScore}</span>{" "}
                           <span className={b.won ? "font-bold" : "muted font-normal"}>{teamCode(clubB)}</span>
                         </span>
                         <span className="row-start-2 text-end tabular-nums sm:col-start-3 sm:row-start-1 sm:text-start">

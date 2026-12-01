@@ -86,7 +86,15 @@ export default function MatchupDetail({ slot, seasonCode }) {
                     <span className="muted">v</span>{" "}
                     <span className={played && game.roadScore > game.localScore ? "font-bold" : ""}>{road?.short ?? game.roadClubCode}</span>
                   </span>
-                  <span className="font-bold tabular-nums">{played ? game.localScore + "-" + game.roadScore : formatTimeOfDay(game.scheduledAt)}</span>
+                  <span className="justify-self-end font-bold tabular-nums">
+                    {played ? (
+                      <>
+                        <span className="inline-block w-[3ch] text-right">{game.localScore}</span>-<span className="inline-block w-[3ch] text-left">{game.roadScore}</span>
+                      </>
+                    ) : (
+                      formatTimeOfDay(game.scheduledAt)
+                    )}
+                  </span>
                 </Link>
                 <CompetitionContext seasonCode={seasonCode} gameCode={game.gameCode} />
               </li>

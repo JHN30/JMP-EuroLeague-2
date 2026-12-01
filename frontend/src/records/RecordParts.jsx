@@ -176,7 +176,7 @@ export function SeasonList({ seasons, overallKey }) {
             <Holder record={record} short />
           </div>
           <div className="flex flex-none flex-wrap items-center justify-end gap-x-2 gap-y-1 max-sm:order-2 sm:flex-col sm:items-end sm:gap-1">
-            <span className="text-lg font-bold tabular-nums">{record.valueText}</span>
+            <span className="text-lg font-bold tabular-nums max-sm:order-last">{record.valueText}</span>
             {setRecord ? (
               <span className={`text-xs font-semibold ${gain === null ? "muted" : "text-success"}`}>{gain === null ? "First record" : `New record ${record.change(gain)}`}</span>
             ) : null}

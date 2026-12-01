@@ -410,9 +410,11 @@ function Scoreboard({ game, teamA, teamB, teamAId }) {
         </span>
         <Crest url={crestOf(game, teamA)} animate={false} className="flex-none size-5" />
       </span>
-      <span className="font-semibold whitespace-nowrap tabular-nums">
-        {isForfeit(game) ? <span className="muted me-1 text-xs font-normal">Forfeit</span> : null}
-        {scoreA ?? "-"}-{scoreB ?? "-"}
+      <span className="flex flex-col items-center font-semibold whitespace-nowrap tabular-nums">
+        <span>
+          <span className="inline-block w-[3ch] text-right">{scoreA ?? "-"}</span>-<span className="inline-block w-[3ch] text-left">{scoreB ?? "-"}</span>
+        </span>
+        {isForfeit(game) ? <span className="muted text-xs font-normal">Forfeit</span> : null}
       </span>
       <span className={`flex min-w-0 items-center gap-1.5 ${winner === "B" ? "text-secondary font-bold" : ""}`}>
         <Crest url={crestOf(game, teamB)} animate={false} className="flex-none size-5" />

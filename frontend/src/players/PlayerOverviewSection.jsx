@@ -127,7 +127,7 @@ function PercentileBars({ axes }) {
         return (
           <li key={axis.key} className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-2 text-sm">
             <span className="flex min-w-0 items-baseline gap-1.5">
-              <span className="truncate font-semibold">{axis.label}</span>
+              <span className="w-28 flex-none truncate font-semibold">{axis.label}</span>
               <span className="muted text-xs tabular-nums whitespace-nowrap">
                 {value} {axis.unit}
               </span>
@@ -328,9 +328,10 @@ function ShotRow({ label, made, attempted, percentage }) {
           <m.div className="h-full rounded-full bg-primary" style={{ width: `${Math.min(100, pct)}%`, transformOrigin: "left" }} {...barFill} />
         ) : null}
       </div>
-      <span className="w-28 text-right text-sm tabular-nums">
-        <b>{formatPercentage(percentage)}</b>
-        <span className="muted ml-1.5 text-xs">
+      {/* Two fixed slots, so the percentage and the made/attempted both line up from row to row. */}
+      <span className="w-32 text-right text-sm tabular-nums">
+        <b className="inline-block w-11 text-right">{formatPercentage(percentage)}</b>
+        <span className="muted ml-1.5 inline-block w-[4.5rem] text-right text-xs">
           {formatPerGame(made)}/{formatPerGame(attempted)}
         </span>
       </span>

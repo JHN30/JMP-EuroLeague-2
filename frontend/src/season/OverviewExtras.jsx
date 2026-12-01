@@ -3,7 +3,7 @@ import { m } from "motion/react";
 import { Link } from "react-router";
 import { getAdvancedLeaders, getSeasonHighs, getSeasonTeams } from "../lib/api";
 import AsyncState from "../lib/AsyncState";
-import { formatDate } from "../lib/format";
+import { formatDate, formatSignedDecimal } from "../lib/format";
 import { isForfeit } from "../lib/forfeit";
 import LeaderPhoto from "../lib/LeaderPhoto";
 import { cardHover, listContainer, listItem } from "../lib/motion";
@@ -36,7 +36,7 @@ export function ClubLabel({ seasonCode, clubCode, tvCodes, fullName }) {
   );
 }
 
-const signed = (value) => `${value > 0 ? "+" : ""}${value.toFixed(1)}`;
+const signed = (value) => formatSignedDecimal(value);
 
 function HighCard({ seasonCode, card }) {
   const label = `${HIGH_LABELS[card.metric] ?? card.label} in a game`;

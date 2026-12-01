@@ -117,18 +117,18 @@ function OverviewTable({ standings, seasonCode, view, showTiers, tierLines, tier
         <tr>
           <th><HeaderTip tip="Position: rank in the standings">#</HeaderTip></th>
           <th>Team</th>
-          <th className="hidden sm:table-cell"><HeaderTip tip={tips.gp}>GP</HeaderTip></th>
-          <th><HeaderTip tip={tips.w}>W</HeaderTip></th>
-          <th><HeaderTip tip={tips.l}>L</HeaderTip></th>
-          <th><HeaderTip tip={tips.pct}>PCT</HeaderTip></th>
-          <th><HeaderTip tip={tips.pf}>PF</HeaderTip></th>
-          <th><HeaderTip tip={tips.pa}>PA</HeaderTip></th>
-          <th><HeaderTip tip={tips.diff}>DIFF</HeaderTip></th>
-          <th><HeaderTip tip="Home record: wins and losses at home">Home</HeaderTip></th>
-          <th><HeaderTip tip="Away record: wins and losses on the road">Away</HeaderTip></th>
-          <th><HeaderTip tip="Last 10: record in the last 10 games">L10</HeaderTip></th>
+          <th className="hidden text-right sm:table-cell"><HeaderTip tip={tips.gp}>GP</HeaderTip></th>
+          <th className="text-right"><HeaderTip tip={tips.w}>W</HeaderTip></th>
+          <th className="text-right"><HeaderTip tip={tips.l}>L</HeaderTip></th>
+          <th className="text-right"><HeaderTip tip={tips.pct}>PCT</HeaderTip></th>
+          <th className="text-right"><HeaderTip tip={tips.pf}>PF</HeaderTip></th>
+          <th className="text-right"><HeaderTip tip={tips.pa}>PA</HeaderTip></th>
+          <th className="text-right"><HeaderTip tip={tips.diff}>DIFF</HeaderTip></th>
+          <th className="text-right"><HeaderTip tip="Home record: wins and losses at home">Home</HeaderTip></th>
+          <th className="text-right"><HeaderTip tip="Away record: wins and losses on the road">Away</HeaderTip></th>
+          <th className="text-right"><HeaderTip tip="Last 10: record in the last 10 games">L10</HeaderTip></th>
           <th><HeaderTip tip="Form: results of the most recent games">Form</HeaderTip></th>
-          <th><HeaderTip tip="Net rating: points scored minus allowed per 100 possessions, for the selected view">Net rtg</HeaderTip></th>
+          <th className="text-right"><HeaderTip tip="Net rating: points scored minus allowed per 100 possessions, for the selected view">Net rtg</HeaderTip></th>
         </tr>
       </thead>
       <AnimatedBody>
@@ -152,20 +152,20 @@ function OverviewTable({ standings, seasonCode, view, showTiers, tierLines, tier
                   <ClubCell entry={entry} seasonCode={seasonCode} shortName={shortNames?.get(entry.clubCode)} />
                   {entry.bestSixth ? <span className="badge badge-xs badge-secondary ml-1 whitespace-nowrap" title="Best sixth-placed club">Best 6th<span className="sr-only">, best sixth-placed club, qualified</span></span> : null}
                 </td>
-                <td className="hidden sm:table-cell">{figures?.gamesPlayed ?? "-"}</td>
-                <td>{figures?.gamesWon ?? "-"}</td>
-                <td>{figures?.gamesLost ?? "-"}</td>
-                <td>{figures?.winPercentage != null ? formatDecimal(figures.winPercentage) : "-"}</td>
-                <td>{formatCount(figures?.pointsFor)}</td>
-                <td>{formatCount(figures?.pointsAgainst)}</td>
-                <td className="font-semibold">{formatSignedDiff(figures?.pointsDifference)}</td>
-                <td>{entry.basic?.homeRecord ?? "-"}</td>
-                <td>{entry.basic?.awayRecord ?? "-"}</td>
-                <td>{entry.basic?.lastTenRecord ?? "-"}</td>
+                <td className="hidden text-right sm:table-cell">{figures?.gamesPlayed ?? "-"}</td>
+                <td className="text-right">{figures?.gamesWon ?? "-"}</td>
+                <td className="text-right">{figures?.gamesLost ?? "-"}</td>
+                <td className="text-right">{figures?.winPercentage != null ? formatDecimal(figures.winPercentage) : "-"}</td>
+                <td className="text-right">{formatCount(figures?.pointsFor)}</td>
+                <td className="text-right">{formatCount(figures?.pointsAgainst)}</td>
+                <td className="text-right font-semibold">{formatSignedDiff(figures?.pointsDifference)}</td>
+                <td className="text-right">{entry.basic?.homeRecord ?? "-"}</td>
+                <td className="text-right">{entry.basic?.awayRecord ?? "-"}</td>
+                <td className="text-right">{entry.basic?.lastTenRecord ?? "-"}</td>
                 <td>
                   <FormCell form={entry.form} />
                 </td>
-                <td className="font-semibold tabular-nums">
+                <td className="text-right font-semibold">
                   {formatSignedDecimal(netByClub?.get(entry.clubCode)?.[VIEW_NET_FIELD[view]])}
                 </td>
               </AnimatedRow>

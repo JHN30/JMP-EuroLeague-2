@@ -202,7 +202,7 @@ function RecentFormList({ seasonCode, games, clubCode }) {
               >
                 {hasScores ? (
                   <>
-                    <span className={`micro-label flex-none ${won ? "text-success" : "text-error"}`}>
+                    <span className={`micro-label w-8 flex-none ${won ? "text-success" : "text-error"}`}>
                       {won ? "Win" : "Loss"}
                     </span>
                     <span className="w-14 flex-none text-right font-semibold tabular-nums">

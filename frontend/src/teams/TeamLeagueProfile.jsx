@@ -21,7 +21,7 @@ function ProfileRow({ metric, own, standing }) {
           <HeaderTip tip={metric.tip}>{metric.label}</HeaderTip>
         </span>
         <span className="flex items-baseline gap-2 lg:order-3 lg:flex-none">
-          <span className="font-semibold tabular-nums">{metric.format(own[metric.field])}</span>
+          <span className="inline-block min-w-12 text-right font-semibold tabular-nums">{metric.format(own[metric.field])}</span>
           <span className={`w-10 text-right text-xs font-bold tabular-nums ${tier.text}`}>{ordinal(standing.rank)}</span>
         </span>
       </div>

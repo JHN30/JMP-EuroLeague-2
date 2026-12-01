@@ -80,7 +80,7 @@ export function TeamTag({ code, name, tvCode, crestUrl, compact = false }) {
 
 // Places gained (positive) or lost since the latest round, or nothing when there is no earlier rank.
 export function Movement({ change }) {
-  if (change === null || change === undefined) return null;
+  if (change === null || change === undefined) return <span aria-hidden="true" className="w-8" />;
   if (change === 0) return <span className="muted w-8 text-center text-xs" title="Same place as before the latest round">–</span>;
   const up = change > 0;
   return (

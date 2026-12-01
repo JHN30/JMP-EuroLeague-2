@@ -209,9 +209,9 @@ function SeasonTable({ lines, cardsByCode, averages, totals, phase, currentSeaso
               <tr>
                 <th>Season</th>
                 <th>Team</th>
-                <th>Age</th>
+                <th className="text-right">Age</th>
                 {columns.map((column) => (
-                  <th key={column.key} title={column.title}>
+                  <th key={column.key} title={column.title} className="text-right">
                     {column.label}
                   </th>
                 ))}
@@ -244,9 +244,9 @@ function SeasonTable({ lines, cardsByCode, averages, totals, phase, currentSeaso
                     <td>
                       <ClubCrests registrations={cardsByCode.get(line.seasonCode).registrations} />
                     </td>
-                    <td className="tabular-nums">{line.age ?? "—"}</td>
+                    <td className="text-right tabular-nums">{line.age ?? "—"}</td>
                     {columns.map((column) => (
-                      <td key={column.key} className="whitespace-nowrap tabular-nums">
+                      <td key={column.key} className="whitespace-nowrap text-right tabular-nums">
                         {column.cell(line)}
                       </td>
                     ))}
@@ -261,7 +261,7 @@ function SeasonTable({ lines, cardsByCode, averages, totals, phase, currentSeaso
                   <td />
                   <td />
                   {columns.map((column) => (
-                    <td key={column.key} className="whitespace-nowrap tabular-nums">
+                    <td key={column.key} className="whitespace-nowrap text-right tabular-nums">
                       {column.career({ averages, totals })}
                     </td>
                   ))}

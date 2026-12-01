@@ -391,7 +391,7 @@ function RosterTable({ registrations, statsByPersonKey, seasonCode, clubCode }) 
                 {group.columns.map((column) => {
                   const direction = sort?.key === column.key ? sort.direction : null;
                   return (
-                    <th key={column.key} aria-sort={direction ?? undefined} className="whitespace-nowrap">
+                    <th key={column.key} aria-sort={direction ?? undefined} className="whitespace-nowrap text-right">
                       <button type="button" className="cursor-pointer whitespace-nowrap hover:text-primary" title={column.title} onClick={() => sortBy(column)}>
                         {column.label}
                         <span className="sr-only"> ({column.title})</span>
@@ -445,11 +445,11 @@ function RosterTable({ registrations, statsByPersonKey, seasonCode, clubCode }) 
                     {group.position ? <td>{entry.positionName ?? formatMissing(null)}</td> : null}
                     {group.columns.map((column) =>
                       column.bar ? (
-                        <StatBarCell key={column.key} widthPct={barScales[column.key](column.get(context))}>
+                        <StatBarCell key={column.key} widthPct={barScales[column.key](column.get(context))} className="text-right">
                           <span className="text-primary font-semibold tabular-nums">{cellText(column, context)}</span>
                         </StatBarCell>
                       ) : (
-                        <td key={column.key} className="tabular-nums">
+                        <td key={column.key} className="text-right tabular-nums">
                           {cellText(column, context)}
                         </td>
                       ),

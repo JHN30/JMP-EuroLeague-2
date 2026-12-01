@@ -100,13 +100,13 @@ export default function MarginsView({ standings, seasonCode, shortNames, results
                 <tr>
                   <th><HeaderTip tip="Position: rank in the standings">#</HeaderTip></th>
                   <th>Team</th>
-                  <th className="group-start wrap-head"><HeaderTip tip="Average margin: points won or lost by, per game">Avg margin</HeaderTip></th>
-                  <th className="wrap-head"><HeaderTip tip="Average win margin: points won by, in wins">Avg win</HeaderTip></th>
-                  <th className="wrap-head"><HeaderTip tip="Average loss margin: points lost by, in losses">Avg loss</HeaderTip></th>
+                  <th className="group-start wrap-head text-right"><HeaderTip tip="Average margin: points won or lost by, per game">Avg margin</HeaderTip></th>
+                  <th className="wrap-head text-right"><HeaderTip tip="Average win margin: points won by, in wins">Avg win</HeaderTip></th>
+                  <th className="wrap-head text-right"><HeaderTip tip="Average loss margin: points lost by, in losses">Avg loss</HeaderTip></th>
                   <th className="group-start"><HeaderTip tip="Margin of every game, oldest first: up is a win, down a loss">Season, game by game</HeaderTip></th>
-                  <th className="wrap-head"><HeaderTip tip="Biggest win: largest winning margin">Biggest win</HeaderTip></th>
-                  <th className="wrap-head"><HeaderTip tip="Biggest loss: largest losing margin">Biggest loss</HeaderTip></th>
-                  <th className="wrap-head"><HeaderTip tip="Close games: record when decided by 3 points or fewer">Close (≤3)</HeaderTip></th>
+                  <th className="wrap-head text-right"><HeaderTip tip="Biggest win: largest winning margin">Biggest win</HeaderTip></th>
+                  <th className="wrap-head text-right"><HeaderTip tip="Biggest loss: largest losing margin">Biggest loss</HeaderTip></th>
+                  <th className="wrap-head text-right"><HeaderTip tip="Close games: record when decided by 3 points or fewer">Close (≤3)</HeaderTip></th>
                 </tr>
               </thead>
               <AnimatedBody>
@@ -118,15 +118,15 @@ export default function MarginsView({ standings, seasonCode, shortNames, results
                     <td>
                       <ClubCell entry={entry} seasonCode={seasonCode} shortName={shortNames?.get(entry.clubCode)} />
                     </td>
-                    <td className="group-start tabular-nums font-semibold">{stats ? formatSignedDecimal(stats.avgMargin) : "—"}</td>
-                    <td className="tabular-nums">{stats ? formatSignedDecimal(stats.avgWin) : "—"}</td>
-                    <td className="tabular-nums">{stats ? formatSignedDecimal(stats.avgLoss) : "—"}</td>
+                    <td className="group-start text-right font-semibold">{stats ? formatSignedDecimal(stats.avgMargin) : "—"}</td>
+                    <td className="text-right">{stats ? formatSignedDecimal(stats.avgWin) : "—"}</td>
+                    <td className="text-right">{stats ? formatSignedDecimal(stats.avgLoss) : "—"}</td>
                     <td className="group-start">
                       <MarginStrip games={games} clubName={entry.clubName ?? entry.clubCode} maxMargin={maxMargin} />
                     </td>
-                    <td className="tabular-nums">{stats ? formatSignedDecimal(stats.biggestWin, 0) : "—"}</td>
-                    <td className="tabular-nums">{stats ? formatSignedDecimal(stats.biggestLoss, 0) : "—"}</td>
-                    <td title="Games decided by 3 points or fewer">{stats ? <RecordBar record={stats.close} label="Close games" /> : "—"}</td>
+                    <td className="text-right">{stats ? formatSignedDecimal(stats.biggestWin, 0) : "—"}</td>
+                    <td className="text-right">{stats ? formatSignedDecimal(stats.biggestLoss, 0) : "—"}</td>
+                    <td className="text-right" title="Games decided by 3 points or fewer">{stats ? <RecordBar record={stats.close} label="Close games" /> : "—"}</td>
                   </AnimatedRow>
                 ))}
               </AnimatedBody>
@@ -171,9 +171,9 @@ export default function MarginsView({ standings, seasonCode, shortNames, results
                       ))}
                     </svg>
                   </th>
-                  <th><HeaderTip tip="Wins: actual wins this season">Wins</HeaderTip></th>
-                  <th><HeaderTip tip="Expected wins: wins the points scored and allowed suggest">Expected</HeaderTip></th>
-                  <th className="sm:hidden"><HeaderTip tip="Difference: wins minus expected wins. Green means more wins than the scoring suggests">Diff</HeaderTip></th>
+                  <th className="text-right"><HeaderTip tip="Wins: actual wins this season">Wins</HeaderTip></th>
+                  <th className="text-right"><HeaderTip tip="Expected wins: wins the points scored and allowed suggest">Expected</HeaderTip></th>
+                  <th className="text-right sm:hidden"><HeaderTip tip="Difference: wins minus expected wins. Green means more wins than the scoring suggests">Diff</HeaderTip></th>
                 </tr>
               </thead>
               <AnimatedBody>
@@ -188,9 +188,9 @@ export default function MarginsView({ standings, seasonCode, shortNames, results
                     <td className="group-start hidden sm:table-cell">
                       <ExpectedWins wins={wins} expected={expected} low={low} high={high} clubName={entry.clubName ?? entry.clubCode} />
                     </td>
-                    <td className="tabular-nums">{wins}</td>
-                    <td className="tabular-nums">{formatDecimal(expected)}</td>
-                    <td className={`font-semibold tabular-nums sm:hidden ${wins - expected >= 0 ? "text-success" : "text-error"}`}>
+                    <td className="text-right">{wins}</td>
+                    <td className="text-right">{formatDecimal(expected)}</td>
+                    <td className={`text-right font-semibold sm:hidden ${wins - expected >= 0 ? "text-success" : "text-error"}`}>
                       {formatSignedDecimal(wins - expected)}
                     </td>
                   </AnimatedRow>
@@ -215,7 +215,7 @@ export default function MarginsView({ standings, seasonCode, shortNames, results
                 <th><HeaderTip tip="Position: rank in the standings">#</HeaderTip></th>
                 <th>Team</th>
                 {CATEGORIES.map((category, index) => (
-                  <th key={category.key} className={index === 0 ? "group-start" : undefined}>
+                  <th key={category.key} className={index === 0 ? "group-start text-right" : "text-right"}>
                     <HeaderTip tip={`${category.label}: record in games with more than the opponent`}>
                       {category.label}
                     </HeaderTip>
@@ -233,7 +233,7 @@ export default function MarginsView({ standings, seasonCode, shortNames, results
                     <ClubCell entry={entry} seasonCode={seasonCode} shortName={shortNames?.get(entry.clubCode)} />
                   </td>
                   {CATEGORIES.map((category, index) => (
-                    <td key={category.key} className={index === 0 ? "group-start" : undefined}>
+                    <td key={category.key} className={index === 0 ? "group-start text-right" : "text-right"}>
                       <RecordBar record={figures.categories[category.key]} label={category.label} />
                     </td>
                   ))}
@@ -243,7 +243,7 @@ export default function MarginsView({ standings, seasonCode, shortNames, results
                 <td />
                 <td>Whole league</td>
                 {CATEGORIES.map((category, index) => (
-                  <td key={category.key} className={index === 0 ? "group-start" : undefined}>
+                  <td key={category.key} className={index === 0 ? "group-start text-right" : "text-right"}>
                     <RecordBar record={league[category.key]} label={`League, ${category.label}`} />
                   </td>
                 ))}

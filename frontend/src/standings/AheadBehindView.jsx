@@ -159,11 +159,11 @@ export default function AheadBehindView({ standings, seasonCode, shortNames, res
                     <tr>
                       <th><HeaderTip tip="Position: rank in the standings">#</HeaderTip></th>
                       <th>Team</th>
-                      <th className="group-start"><HeaderTip tip="First quarter: average margin in it">Q1</HeaderTip></th>
-                      <th><HeaderTip tip="Second quarter: average margin in it">Q2</HeaderTip></th>
-                      <th><HeaderTip tip="Third quarter: average margin in it">Q3</HeaderTip></th>
-                      <th><HeaderTip tip="Fourth quarter: average margin in it">Q4</HeaderTip></th>
-                      <th className="group-start"><HeaderTip tip="Final margin: average over the whole game, overtime included">Final</HeaderTip></th>
+                      <th className="group-start text-right"><HeaderTip tip="First quarter: average margin in it">Q1</HeaderTip></th>
+                      <th className="text-right"><HeaderTip tip="Second quarter: average margin in it">Q2</HeaderTip></th>
+                      <th className="text-right"><HeaderTip tip="Third quarter: average margin in it">Q3</HeaderTip></th>
+                      <th className="text-right"><HeaderTip tip="Fourth quarter: average margin in it">Q4</HeaderTip></th>
+                      <th className="group-start text-right"><HeaderTip tip="Final margin: average over the whole game, overtime included">Final</HeaderTip></th>
                     </tr>
                   </thead>
                   <AnimatedBody>
@@ -186,7 +186,7 @@ export default function AheadBehindView({ standings, seasonCode, shortNames, res
                             —
                           </td>
                         )}
-                        <td className="group-start tabular-nums font-semibold">{stats ? formatSignedDecimal(stats.avgMargin) : "—"}</td>
+                        <td className="group-start text-right font-semibold">{stats ? formatSignedDecimal(stats.avgMargin) : "—"}</td>
                       </AnimatedRow>
                     ))}
                   </AnimatedBody>
@@ -247,11 +247,11 @@ export default function AheadBehindView({ standings, seasonCode, shortNames, res
                 <tr>
                   <th><HeaderTip tip="Position: rank in the standings">#</HeaderTip></th>
                   <th>Team</th>
-                  <th className="group-start wrap-head"><HeaderTip tip="Lead changes: times the lead swapped, per game">Lead changes</HeaderTip></th>
-                  <th className="wrap-head"><HeaderTip tip="Biggest lead: largest lead of the season, in points">Biggest lead</HeaderTip></th>
+                  <th className="group-start wrap-head text-right"><HeaderTip tip="Lead changes: times the lead swapped, per game">Lead changes</HeaderTip></th>
+                  <th className="wrap-head text-right"><HeaderTip tip="Biggest lead: largest lead of the season, in points">Biggest lead</HeaderTip></th>
                   <th className="group-start wrap-head"><HeaderTip tip="Share of the game spent leading, tied and trailing">Time leading / tied / trailing</HeaderTip></th>
-                  <th className="group-start wrap-head"><HeaderTip tip="Record when leading at half-time">Leading at half, won</HeaderTip></th>
-                  <th className="wrap-head"><HeaderTip tip="Record when trailing at half-time">Trailing at half, won</HeaderTip></th>
+                  <th className="group-start wrap-head text-right"><HeaderTip tip="Record when leading at half-time">Leading at half, won</HeaderTip></th>
+                  <th className="wrap-head text-right"><HeaderTip tip="Record when trailing at half-time">Trailing at half, won</HeaderTip></th>
                 </tr>
               </thead>
               <AnimatedBody>
@@ -265,15 +265,15 @@ export default function AheadBehindView({ standings, seasonCode, shortNames, res
                       <td>
                         <ClubCell entry={entry} seasonCode={seasonCode} shortName={shortNames?.get(entry.clubCode)} />
                       </td>
-                      <td className="group-start tabular-nums">{flow?.leadChangesPerGame != null ? flow.leadChangesPerGame.toFixed(1) : "—"}</td>
-                      <td className="tabular-nums">{flow?.largestLead ?? "—"}</td>
+                      <td className="group-start text-right">{flow?.leadChangesPerGame != null ? flow.leadChangesPerGame.toFixed(1) : "—"}</td>
+                      <td className="text-right">{flow?.largestLead ?? "—"}</td>
                       <td className="group-start">
                         {gameFlowQuery.isPending ? <span className="muted">…</span> : <TimeInFront flow={flow} />}
                       </td>
-                      <td className="group-start">
+                      <td className="group-start text-right">
                         <RecordBar record={halfTime.lead} label="Leading at half-time" />
                       </td>
-                      <td>
+                      <td className="text-right">
                         <RecordBar record={halfTime.trail} label="Trailing at half-time" />
                       </td>
                     </AnimatedRow>

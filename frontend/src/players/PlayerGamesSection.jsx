@@ -328,10 +328,10 @@ function SplitTable({ views }) {
 // A number with a thin bar under it, scaled to the games shown (the bar only from 640px).
 function BarNumber({ value, widthPct, className, title }) {
   return (
-    <td className="tabular-nums" title={title}>
+    <td className="text-right tabular-nums" title={title}>
       <span className={className}>{Math.round(value)}</span>
       {widthPct === null ? null : (
-        <span aria-hidden="true" className="bar-line mt-1 block h-0.5 w-10 rounded-full bg-base-300 max-sm:hidden">
+        <span aria-hidden="true" className="bar-line mt-1 ml-auto block h-0.5 w-10 rounded-full bg-base-300 max-sm:hidden">
           <span className="block h-full rounded-full bg-primary/80" style={{ width: `${widthPct}%` }} />
         </span>
       )}
@@ -363,7 +363,7 @@ function AdvancedCell({ view, column, best }) {
   const value = shortGame ? null : raw;
   return (
     <td
-      className={`tabular-nums ${best ? "font-bold text-primary" : ""}`}
+      className={`text-right tabular-nums ${best ? "font-bold text-primary" : ""}`}
       title={shortGame ? "Game PER is shown from 10 minutes played" : best ? "Best game score shown" : undefined}
     >
       {column.format(value)}
@@ -447,29 +447,29 @@ function GameTable({ views, highs, seasonCode }) {
               <tr>
                 <th className="max-sm:px-1.5">Opponent</th>
                 <th>Result</th>
-                <th>MIN</th>
+                <th className="text-right">MIN</th>
                 {advancedView ? (
                   ADVANCED_COLUMNS.map((column) => (
-                    <th key={column.key}>
+                    <th key={column.key} className="text-right">
                       <HeaderTip tip={ADVANCED_TIPS[column.label]}>{column.label}</HeaderTip>
                     </th>
                   ))
                 ) : (
                   <>
-                    <th>PTS</th>
-                    <th>REB</th>
-                    <th>AST</th>
-                    <th>STL</th>
-                    <th>BLK</th>
-                    <th>TO</th>
-                    <th>FG</th>
-                    <th>2P</th>
-                    <th>3P</th>
-                    <th>FT</th>
-                    <th>PF</th>
-                    <th>FD</th>
-                    <th>PIR</th>
-                    <th>+/-</th>
+                    <th className="text-right">PTS</th>
+                    <th className="text-right">REB</th>
+                    <th className="text-right">AST</th>
+                    <th className="text-right">STL</th>
+                    <th className="text-right">BLK</th>
+                    <th className="text-right">TO</th>
+                    <th className="text-right">FG</th>
+                    <th className="text-right">2P</th>
+                    <th className="text-right">3P</th>
+                    <th className="text-right">FT</th>
+                    <th className="text-right">PF</th>
+                    <th className="text-right">FD</th>
+                    <th className="text-right">PIR</th>
+                    <th className="text-right">+/-</th>
                   </>
                 )}
               </tr>
@@ -503,11 +503,11 @@ function GameTable({ views, highs, seasonCode }) {
                   </td>
                   <td className="whitespace-nowrap">
                     <ResultBadge won={view.won ?? null} className="mr-1.5" />
-                    <span className="tabular-nums">
+                    <span className="inline-block min-w-[3.25rem] text-right tabular-nums">
                       {view.clubScore}-{view.opponentScore}
                     </span>
                   </td>
-                  <td className="tabular-nums">{formatMinutes(view.seconds)}</td>
+                  <td className="text-right tabular-nums">{formatMinutes(view.seconds)}</td>
                   {advancedView ? (
                     ADVANCED_COLUMNS.map((column) => (
                       <AdvancedCell
@@ -520,29 +520,29 @@ function GameTable({ views, highs, seasonCode }) {
                   ) : (
                     <>
                       <BarNumber value={view.pts} widthPct={ptsScale(view.pts)} className={high(view, "pts") || "font-semibold"} title={high(view, "pts") ? "Season high" : undefined} />
-                      <td className="tabular-nums whitespace-nowrap" title={`${Math.round(view.oreb)} offensive, ${Math.round(view.dreb)} defensive`}>
+                      <td className="text-right tabular-nums whitespace-nowrap" title={`${Math.round(view.oreb)} offensive, ${Math.round(view.dreb)} defensive`}>
                         <span className={high(view, "reb")}>{Math.round(view.reb)}</span>
                         <span className="muted block text-[0.65rem]">
                           {Math.round(view.oreb)}+{Math.round(view.dreb)}
                         </span>
                       </td>
-                      <td className={`tabular-nums ${high(view, "ast")}`} title={high(view, "ast") ? "Season high" : undefined}>
+                      <td className={`text-right tabular-nums ${high(view, "ast")}`} title={high(view, "ast") ? "Season high" : undefined}>
                         {Math.round(view.ast)}
                       </td>
-                      <td className="tabular-nums">{Math.round(view.stl)}</td>
-                      <td className="tabular-nums">{Math.round(view.blk)}</td>
-                      <td className="tabular-nums">{Math.round(view.tov)}</td>
-                      <td className="tabular-nums whitespace-nowrap">
+                      <td className="text-right tabular-nums">{Math.round(view.stl)}</td>
+                      <td className="text-right tabular-nums">{Math.round(view.blk)}</td>
+                      <td className="text-right tabular-nums">{Math.round(view.tov)}</td>
+                      <td className="text-right tabular-nums whitespace-nowrap">
                         {view.fgm}/{view.fga}
                         <span className="muted block text-[0.65rem]">{view.fgPct === null ? "—" : `${formatDecimal(view.fgPct)}%`}</span>
                       </td>
-                      <td className="tabular-nums whitespace-nowrap">{view.two}</td>
-                      <td className="tabular-nums whitespace-nowrap">{view.three}</td>
-                      <td className="tabular-nums whitespace-nowrap">{view.ft}</td>
-                      <td className="tabular-nums">{Math.round(view.pf)}</td>
-                      <td className="tabular-nums">{Math.round(view.fd)}</td>
+                      <td className="text-right tabular-nums whitespace-nowrap">{view.two}</td>
+                      <td className="text-right tabular-nums whitespace-nowrap">{view.three}</td>
+                      <td className="text-right tabular-nums whitespace-nowrap">{view.ft}</td>
+                      <td className="text-right tabular-nums">{Math.round(view.pf)}</td>
+                      <td className="text-right tabular-nums">{Math.round(view.fd)}</td>
                       <BarNumber value={view.pir} widthPct={pirScale(view.pir)} className={high(view, "pir") || "font-semibold"} title={high(view, "pir") ? "Season high" : undefined} />
-                      <td className="tabular-nums">{view.plusMinus === null ? "—" : formatSignedDecimal(view.plusMinus, 0)}</td>
+                      <td className="text-right tabular-nums">{view.plusMinus === null ? "—" : formatSignedDecimal(view.plusMinus, 0)}</td>
                     </>
                   )}
                 </m.tr>

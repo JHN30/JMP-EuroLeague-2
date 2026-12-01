@@ -47,11 +47,11 @@ export function PeriodTable({ periodScores, localTeam, roadTeam, forfeit = false
           <tr>
             <th>Team</th>
             {periodNumbers.map((periodNumber) => (
-              <th key={periodNumber} className="text-center">
+              <th key={periodNumber} className="text-right">
                 {formatPeriod(periodNumber)}
               </th>
             ))}
-            <th className="text-center">Total</th>
+            <th className="text-right">Total</th>
           </tr>
         </thead>
         <tbody>
@@ -60,11 +60,11 @@ export function PeriodTable({ periodScores, localTeam, roadTeam, forfeit = false
           <tr>
             <td className="muted lg:text-sm">Margin</td>
             {margins.map((margin, index) => (
-              <td key={periodNumbers[index]} className="muted text-center tabular-nums lg:text-sm">
+              <td key={periodNumbers[index]} className="muted text-right tabular-nums lg:text-sm">
                 {margin == null ? "-" : formatSignedDiff(margin)}
               </td>
             ))}
-            <td className="muted text-center tabular-nums lg:text-sm">
+            <td className="muted text-right tabular-nums lg:text-sm">
               {localTotal != null && roadTotal != null ? formatSignedDiff(localTotal - roadTotal) : formatMissing(null)}
             </td>
           </tr>
@@ -93,11 +93,11 @@ function TeamRow({ team, scores, otherScores, total, otherTotal, periodNumbers }
         </span>
       </td>
       {scores.map((score, index) => (
-        <td key={periodNumbers[index]} className={`text-center tabular-nums lg:text-lg ${beats(score, otherScores[index]) ? "font-bold" : ""}`}>
+        <td key={periodNumbers[index]} className={`text-right tabular-nums lg:text-lg ${beats(score, otherScores[index]) ? "font-bold" : ""}`}>
           {score ?? "-"}
         </td>
       ))}
-      <td className={`text-center tabular-nums lg:text-lg ${wonGame ? "font-bold text-primary" : ""}`}>{formatMissing(total)}</td>
+      <td className={`text-right tabular-nums lg:text-lg ${wonGame ? "font-bold text-primary" : ""}`}>{formatMissing(total)}</td>
     </tr>
   );
 }

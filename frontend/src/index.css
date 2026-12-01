@@ -1160,10 +1160,11 @@ button {
 .fixture-card:hover {
   border-color: var(--color-primary);
 }
+/* Both clubs start at the top, so their crests line up when one name wraps to two lines; the score stays centred. */
 .fixture-card-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  align-items: center;
+  align-items: start;
   gap: 0.75rem;
 }
 .fixture-team {
@@ -1194,6 +1195,7 @@ button {
   opacity: 0.65;
 }
 .fixture-center {
+  align-self: center;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1787,15 +1789,25 @@ button {
   color: var(--color-primary);
   opacity: 1;
 }
-/* Home's team and player cards: the text fills the card's height and the number (with its season line) sits at the foot, so a
-   label or name that wraps to two lines doesn't push one card's number below its neighbours'. */
-.home-chips .kpi-chip {
+/* Home's team and player cards, Standings' KPI cards and the Season overview's hero, leader and season-high cards: the text
+   fills the card's height and the number (with its note) sits at the foot, so a label or name that wraps to two lines doesn't
+   push one card's number below its neighbours'. */
+.home-chips .kpi-chip,
+.kpi-strip-5 .kpi-chip,
+.season-hero-kpis .kpi-chip,
+.season-leaders-grid .kpi-chip {
   align-items: stretch;
 }
-.home-chips .kpi-chip-body {
+.home-chips .kpi-chip-body,
+.kpi-strip-5 .kpi-chip-body,
+.season-hero-kpis .kpi-chip-body,
+.season-leaders-grid .kpi-chip-body {
   flex: 1 1 auto;
 }
-.home-chips .kpi-chip .kpi-chip-body > .value {
+.home-chips .kpi-chip .kpi-chip-body > .value,
+.kpi-strip-5 .kpi-chip .kpi-chip-body > .value,
+.season-hero-kpis .kpi-chip .kpi-chip-body > .value,
+.season-leaders-grid .kpi-chip .kpi-chip-body > .value {
   margin-top: auto;
   padding-top: 0.3rem;
 }
@@ -2102,6 +2114,7 @@ button {
   min-width: 4.3rem;
 }
 .record-bar-num {
+  text-align: right;
   font-size: 0.82rem;
   font-weight: 700;
   line-height: 1;
@@ -2202,7 +2215,7 @@ button {
 
 /* quarter cell: signed average margin with a diverging bar under it */
 .quarter-cell { min-width: 4.6rem; max-width: 7.5rem; }
-.quarter-num { display: block; text-align: center; font-size: 0.82rem; font-weight: 800; line-height: 1; }
+.quarter-num { display: block; text-align: right; font-size: 0.82rem; font-weight: 800; line-height: 1; }
 .quarter-num.is-pos { color: var(--win-4); }
 .quarter-num.is-neg { color: var(--loss-4); }
 .quarter-bar { display: flex; height: 6px; margin-top: 4px; }

@@ -411,7 +411,7 @@ export default function AdvancedStandingsView({ seasonCode, shortNames }) {
                       group.columns.map((column, columnIndex) => (
                         <th
                           key={`${groupIndex}-${column.label}`}
-                          className={`wrap-head${columnIndex === 0 ? " group-start" : ""}${column.wideOnly ? " hidden sm:table-cell" : ""}`}
+                          className={`wrap-head ${column.shade ? "text-center" : column.render ? "" : "text-right"}${columnIndex === 0 ? " group-start" : ""}${column.wideOnly ? " hidden sm:table-cell" : ""}`}
                         >
                           <HeaderTip tip={column.tip}>
                             {/* A label breaks between words, never inside one ("W-L" at its hyphen). */}
@@ -443,7 +443,7 @@ export default function AdvancedStandingsView({ seasonCode, shortNames }) {
                           return (
                             <td
                               key={`${groupIndex}-${column.label}`}
-                              className={`whitespace-nowrap tabular-nums${columnIndex === 0 ? " group-start" : ""}${column.strong ? " font-semibold" : ""}${column.shade ? " text-center font-semibold" : ""}${column.wideOnly ? " hidden sm:table-cell" : ""}`}
+                              className={`whitespace-nowrap tabular-nums${columnIndex === 0 ? " group-start" : ""}${column.strong ? " font-semibold" : ""}${column.shade ? " text-center font-semibold" : column.render ? "" : " text-right"}${column.wideOnly ? " hidden sm:table-cell" : ""}`}
                               style={style}
                               title={placed ? `Rank ${placed.rank} of ${placed.total}` : undefined}
                             >

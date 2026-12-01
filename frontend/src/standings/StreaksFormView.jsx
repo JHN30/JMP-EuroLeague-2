@@ -54,11 +54,11 @@ export default function StreaksFormView({ standings, seasonCode, shortNames, res
               <tr>
                 <th><HeaderTip tip="Position: rank in the standings">#</HeaderTip></th>
                 <th>Team</th>
-                <th><HeaderTip tip="Home record: wins and losses at home">Home</HeaderTip></th>
-                <th><HeaderTip tip="Away record: wins and losses on the road">Away</HeaderTip></th>
-                <th><HeaderTip tip="Last 10: record in the last 10 games">Last 10</HeaderTip></th>
-                <th className="wrap-head"><HeaderTip tip="Longest winning streak: most wins in a row this season">W streak</HeaderTip></th>
-                <th className="wrap-head"><HeaderTip tip="Longest losing streak: most losses in a row this season">L streak</HeaderTip></th>
+                <th className="text-right"><HeaderTip tip="Home record: wins and losses at home">Home</HeaderTip></th>
+                <th className="text-right"><HeaderTip tip="Away record: wins and losses on the road">Away</HeaderTip></th>
+                <th className="text-right"><HeaderTip tip="Last 10: record in the last 10 games">Last 10</HeaderTip></th>
+                <th className="wrap-head text-right"><HeaderTip tip="Longest winning streak: most wins in a row this season">W streak</HeaderTip></th>
+                <th className="wrap-head text-right"><HeaderTip tip="Longest losing streak: most losses in a row this season">L streak</HeaderTip></th>
                 <th className="group-start"><HeaderTip tip="Every game, oldest first: green is a win, red a loss">Season, game by game</HeaderTip></th>
               </tr>
             </thead>
@@ -74,17 +74,17 @@ export default function StreaksFormView({ standings, seasonCode, shortNames, res
                   <td>
                     <ClubCell entry={entry} seasonCode={seasonCode} shortName={shortNames?.get(entry.clubCode)} />
                   </td>
-                  <td>
+                  <td className="text-right">
                     <RecordBar record={entry.basic?.homeRecord} label="Home" />
                   </td>
-                  <td>
+                  <td className="text-right">
                     <RecordBar record={entry.basic?.awayRecord} label="Away" />
                   </td>
-                  <td>
+                  <td className="text-right">
                     <RecordBar record={entry.basic?.lastTenRecord} label="Last 10" />
                   </td>
-                  <td className="tabular-nums">{figures ? figures.longestWin : "…"}</td>
-                  <td className="tabular-nums">{figures ? figures.longestLoss : "…"}</td>
+                  <td className="text-right">{figures ? figures.longestWin : "…"}</td>
+                  <td className="text-right">{figures ? figures.longestLoss : "…"}</td>
                   <td className="group-start">
                     {resultsQuery.isPending ? (
                       <span className="muted">…</span>

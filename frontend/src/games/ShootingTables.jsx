@@ -29,16 +29,26 @@ function betterShooter(sides) {
   return first > second ? 0 : 1;
 }
 
-// "9-17" over "52.9%", the percentage shaded in the team's colour when it is the better one.
+// "52.9%" over "9-17" on a phone, and beside it from sm, where the count has a fixed slot so every percentage lines up (a
+// missing one too). The percentage is shaded in the team's colour when it is the better one.
+const COUNT_SLOT = "muted ml-2 text-xs max-sm:ml-0 max-sm:block sm:inline-block sm:min-w-[2.75rem] sm:text-right";
+
 function FgCell({ counts, better, teamIndex }) {
-  if (counts.attempts === 0) return <td className="text-center tabular-nums">{formatMissing(null)}</td>;
+  if (counts.attempts === 0) {
+    return (
+      <td className="text-right tabular-nums">
+        <span className="inline-block px-1">{formatMissing(null)}</span>
+        <span className={COUNT_SLOT} />
+      </td>
+    );
+  }
   return (
-    <td className="text-center tabular-nums">
-      <span className={better ? `inline-block rounded px-1 font-bold ${TEAM_SHADES[teamIndex]}` : undefined}>
+    <td className="text-right tabular-nums">
+      <span className={`inline-block rounded px-1${better ? ` font-bold ${TEAM_SHADES[teamIndex]}` : ""}`}>
         {formatPercentage(fgPct(counts))}
         {better ? <span className="sr-only"> (higher)</span> : null}
       </span>
-      <span className="muted ml-2 text-xs max-sm:ml-0 max-sm:block">
+      <span className={COUNT_SLOT}>
         {counts.made}-{counts.attempts}
       </span>
     </td>
@@ -61,7 +71,7 @@ function TeamHeaderRow({ teams, columns }) {
       <tr>
         {teams.flatMap((team) =>
           columns.each.map((label) => (
-            <th key={`${team?.clubCode}-${label}`} className="text-center">
+            <th key={`${team?.clubCode}-${label}`} className="text-right">
               {label}
             </th>
           )),
@@ -100,7 +110,7 @@ export function ShootingByQuarter({ shots, localTeam, roadTeam }) {
                       const threes = countsFor(team, period, isThree);
                       return [
                         <FgCell key={`${team?.clubCode}-fg`} counts={fg[teamIndex]} better={better === teamIndex} teamIndex={teamIndex} />,
-                        <td key={`${team?.clubCode}-3`} className="text-center tabular-nums">
+                        <td key={`${team?.clubCode}-3`} className="text-right tabular-nums">
                           {threes.attempts === 0 ? formatMissing(null) : `${threes.made}-${threes.attempts}`}
                         </td>,
                       ];
@@ -147,11 +157,11 @@ export function PlayContextComparison({ shots, localTeam, roadTeam, countScale =
                 <tr key={context.key}>
                   <td>{context.label}</td>
                   {teams.flatMap((team, teamIndex) => [
-                    <td key={`${team?.clubCode}-made`} className="text-center tabular-nums">
+                    <td key={`${team?.clubCode}-made`} className="text-right tabular-nums">
                       {countScale[teamIndex] === 1 ? formatCount(counts[teamIndex].made) : formatDecimal(counts[teamIndex].made, 1)}
                     </td>,
-                    <td key={`${team?.clubCode}-pts`} className="text-center tabular-nums">
-                      <span className={morePoints === teamIndex ? `inline-block rounded px-1 font-bold ${TEAM_SHADES[teamIndex]}` : undefined}>
+                    <td key={`${team?.clubCode}-pts`} className="text-right tabular-nums">
+                      <span className={`inline-block rounded px-1${morePoints === teamIndex ? ` font-bold ${TEAM_SHADES[teamIndex]}` : ""}`}>
                         {countScale[teamIndex] === 1 ? formatCount(counts[teamIndex].points) : formatDecimal(counts[teamIndex].points, 1)}
                         {morePoints === teamIndex ? <span className="sr-only"> (more)</span> : null}
                       </span>
@@ -208,10 +218,10 @@ function TeamPlayers({ team, shots, activePlayer, onSelectPlayer }) {
             <thead>
               <tr>
                 <th>Player</th>
-                <th className="text-center">FG</th>
-                <th className="text-center">FG%</th>
-                <th className="text-center">3PT</th>
-                <th className="text-center">eFG%</th>
+                <th className="text-right">FG</th>
+                <th className="text-right">FG%</th>
+                <th className="text-right">3PT</th>
+                <th className="text-right">eFG%</th>
                 <th className="max-sm:hidden">Most made from</th>
               </tr>
             </thead>
@@ -234,12 +244,12 @@ function TeamPlayers({ team, shots, activePlayer, onSelectPlayer }) {
                         player.name
                       )}
                     </td>
-                    <td className="text-center tabular-nums">
+                    <td className="text-right tabular-nums">
                       {player.all.made}-{player.all.attempts}
                     </td>
-                    <td className="text-center tabular-nums">{formatPercentage(fgPct(player.all))}</td>
-                    <td className="text-center tabular-nums">{player.threes.attempts === 0 ? formatMissing(null) : `${player.threes.made}-${player.threes.attempts}`}</td>
-                    <td className="text-center tabular-nums">{formatPercentage(player.efg)}</td>
+                    <td className="text-right tabular-nums">{formatPercentage(fgPct(player.all))}</td>
+                    <td className="text-right tabular-nums">{player.threes.attempts === 0 ? formatMissing(null) : `${player.threes.made}-${player.threes.attempts}`}</td>
+                    <td className="text-right tabular-nums">{formatPercentage(player.efg)}</td>
                     <td className="text-xs max-sm:hidden">{mostMadeZone(player.own)}</td>
                   </tr>
                 );

@@ -223,7 +223,7 @@ function BoxScoreTable({ players, teamTotal, teamRow, team, won, seasonCode, gam
                     <span className="box-score-fade">Player</span>
                   </th>
                   {columns.map((column) => (
-                    <th key={column.key ?? column.label} className={`num text-center${groupDivider(column)}`}>
+                    <th key={column.key ?? column.label} className={`num text-right${groupDivider(column)}`}>
                       <HeaderTip tip={column.tip ?? STAT_TIPS[column.label]}>{column.label}</HeaderTip>
                     </th>
                   ))}
@@ -239,7 +239,7 @@ function BoxScoreTable({ players, teamTotal, teamRow, team, won, seasonCode, gam
                       const high = gameHighs[column.label];
                       const isHigh = high != null && highValueOf(column, player) === high;
                       return (
-                        <td key={column.key ?? column.label} className={`num text-center tabular-nums${isHigh ? " font-bold" : ""}${groupDivider(column)}`}>
+                        <td key={column.key ?? column.label} className={`num text-right tabular-nums${isHigh ? " font-bold" : ""}${groupDivider(column)}`}>
                           {column.render(player)}
                         </td>
                       );
@@ -258,7 +258,7 @@ function BoxScoreTable({ players, teamTotal, teamRow, team, won, seasonCode, gam
                     {columns.map((column) => {
                       const value = teamLineValue(column, teamRow);
                       return (
-                        <td key={column.key ?? column.label} className={`num text-center tabular-nums${groupDivider(column)}`}>
+                        <td key={column.key ?? column.label} className={`num text-right tabular-nums${groupDivider(column)}`}>
                           {value === null ? null : formatCount(value)}
                         </td>
                       );
@@ -270,7 +270,7 @@ function BoxScoreTable({ players, teamTotal, teamRow, team, won, seasonCode, gam
                     <span className="box-score-fade">Total</span>
                   </td>
                   {columns.map((column) => (
-                    <td key={column.key ?? column.label} className={`num text-center tabular-nums${groupDivider(column)}`}>
+                    <td key={column.key ?? column.label} className={`num text-right tabular-nums${groupDivider(column)}`}>
                       {column.render(teamTotal)}
                     </td>
                   ))}
@@ -409,9 +409,9 @@ function PlayByPlayRow({ event, localTeam, roadTeam }) {
         ) : null}
       </div>
       <div className="text-right tabular-nums max-sm:col-start-4 max-sm:row-start-1 max-sm:text-sm sm:min-w-[4.5rem]">
-        {event.runningScoreA}
+        <span className="inline-block w-[3ch] text-right">{event.runningScoreA}</span>
         <span className="muted px-0.5">:</span>
-        {event.runningScoreB}
+        <span className="inline-block w-[3ch] text-left">{event.runningScoreB}</span>
       </div>
     </div>
   );

@@ -73,7 +73,10 @@ test.describe("E2001 thirty-two clubs", () => {
     await page.goto("/2001/overview");
     await expect(page.getByRole("heading", { name: "Road to the title" })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByText(/^Defeated /)).toHaveCount(2);
-    await expect(page.locator("main")).toContainText("no third-place game");
+    // No third-place game: the Final Four card shows only the final.
+    const finalFour = page.locator(".panel", { hasText: /Phase \d/, has: page.getByRole("heading", { name: "Final Four", exact: true }) });
+    await expect(finalFour.getByRole("link")).toHaveCount(1);
+    await expect(finalFour).not.toContainText("3rd place");
   });
 
   test("the forfeit reads as a recorded 2-0 forfeit", async ({ page }) => {

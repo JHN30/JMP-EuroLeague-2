@@ -29,6 +29,8 @@ import { teamCode } from "../games/gameUtils";
 import { buildEliminationBracket, eliminationStageLabel, eliminationStageOf } from "../postseason/eliminationBracket";
 import Crest from "../lib/Crest";
 import { gamePath, playerPath, teamPath } from "../lib/pagePaths";
+import { PhaseResult } from "./PhaseResult";
+import { finalFourResult, playInResult, seriesResult, tableResult } from "./phaseStoryResults";
 
 const MotionLink = m.create(Link);
 
@@ -101,7 +103,8 @@ function SeasonHero({ seasonCode, leader, topScorer, format, grouped = false }) 
     );
   }
 
-  if (status === "completed") {
+  // A finished season without a table to read keeps the plain panel.
+  if (status === "completed" && !leader) {
     return (
       <Panel className="flex items-center gap-3 p-4">
         <span className="text-2xl" aria-hidden="true">◇</span>
@@ -125,7 +128,7 @@ function SeasonHero({ seasonCode, leader, topScorer, format, grouped = false }) 
       <HeroChip
         seasonCode={seasonCode}
         club={leader}
-        label={grouped ? "Most wins · any group" : "League leader"}
+        label={grouped ? "Most wins · any group" : status === "completed" ? "Regular-season winner" : "League leader"}
         value={`${leader.basic?.gamesWon ?? "-"}-${leader.basic?.gamesLost ?? "-"}`}
       />
       <HeroChip
@@ -138,7 +141,7 @@ function SeasonHero({ seasonCode, leader, topScorer, format, grouped = false }) 
   );
 }
 
-function PhaseStory({ phases, format, phaseSummaries, activePhaseCode }) {
+function PhaseStory({ seasonCode, phases, format, phaseSummaries, activePhaseCode, results }) {
   // The season's own stages from its format, including the ones with no games yet (early in a season only the Regular Season has
   // rows), so the whole competition path shows; each description is built from the stage's values. Without the format, the
   // phases that have data.
@@ -156,6 +159,10 @@ function PhaseStory({ phases, format, phaseSummaries, activePhaseCode }) {
         {displayPhases.map((phase, index) => {
           const summary = phaseSummaries[phase.code];
           const isActive = phase.code === activePhaseCode;
+          // How a stage works shows only while it has no games. A cancelled season's stage, or a regular season with excluded clubs,
+          // keeps its sentence under the result: the planned format and the exclusions explain its table.
+          const exceptional = format?.status === "cancelled" || (phase.code === "RS" && format?.exceptions?.some((entry) => entry.kind === "excludedClubs"));
+          const showRules = format && (!(phase.observed?.gamesPlayed > 0) || exceptional);
           return (
             <m.div key={phase.code} variants={listItem} className="flex items-stretch gap-2">
               <Panel className={`relative flex-1 overflow-hidden p-3 sm:p-4 ${isActive ? "border-primary" : ""}`}>
@@ -170,9 +177,8 @@ function PhaseStory({ phases, format, phaseSummaries, activePhaseCode }) {
                 ) : (
                   <p className="muted text-sm">{summary.dateRange}</p>
                 )}
-                {format ? (
-                  <p className="muted mt-1 text-xs">{stageDescription(phase, format)}</p>
-                ) : null}
+                <PhaseResult seasonCode={seasonCode} result={results[phase.code]} />
+                {showRules ? <p className={`muted text-xs ${results[phase.code] ? "mt-2" : "mt-1"}`}>{stageDescription(phase, format)}</p> : null}
               </Panel>
               {index < displayPhases.length - 1 ? (
                 <span className="muted hidden self-center text-lg xl:inline" aria-hidden="true">→</span>
@@ -797,6 +803,33 @@ export default function SeasonOverviewPage() {
   const champion = format?.status === "completed" ? (elimination ? eliminationChampion : findChampion(finalFourGamesQuery.data?.games ?? [])) : null;
   const roadSteps = championRoadSteps(champion, knockoutPhases, knockoutPhaseGamesQueries, format);
 
+  // Each table stage's own standings, for its Phase story card (a grouped season has a Regular Season and a Top 16); the summary
+  // stage's request is shared with the hero's.
+  const tableStages = (format?.stages ?? []).filter((stage) => stage.type === "table");
+  const tableStandingsQueries = useQueries({
+    queries: tableStages.map((stage) => ({
+      queryKey: ["standings", seasonCode, stage.code],
+      queryFn: () => getSeasonStandings(seasonCode, stage.code),
+      enabled: stage.observed?.gamesPlayed > 0,
+    })),
+  });
+  const activePhaseCode = format ? (currentStage(format)?.code ?? null) : champion ? null : activePhase?.code;
+  const gamesByPhase = Object.fromEntries(knockoutPhases.map((phase, index) => [phase.code, knockoutPhaseGamesQueries[index]?.data?.games ?? []]));
+  const phaseResults = {};
+  (format?.stages ?? []).forEach((stage, index) => {
+    const games = gamesByPhase[stage.code] ?? [];
+    if (stage.type === "table") {
+      const standings = tableStandingsQueries[tableStages.indexOf(stage)]?.data?.standings;
+      phaseResults[stage.code] = tableResult(stage, standings, playedGames, stage.code === activePhaseCode);
+    } else if (stage.type === "playIn") {
+      phaseResults[stage.code] = playInResult(games, gamesByPhase[format.stages[index + 1]?.code] ?? []);
+    } else if (stage.type === "knockout") {
+      phaseResults[stage.code] = seriesResult(stage, games, { elimination });
+    } else if (stage.type === "finalFour") {
+      phaseResults[stage.code] = finalFourResult(games);
+    }
+  });
+
   if (phasesQuery.isLoading) return <AsyncState status="loading" label="Loading phases" skeleton={<OverviewSkeleton />} />;
   if (phasesQuery.isError) {
     return (
@@ -810,6 +843,7 @@ export default function SeasonOverviewPage() {
     playedGamesQuery.isLoading ||
     finalFourGamesQuery.isLoading ||
     standingsQuery.isLoading ||
+    tableStandingsQueries.some((query) => query.isLoading) ||
     formatQuery.isLoading;
   const summaryError =
     knockoutPhaseGamesQueries.some((query) => query.isError) ||
@@ -836,16 +870,24 @@ export default function SeasonOverviewPage() {
         <AsyncState status="error" message="Could not load this season's summary." onRetry={retrySummary} />
       ) : (
         <>
+          {/* A finished season opens with how it ended: the champion and its road, then the regular season's best. */}
+          {champion && roadSteps.length > 0 ? (
+            <m.div variants={sectionItem}>
+              <RoadToTitle champion={champion} steps={roadSteps} />
+            </m.div>
+          ) : null}
           <m.div variants={sectionItem}>
             <SeasonHero seasonCode={seasonCode} leader={leader} topScorer={topScorer} format={format} grouped={groupedTable} />
             {hasLoadingIssues(format) ? <p className="muted mt-2 text-sm">{LOADING_ISSUES_NOTE}</p> : null}
           </m.div>
           <m.div variants={sectionItem}>
             <PhaseStory
+              seasonCode={seasonCode}
               phases={phases}
               format={format}
               phaseSummaries={phaseSummaries}
-              activePhaseCode={format ? (currentStage(format)?.code ?? null) : champion ? null : activePhase?.code}
+              activePhaseCode={activePhaseCode}
+              results={phaseResults}
             />
           </m.div>
         </>
@@ -881,11 +923,6 @@ export default function SeasonOverviewPage() {
         </>
       )}
 
-      {summaryLoading || summaryError ? null : (
-        <m.div variants={sectionItem}>
-          <RoadToTitle champion={champion} steps={roadSteps} />
-        </m.div>
-      )}
     </m.div>
   );
 }

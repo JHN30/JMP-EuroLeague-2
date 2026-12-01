@@ -23,15 +23,23 @@ test.describe("a finished season (2025)", () => {
     await expect(page.getByText("Season finished.")).toBeVisible();
   });
 
-  test("the Overview tells its four stages from its format", async ({ page }) => {
+  test("the Overview tells its four stages from its format, with each one's results", async ({ page }) => {
     await openOverview(page, "2025");
     for (const name of ["Regular Season", "Play-In", "Playoffs", "Final Four"]) {
       await expect(stagePanel(page, name)).toBeVisible();
     }
-    await expect(stagePanel(page, "Regular Season")).toContainText("Each of the 20 clubs plays every other club home and away (38 games).");
-    await expect(stagePanel(page, "Regular Season")).toContainText("The top 6 reach the Playoffs; 7th-10th go to the Play-In.");
-    await expect(stagePanel(page, "Final Four")).toContainText("no third-place game");
-    await expect(page.getByText("Season finished", { exact: true })).toBeVisible();
+    // A played stage shows what happened, not how it works.
+    await expect(stagePanel(page, "Regular Season")).toContainText(/1st.*\d+-\d+/);
+    await expect(stagePanel(page, "Regular Season")).not.toContainText("plays every other club");
+    await expect(stagePanel(page, "Play-In")).toContainText("Went through");
+    await expect(stagePanel(page, "Playoffs").getByRole("listitem")).toHaveCount(4);
+    await expect(stagePanel(page, "Final Four").getByRole("link")).toHaveCount(1);
+    await expect(stagePanel(page, "Final Four")).toContainText("Final");
+    await expect(stagePanel(page, "Final Four")).not.toContainText("3rd place");
+    // The season opens with how it ended, then the regular season's winner.
+    await expect(page.getByRole("heading", { name: "Road to the title" })).toBeVisible();
+    await expect(page.getByTestId("season-hero-kpis").locator(".label").first()).toHaveText("Regular-season winner");
+    await expect(page.getByText("Season finished", { exact: true })).toHaveCount(0);
   });
 });
 
@@ -41,7 +49,11 @@ test.describe("a season under way (2026)", () => {
     for (const name of ["Play-In", "Playoffs", "Final Four"]) {
       await expect(stagePanel(page, name)).toContainText("Not played yet");
     }
+    await expect(stagePanel(page, "Playoffs")).toContainText("Best-of-five series.");
     await expect(stagePanel(page, "Regular Season")).toContainText("Current");
+    // The current stage shows its leader and how far it has got.
+    await expect(stagePanel(page, "Regular Season")).toContainText(/Round \d+ of 38 · \d+ of 380 games/);
+    await expect(stagePanel(page, "Regular Season").locator("progress")).toHaveCount(1);
   });
 });
 

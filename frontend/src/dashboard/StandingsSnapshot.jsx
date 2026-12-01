@@ -44,11 +44,19 @@ function placeMoves(raceRounds) {
   return { moves, since: previous.round };
 }
 
-// A club's move: "▲2" up, "▼1" down, nothing when it held its place (as the postseason page's projected seeds show theirs).
-// The slot keeps its width when empty, so every row's record lines up.
+// A club's move: "▲2" up, "▼1" down, a muted "–" when it held its place. The slot keeps its width, so every row's record lines up.
 function PlaceMove({ by, since }) {
-  const slot = "w-7 flex-none text-right text-[0.65rem] font-bold tabular-nums";
-  if (!by) return <span className={slot} />;
+  const slot = "w-7 flex-none text-center text-[0.65rem] font-bold tabular-nums";
+  // No comparison (first round, a group change, no race): blank. Held its place: a quiet dash, as the big tables mark it.
+  if (by == null) return <span className={slot} />;
+  if (by === 0) {
+    return (
+      <span className={`${slot} opacity-40`}>
+        <span aria-hidden="true">–</span>
+        <span className="sr-only">{`no change${since != null ? ` since Round ${since}` : ""}`}</span>
+      </span>
+    );
+  }
   const places = Math.abs(by) + (Math.abs(by) === 1 ? " place" : " places");
   return (
     <span className={`${slot} ${by > 0 ? "text-success" : "text-error"}`}>

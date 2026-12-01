@@ -215,14 +215,17 @@ test("Round in review and Hot right now sit side by side under the team cards at
   test.skip((await review.count()) === 0, "No finished round");
   const hot = page.locator("section", { has: page.getByRole("group", { name: "Hot right now" }) });
   await expect(hot.locator(".kpi-chip")).toHaveCount(4);
+  // The cards slide in and their photos reveal, so the sizes are read once they settle.
+  const gap = (values) => Math.max(...values) - Math.min(...values);
+  await expect.poll(async () => {
+    const [a, b] = [await review.boundingBox(), await hot.boundingBox()];
+    return Math.max(Math.abs(a.y - b.y), Math.abs(a.height - b.height));
+  }).toBeLessThanOrEqual(1);
+  await expect.poll(async () => gap(await page.locator(".home-player-row .kpi-chip").evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height)))).toBeLessThanOrEqual(1);
   const [a, b] = [await review.boundingBox(), await hot.boundingBox()];
-  expect(Math.abs(a.y - b.y)).toBeLessThanOrEqual(1);
-  expect(Math.abs(a.height - b.height)).toBeLessThanOrEqual(1);
   expect(b.x).toBeGreaterThan(a.x + a.width - 1);
   const stripBottom = await page.getByTestId("home-kpi-strip").evaluate((el) => el.getBoundingClientRect().bottom);
   expect(a.y).toBeGreaterThanOrEqual(stripBottom - 1);
-  const heights = await page.locator(".home-player-row .kpi-chip").evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
-  expect(Math.max(...heights) - Math.min(...heights)).toBeLessThanOrEqual(1);
 });
 
 // An older season has no player photos: a leaders card shows a silhouette in the photo's place, so it keeps its shape.

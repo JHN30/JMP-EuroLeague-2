@@ -156,7 +156,7 @@ test("the leader names on Home and on the Season overview have no comma", async 
   }
 });
 
-test("the League table shows each club's move since the previous round", async ({ page }) => {
+test("the League table shows each club's move since the previous round, and a dash for a held place", async ({ page }) => {
   const { slug, code } = await liveSeason(page);
   const { rounds } = await get(page, `${code}/phases/RS/standings/race`);
   test.skip(rounds.length < 2, "Fewer than two rounds played");
@@ -165,9 +165,11 @@ test("the League table shows each club's move since the previous round", async (
   const expected = new Map(
     latest.standings.map((entry) => {
       const earlier = before.get(entry.clubCode);
-      const by = earlier && (earlier.groupName ?? null) === (entry.groupName ?? null) ? earlier.position - entry.position : 0;
+      // No comparison (a group change) is blank; a held place reads "no change".
+      if (!earlier || (earlier.groupName ?? null) !== (entry.groupName ?? null)) return [entry.clubCode, ""];
+      const by = earlier.position - entry.position;
       const places = `${Math.abs(by)} place${Math.abs(by) === 1 ? "" : "s"}`;
-      return [entry.clubCode, by === 0 ? "" : `${by > 0 ? "up" : "down"} ${places} since Round ${previous.round}`];
+      return [entry.clubCode, by === 0 ? `no change since Round ${previous.round}` : `${by > 0 ? "up" : "down"} ${places} since Round ${previous.round}`];
     }),
   );
 
@@ -178,7 +180,7 @@ test("the League table shows each club's move since the previous round", async (
   const rows = await table.getByRole("listitem").evaluateAll((els) =>
     els.map((el) => ({
       code: el.querySelector("a").getAttribute("href").split("/").at(-1).split("-").at(-1).toUpperCase(),
-      move: el.querySelector(".text-success .sr-only, .text-error .sr-only")?.textContent ?? "",
+      move: el.querySelector("li > span.w-7 .sr-only")?.textContent ?? "",
     })),
   );
   for (const row of rows) expect(row.move, row.code).toBe(expected.get(row.code) ?? "");

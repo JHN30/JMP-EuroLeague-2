@@ -2,16 +2,62 @@ import { useQuery } from "@tanstack/react-query";
 import { m } from "motion/react";
 import { useState } from "react";
 import { useParams } from "react-router";
-import { getSeasonGames, getSeasonStandings } from "../lib/api";
+import { getPhaseResults, getSeasonGames, getSeasonStandings } from "../lib/api";
 import { listContainer } from "../lib/motion";
 import { seasonStatusText } from "../lib/seasonFormat";
 import { useSeasonFormat } from "../lib/useSeasonFormat";
+import { resultsByClub } from "../standings/breakdownUtils";
+import { isGroupedTable } from "../standings/standingsGroups";
 import { gameOfTheRound, REGULAR_SEASON } from "./gameOfTheRound";
 import { MatchCard } from "./RecentResults";
 import { WidgetPanel } from "./Dashboard";
 import { UpcomingGamesSkeleton, VISIBLE_ON_MOBILE } from "./HomeSkeleton";
 
 const LIST_ID = "upcoming-games-list";
+
+// A club's regular-season record in its home or its road games.
+function venueRecord(results, home) {
+  const games = (results ?? []).filter((result) => result.home === home);
+  const won = games.filter((result) => result.pointsFor > result.pointsAgainst).length;
+  return games.length > 0 ? `${won}-${games.length - won}` : null;
+}
+
+// The card's last line. Once the two clubs have met this regular season: that meeting, home side first ("Last met R7: OLY 81-77
+// PAN"). Before that: the home club's home record and the visitor's road record ("FBT 6-1 at home · CZV 3-4 away"). Nothing when
+// the results did not load or neither club has played.
+function LastMeeting({ game, standingByClubCode, byClub }) {
+  const local = game.localTeam?.clubCode;
+  const road = game.roadTeam?.clubCode;
+  if (byClub.size === 0 || !local || !road) return null;
+  const club = (clubCode) => standingByClubCode.get(clubCode);
+  const code = (clubCode) => club(clubCode)?.clubTvCode ?? clubCode;
+  const name = (clubCode) => club(clubCode)?.clubName ?? clubCode;
+  const meeting = (byClub.get(local) ?? []).findLast((result) => result.opponentCode === road);
+  if (!meeting) {
+    const atHome = venueRecord(byClub.get(local), true);
+    const away = venueRecord(byClub.get(road), false);
+    if (!atHome && !away) return null;
+    const parts = [atHome && [code(local), name(local), atHome, "at home"], away && [code(road), name(road), away, "away"]].filter(Boolean);
+    return (
+      <span className="match-card-meeting tabular-nums">
+        <span aria-hidden="true">{parts.map(([short, , record, where]) => `${short} ${record} ${where}`).join(" · ")}</span>
+        <span className="sr-only">{parts.map(([, full, record, where]) => `${full} ${record} ${where}`).join(", ")}</span>
+      </span>
+    );
+  }
+  const [home, away] = meeting.home ? [local, road] : [road, local];
+  const [homePoints, awayPoints] = meeting.home ? [meeting.pointsFor, meeting.pointsAgainst] : [meeting.pointsAgainst, meeting.pointsFor];
+  const round = meeting.roundNumber != null ? `Round ${meeting.roundNumber}` : null;
+  const spoken = `Last met${round ? ` in ${round}` : ""}: ${name(home)} ${homePoints}, ${name(away)} ${awayPoints}`;
+  return (
+    <span className="match-card-meeting" title={spoken}>
+      <span aria-hidden="true">
+        Last met{meeting.roundNumber != null ? ` R${meeting.roundNumber}` : ""}: {code(home)} {homePoints}-{awayPoints} {code(away)}
+      </span>
+      <span className="sr-only">{spoken}</span>
+    </span>
+  );
+}
 
 export default function UpcomingGames() {
   const { seasonCode } = useParams();
@@ -29,6 +75,15 @@ export default function UpcomingGames() {
   const standings = standingsQuery.data?.standings ?? [];
   const standingByClubCode = new Map(standings.map((entry) => [entry.clubCode, entry]));
   const standingsReady = standingsQuery.isSuccess || standingsQuery.isError;
+  // Positions repeat across a grouped table, so a card shows a place only in a single table.
+  const grouped = isGroupedTable(standings);
+  // The regular season's results (the Standings page's request), for each card's earlier meeting. Their trouble only leaves the
+  // meetings out.
+  const resultsQuery = useQuery({
+    queryKey: ["phase-results", seasonCode, REGULAR_SEASON],
+    queryFn: () => getPhaseResults(seasonCode, REGULAR_SEASON),
+  });
+  const byClub = resultsByClub(resultsQuery.data);
   // The format knows better than the standings: a season can be between stages, or cancelled, with nothing scheduled.
   const formatQuery = useSeasonFormat(seasonCode);
   const format = formatQuery.data ?? null;
@@ -57,7 +112,7 @@ export default function UpcomingGames() {
       kicker="SCHEDULE"
       compact
       title="Upcoming games"
-      isLoading={gamesQuery.isLoading || !standingsReady || formatQuery.isLoading || roundQuery.isLoading}
+      isLoading={gamesQuery.isLoading || !standingsReady || formatQuery.isLoading || roundQuery.isLoading || resultsQuery.isLoading}
       isError={gamesQuery.isError || formatQuery.isError}
       onRetry={() => { gamesQuery.refetch(); formatQuery.refetch(); }}
       isEmpty={gamesQuery.isSuccess && allGames.length === 0}
@@ -83,6 +138,9 @@ export default function UpcomingGames() {
             seasonCode={seasonCode}
             showScore={false}
             featuredReason={featured?.gameCode === game.gameCode ? featured.reason : null}
+            showForm
+            showPosition={!grouped}
+            footer={<LastMeeting game={game} standingByClubCode={standingByClubCode} byClub={byClub} />}
             className={index >= VISIBLE_ON_MOBILE && !showAll ? "match-card-extra" : ""}
           />
         ))}

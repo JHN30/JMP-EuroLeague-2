@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { m } from "motion/react";
 import { Link, useParams } from "react-router";
-import { getSeasonStandings } from "../lib/api";
+import { getSeasonStandings, getStandingsRace } from "../lib/api";
 import { listContainer, listItem } from "../lib/motion";
 import ShortLabel from "../lib/ShortLabel";
 import CompetitionContext from "../lib/CompetitionContext";
@@ -27,7 +27,37 @@ function tierLines(standings, tiers) {
   return rowTiers.map((tier, index) => (LINE[tier] && index < rowTiers.length - 1 && rowTiers[index + 1] !== tier ? tier : null));
 }
 
-function StandingRow({ entry, seasonCode, line = null, labels }) {
+// Each club's move since the round before the latest one ("up" is a positive number of places), within its group in a grouped
+// table; nothing for the first round, a club whose group changed, or a race that did not load.
+function placeMoves(raceRounds) {
+  const latest = raceRounds?.at(-1);
+  const previous = raceRounds?.at(-2);
+  if (!latest || !previous) return { moves: new Map(), since: null };
+  const before = new Map(previous.standings.map((entry) => [entry.clubCode, entry]));
+  const moves = new Map();
+  for (const entry of latest.standings) {
+    const earlier = before.get(entry.clubCode);
+    if (earlier?.position == null || entry.position == null || (earlier.groupName ?? null) !== (entry.groupName ?? null)) continue;
+    moves.set(entry.clubCode, earlier.position - entry.position);
+  }
+  return { moves, since: previous.round };
+}
+
+// A club's move: "▲2" up, "▼1" down, nothing when it held its place (as the postseason page's projected seeds show theirs).
+// The slot keeps its width when empty, so every row's record lines up.
+function PlaceMove({ by, since }) {
+  const slot = "w-7 flex-none text-right text-[0.65rem] font-bold tabular-nums";
+  if (!by) return <span className={slot} />;
+  const places = Math.abs(by) + (Math.abs(by) === 1 ? " place" : " places");
+  return (
+    <span className={`${slot} ${by > 0 ? "text-success" : "text-error"}`}>
+      <span aria-hidden="true">{(by > 0 ? "▲" : "▼") + Math.abs(by)}</span>
+      <span className="sr-only">{(by > 0 ? "up " : "down ") + places + (since != null ? ` since Round ${since}` : "")}</span>
+    </span>
+  );
+}
+
+function StandingRow({ entry, seasonCode, line = null, labels, move = null, since = null }) {
   return (
       <m.li variants={listItem} className={`flex items-center gap-3 ${line ? `border-b-2 pb-1 ${LINE[line]}` : ""}`}>
         <span className={`rank ${entry.basic?.position === 1 ? "rank-1" : ""}`}>
@@ -41,7 +71,8 @@ function StandingRow({ entry, seasonCode, line = null, labels }) {
             (entry.clubName ?? entry.clubCode)
           )}
         </Link>
-        <span className="muted font-semibold tabular-nums">
+        <PlaceMove by={move} since={since} />
+        <span className="muted min-w-[2.6rem] flex-none text-right font-semibold tabular-nums">
           {entry.basic?.gamesWon ?? "-"}-{entry.basic?.gamesLost ?? "-"}
         </span>
         {line ? <span className="sr-only">Last {labels[line]} place</span> : null}
@@ -58,6 +89,13 @@ export default function StandingsSnapshot({ height }) {
   });
 
   const standings = query.data?.standings ?? [];
+  // The table after every round (the Standings page's Race view request), for each club's move since the previous round.
+  const raceQuery = useQuery({
+    queryKey: ["standings-race", seasonCode, phaseCode],
+    queryFn: () => getStandingsRace(seasonCode, phaseCode),
+    enabled: Boolean(phaseCode),
+  });
+  const { moves, since } = placeMoves(raceQuery.data?.rounds);
   // Grouped tables repeat positions, so each group is its own list under its heading and no overall order is implied.
   const grouped = isGroupedTable(standings);
   const format = useSeasonFormat(seasonCode).data;
@@ -96,7 +134,7 @@ export default function StandingsSnapshot({ height }) {
               <h3 className="micro-label mb-2">{groupLabel(group.name)}</h3>
               <ol className="space-y-1">
                 {tierLines(group.standings, tiers).map((line, index) => (
-                  <StandingRow key={group.standings[index].clubCode} entry={group.standings[index]} seasonCode={seasonCode} line={line} labels={labels} />
+                  <StandingRow key={group.standings[index].clubCode} entry={group.standings[index]} seasonCode={seasonCode} line={line} labels={labels} move={moves.get(group.standings[index].clubCode)} since={since} />
                 ))}
               </ol>
             </section>
@@ -110,7 +148,7 @@ export default function StandingsSnapshot({ height }) {
           animate="show"
         >
           {tierLines(standings, tiers).map((line, index) => (
-            <StandingRow key={standings[index].clubCode} entry={standings[index]} seasonCode={seasonCode} line={line} labels={labels} />
+            <StandingRow key={standings[index].clubCode} entry={standings[index]} seasonCode={seasonCode} line={line} labels={labels} move={moves.get(standings[index].clubCode)} since={since} />
           ))}
         </m.ol>
       )}

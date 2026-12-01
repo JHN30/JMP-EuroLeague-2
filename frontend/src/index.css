@@ -906,7 +906,8 @@ button {
 @media (min-width: 40rem) {
   .games-row {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+    /* Wide enough for a full club name beside its form, place and record columns. */
+    grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
     padding: 0.25rem 0;
   }
 }
@@ -988,6 +989,85 @@ button {
 }
 .game-team.win .score {
   color: var(--color-primary);
+}
+/* An upcoming game's club form: its last five results, oldest first, as slim bars in the Form board's colours, narrow enough to leave the
+   club's full name room beside it. */
+.match-card-form {
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+  /* Five bars' width even with fewer results, so the columns after it line up. */
+  width: calc(5 * 5px + 4 * 2px);
+  gap: 2px;
+}
+/* A card's place, record and score columns: fixed widths, right-aligned, tabular figures, so every row lines up. */
+.game-team .match-card-place,
+.game-team .match-card-record,
+.game-team .score {
+  flex: none;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.game-team .match-card-place {
+  min-width: 3.6ch;
+}
+.game-team .match-card-record {
+  min-width: 4.6ch;
+}
+.game-team .score {
+  min-width: 3ch;
+}
+.match-card-form i {
+  width: 5px;
+  height: 14px;
+  border-radius: 2px;
+  background: var(--color-base-300);
+}
+.match-card-form i.is-win {
+  background: var(--color-success);
+}
+.match-card-form i.is-loss {
+  background: var(--color-error);
+}
+/* A card's last line (a result's top scorer and tag, an upcoming game's earlier meeting). Every card has it, empty or not, so the
+   cards in a panel stay the same height. */
+.match-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  height: 1.1rem;
+  margin-top: 0.45rem;
+  padding-top: 0.4rem;
+  box-sizing: content-box;
+  border-top: 1px solid var(--color-base-300);
+  font-size: 0.68rem;
+  white-space: nowrap;
+}
+.match-card-scorer,
+.match-card-meeting {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0.75;
+}
+.match-card-scorer b {
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.match-card-tag {
+  flex: none;
+  margin-left: auto;
+  padding: 0.05rem 0.45rem;
+  border-radius: 999px;
+  background: var(--color-base-300);
+  font-size: 0.6rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.match-card-tag.upset {
+  background: color-mix(in srgb, var(--color-warning) 28%, transparent);
 }
 .status-chip {
   font-size: 0.64rem;
@@ -1628,7 +1708,6 @@ button {
     margin: 0;
   }
 }
-
 /* Standings' KPI cards: compact and stacked below sm (crest on top); from sm the standard small card (crest beside the text),
    which is what the plain .kpi-chip rules already give. */
 .kpi-strip-5 .kpi-chip {
@@ -1705,6 +1784,18 @@ button {
   .season-leaders-grid .kpi-chip .value {
     font-size: 1.7rem;
   }
+}
+/* Home's team and player cards: the text fills the card's height and the number (with its season line) sits at the foot, so a
+   label or name that wraps to two lines doesn't push one card's number below its neighbours'. */
+.home-chips .kpi-chip {
+  align-items: stretch;
+}
+.home-chips .kpi-chip-body {
+  flex: 1 1 auto;
+}
+.home-chips .kpi-chip .kpi-chip-body > .value {
+  margin-top: auto;
+  padding-top: 0.3rem;
 }
 
 /* The Season overview's leader and season-high cards are the compact kind: a smaller photo and less padding than Home's, three

@@ -100,7 +100,7 @@ export default function HotRightNow() {
         </div>
       }
     >
-      <m.div className="leaders-row" role="group" aria-label="Hot right now" variants={listContainer} initial="hidden" animate="show">
+      <m.div className="leaders-row home-chips" role="group" aria-label="Hot right now" variants={listContainer} initial="hidden" animate="show">
         {STATS.map((stat) => <HotCard key={stat.key} seasonCode={seasonCode} stat={stat} player={hottest(stat.key)} />)}
       </m.div>
     </WidgetPanel>

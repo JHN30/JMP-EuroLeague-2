@@ -8,7 +8,7 @@ export const VISIBLE_ON_MOBILE = 5;
 
 // A round's games, and the height of a loaded game card.
 const ROUND_GAMES = 10;
-const CARD = "match-card skeleton h-[6.6rem]";
+const CARD = "match-card skeleton h-[8.4rem] sm:h-[8.6rem]";
 
 // Five stacked cards below sm (the rest wait behind "Show more"), all ten in the grid from sm, as in the loaded panel.
 export function UpcomingGamesSkeleton() {

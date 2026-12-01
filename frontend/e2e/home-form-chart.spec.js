@@ -102,3 +102,58 @@ test("the leader names on Home and on the Season overview have no comma", async 
     for (const text of texts) expect(text, `${path}: ${text}`).not.toContain(",");
   }
 });
+
+test("the League table shows each club's move since the previous round", async ({ page }) => {
+  const { slug, code } = await liveSeason(page);
+  const { rounds } = await get(page, `${code}/phases/RS/standings/race`);
+  test.skip(rounds.length < 2, "Fewer than two rounds played");
+  const [previous, latest] = rounds.slice(-2);
+  const before = new Map(previous.standings.map((entry) => [entry.clubCode, entry]));
+  const expected = new Map(
+    latest.standings.map((entry) => {
+      const earlier = before.get(entry.clubCode);
+      const by = earlier && (earlier.groupName ?? null) === (entry.groupName ?? null) ? earlier.position - entry.position : 0;
+      const places = `${Math.abs(by)} place${Math.abs(by) === 1 ? "" : "s"}`;
+      return [entry.clubCode, by === 0 ? "" : `${by > 0 ? "up" : "down"} ${places} since Round ${previous.round}`];
+    }),
+  );
+
+  await page.goto(`/${slug}/home`);
+  const table = page.locator("section", { has: page.getByRole("heading", { name: "League table" }) }).getByRole("list");
+  await expect(table.getByRole("listitem").first()).toBeVisible({ timeout: 30_000 });
+  await expect.poll(() => table.locator(".text-success, .text-error").count()).toBeGreaterThan(0);
+  const rows = await table.getByRole("listitem").evaluateAll((els) =>
+    els.map((el) => ({
+      code: el.querySelector("a").getAttribute("href").split("/").at(-1).split("-").at(-1).toUpperCase(),
+      move: el.querySelector(".text-success .sr-only, .text-error .sr-only")?.textContent ?? "",
+    })),
+  );
+  for (const row of rows) expect(row.move, row.code).toBe(expected.get(row.code) ?? "");
+});
+
+test("Latest scores show each game's top scorer and at most one tag", async ({ page }) => {
+  const { slug, code } = await liveSeason(page);
+  const { games } = await get(page, `${code}/games?status=played&order=desc&limit=10&cards=true`);
+  test.skip(games.length === 0, "No results yet");
+
+  await page.goto(`/${slug}/home`);
+  const cards = page.locator("section", { has: page.getByRole("heading", { name: "Latest scores" }) }).locator(".match-card");
+  await expect(cards.first().locator(".match-card-foot")).toBeVisible({ timeout: 30_000 });
+  await expect(cards).toHaveCount(games.length);
+  for (const [index, game] of games.entries()) {
+    const foot = cards.nth(index).locator(".match-card-foot");
+    if (game.gameStatus === "Walkover") {
+      await expect(foot).toHaveText("");
+      continue;
+    }
+    const { local, road } = game.topScorers ?? {};
+    const points = Math.max(local?.points ?? -1, road?.points ?? -1);
+    if (points >= 0) await expect(foot.locator(".match-card-scorer .sr-only")).toHaveText(new RegExp(`^Top scorer: .+ [(].+[)], ${points} points$`));
+    // One tag says it all ("Upset in OT", "Blowout +25"): it names any overtime and any margin of 20 or more.
+    expect(await foot.locator(".match-card-tag").count()).toBeLessThanOrEqual(1);
+    const tag = foot.locator(".match-card-tag > [aria-hidden]");
+    if (game.overtimes > 0) await expect(tag).toContainText(game.overtimes > 1 ? `${game.overtimes}OT` : "OT");
+    const margin = Math.abs(game.localScore - game.roadScore);
+    if (margin >= 20) await expect(tag).toContainText(`+${margin}`);
+  }
+});

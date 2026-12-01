@@ -64,7 +64,7 @@ export default function KpiStrip() {
   const teamPage = (entry) => (entry?.clubCode ? teamPath(seasonCode, { clubCode: entry.clubCode, name: entry.clubName }) : undefined);
 
   return (
-    <HeaderStats className="kpi-strip-4" data-testid="home-kpi-strip">
+    <HeaderStats className="kpi-strip-4 home-chips" data-testid="home-kpi-strip">
       <CompactMetric
         skeleton
         isLoading={standingsQuery.isLoading}

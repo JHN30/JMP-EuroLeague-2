@@ -167,6 +167,28 @@ test.describe("latest scores", () => {
   }
 });
 
+test.describe("game cards", () => {
+  for (const width of [390, 768, 1280]) {
+    test(`are one height in each panel, each club with its form, at ${width}px`, async ({ page }) => {
+      await openHome(page, width);
+      for (const title of ["Upcoming games", "Latest scores"]) {
+        const cards = panel(page, title).locator(".match-card:visible");
+        await expect(cards.first().locator(".match-card-foot")).toBeVisible();
+        // The highlighted Game of the round adds a 1px inset ring, nothing more.
+        const heights = await cards.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
+        expect(Math.max(...heights) - Math.min(...heights), title).toBeLessThanOrEqual(1.5);
+      }
+      const upcoming = panel(page, "Upcoming games").locator(".match-card:visible");
+      if ((await upcoming.count()) > 0) {
+        await expect(upcoming.first().getByRole("img", { name: /^Last \d: (win|loss)/ })).toHaveCount(2);
+        // Their meeting this season, or before it the home club's home record and the visitor's road record.
+        await expect(upcoming.first().locator(".match-card-foot")).toHaveText(/^(Last met|\S+ \d+-\d+ (at home|away))/);
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+    });
+  }
+});
+
 test.describe("form board", () => {
   const rows = (page) => panel(page, "Last 5 games").getByRole("listitem");
 

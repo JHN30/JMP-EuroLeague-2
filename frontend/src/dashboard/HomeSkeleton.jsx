@@ -53,6 +53,15 @@ export function LatestScoresSkeleton() {
   );
 }
 
+// A row of four player cards (Round in review, Hot right now), with `labels` when the panel knows them.
+export function PlayerCardsSkeleton({ labels = [] }) {
+  return (
+    <div className="leaders-row" aria-hidden="true">
+      {Array.from({ length: 4 }, (_, index) => <SkeletonChip key={index} label={labels[index]} image="person" />)}
+    </div>
+  );
+}
+
 // The whole Home page while its code loads, laid out as `Dashboard` lays out the loaded page.
 export default function HomeSkeleton() {
   return (
@@ -72,19 +81,17 @@ export default function HomeSkeleton() {
           <LatestScoresSkeleton />
         </SkeletonPanel>
       </div>
+      {/* Round in review, then the team cards, then Hot right now. */}
+      <SkeletonPanel>
+        <div className="skeleton mb-2 h-4 w-28" />
+        <PlayerCardsSkeleton />
+      </SkeletonPanel>
       <div className="kpi-strip kpi-strip-4">
         {Array.from({ length: 4 }, (_, index) => <SkeletonChip key={index} />)}
       </div>
       <SkeletonPanel>
         <div className="skeleton mb-2 h-4 w-28" />
-        <div className="leaders-row">
-          {Array.from({ length: 4 }, (_, index) => <SkeletonChip key={index} image="person" />)}
-        </div>
-      </SkeletonPanel>
-      <SkeletonPanel>
-        <div className="flex flex-col gap-1">
-          {Array.from({ length: 8 }, (_, index) => <div key={index} className="skeleton h-7" />)}
-        </div>
+        <PlayerCardsSkeleton />
       </SkeletonPanel>
     </div>
   );

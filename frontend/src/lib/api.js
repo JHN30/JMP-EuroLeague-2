@@ -310,8 +310,9 @@ export async function getTeamSeasonRecords(seasonCode, metric, per) {
 
 // The record book: the headline records of every record type.
 // One season's best single game for points, rebounds, assists, steals, blocks and PIR (Overview's season highs).
-export async function getSeasonHighs(seasonCode) {
-  const { data } = await api.get(`/seasons/${seasonCode}/season-highs`);
+// With `phase` and `round`, that one round's best games (Home's Round in review).
+export async function getSeasonHighs(seasonCode, { phase, round } = {}) {
+  const { data } = await api.get(`/seasons/${seasonCode}/season-highs`, { params: { phase, round } });
   return data;
 }
 

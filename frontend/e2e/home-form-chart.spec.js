@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { HEIGHT, seasonSlug } from "./support/layout";
 
-// Home's live-data sections (the Form board, Game of the round and the player names), read against the API.
+// Home's live-data sections (the League table's form, Game of the round, Round in review and the player names), read against the API.
 const API = "http://localhost:3000/api/seasons";
 
 async function liveSeason(page) {
@@ -14,28 +14,81 @@ async function liveSeason(page) {
 
 const get = async (page, path) => (await page.request.get(`${API}/${path}`)).json();
 
-test("the Form board lists every club by wins in its last five games, each with its own results", async ({ page }) => {
+test("each League table row shows its club's last five results", async ({ page }) => {
   const { slug, code } = await liveSeason(page);
   const { standings } = await get(page, `${code}/phases/RS/standings`);
-  const { results } = await get(page, `${code}/phases/RS/results`);
-  const lastFive = new Map(results.map((club) => [club.clubCode, club.games.slice(-5)]));
+  const word = { W: "win", L: "loss" };
+  const expected = new Map(
+    standings.map((entry) => {
+      const form = [...(entry.form ?? [])].sort((a, b) => a.resultOrdinal - b.resultOrdinal).slice(-5);
+      return [entry.clubCode, form.length ? `Last ${form.length}: ${form.map((f) => word[f.result] ?? "unknown").join(", ")}` : null];
+    }),
+  );
 
   await page.goto(`/${slug}/home`);
-  const list = page.getByRole("list", { name: /^Clubs by wins in their last 5 games$/ });
-  await expect(list.getByRole("listitem").first()).toBeVisible({ timeout: 30_000 });
-  const rows = await list.getByRole("listitem").evaluateAll((els) =>
-    els.map((el) => ({ code: el.querySelector("a").getAttribute("href").split("/").at(-1).split("-").at(-1).toUpperCase(), record: el.lastElementChild.textContent.trim(), dots: el.querySelectorAll(".ribbon-dot").length })),
+  const table = page.locator("section", { has: page.getByRole("heading", { name: "League table" }) }).getByRole("list");
+  await expect(table.getByRole("listitem").first()).toBeVisible({ timeout: 30_000 });
+  const rows = await table.getByRole("listitem").evaluateAll((els) =>
+    els.map((el) => ({
+      code: el.querySelector("a").getAttribute("href").split("/").at(-1).split("-").at(-1).toUpperCase(),
+      form: el.querySelector(".form-bars")?.getAttribute("aria-label") ?? null,
+    })),
   );
-  expect(rows.length).toBe(standings.filter((entry) => (lastFive.get(entry.clubCode) ?? []).length > 0).length);
+  expect(rows.length).toBe(standings.length);
+  for (const row of rows) expect(row.form, row.code).toBe(expected.get(row.code));
+});
 
-  let previousWins = Infinity;
-  for (const row of rows) {
-    const games = lastFive.get(row.code) ?? [];
-    const wins = games.filter((game) => game.pointsFor > game.pointsAgainst).length;
-    expect(row.record, row.code).toBe(`${wins}-${games.length - wins}`);
-    expect(row.dots, row.code).toBe(games.length);
-    expect(wins).toBeLessThanOrEqual(previousWins);
-    previousWins = wins;
+test("Round in review shows the newest finished round's best games, each opening its game", async ({ page }) => {
+  const { slug, code } = await liveSeason(page);
+  const { games: played } = await get(page, `${code}/games?status=played&order=desc&limit=1`);
+  const { games: next } = await get(page, `${code}/games?status=scheduled&order=asc&limit=1`);
+  const latest = played[0];
+  test.skip(!latest, "Nothing played yet");
+  const underWay = next[0]?.phaseCode === latest.phaseCode && next[0]?.roundNumber === latest.roundNumber;
+  const round = underWay ? latest.roundNumber - 1 : latest.roundNumber;
+
+  await page.goto(`/${slug}/home`);
+  await expect(page.getByRole("heading", { name: "Latest scores" })).toBeVisible({ timeout: 30_000 });
+  const review = page.getByRole("group", { name: "Round in review" });
+  if (round < 1) {
+    await expect(page.getByRole("heading", { name: "Round in review" })).toHaveCount(0);
+    return;
+  }
+  const { cards } = await get(page, `${code}/season-highs?phase=${latest.phaseCode}&round=${round}`);
+  const byMetric = new Map(cards.map((card) => [card.metric, card.record]));
+  await expect(review.locator(".kpi-chip")).toHaveCount(4, { timeout: 30_000 });
+  const pir = byMetric.get("pir");
+  const featured = review.getByTestId("player-of-the-round");
+  await expect(featured.locator(".label")).toHaveText("Player of the round");
+  await expect(featured.locator(".value")).toHaveText(String(Number(pir.value)));
+  await expect(featured).toHaveAttribute("href", new RegExp(`${pir.gameCode}$`));
+  const values = await review.locator(".kpi-chip .value").allTextContents();
+  expect(values).toEqual(["pir", "pointsScored", "totalRebounds", "assists"].map((metric) => String(Number(byMetric.get(metric).value))));
+});
+
+test("season highs take a round, checked as the games route checks it", async ({ page }) => {
+  const { code } = await liveSeason(page);
+  const all = await get(page, `${code}/season-highs`);
+  const { games } = await get(page, `${code}/games?status=played&order=desc&limit=1`);
+  test.skip(games.length === 0, "Nothing played yet");
+  const { phaseCode, roundNumber } = games[0];
+  const one = await get(page, `${code}/season-highs?phase=${phaseCode}&round=${roundNumber}`);
+  const { games: roundGames } = await get(page, `${code}/games?phase=${phaseCode}&round=${roundNumber}&limit=100`);
+  const codes = new Set(roundGames.map((game) => game.gameCode));
+  for (const card of one.cards) {
+    if (card.record) expect(codes.has(card.record.gameCode), card.metric).toBe(true);
+    const season = all.cards.find((entry) => entry.metric === card.metric).record;
+    if (card.record && season) expect(Number(card.record.value)).toBeLessThanOrEqual(Number(season.value));
+  }
+  for (const [query, status, errorCode] of [
+    ["?round=3", 400, "INVALID_ROUND"],
+    ["?phase=RS", 400, "INVALID_ROUND"],
+    ["?phase=RS&round=0", 400, "INVALID_ROUND"],
+    ["?phase=RS&round=999", 404, "ROUND_NOT_FOUND"],
+  ]) {
+    const response = await page.request.get(`${API}/${code}/season-highs${query}`);
+    expect(response.status(), query).toBe(status);
+    expect((await response.json()).error.code, query).toBe(errorCode);
   }
 });
 

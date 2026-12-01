@@ -530,8 +530,10 @@ async function bookPlayerSeasons(metric: RecordMetricDef) {
 
 // The best single games for one box-score metric, best first, from the given seasons. The record book reads every loaded season;
 // Overview's season highs read one.
-function singleGameRows(metric: RecordMetricDef, seasonCodes: string[], limit: number) {
+// `round` narrows the games to one round of one phase (Home's Round in review).
+function singleGameRows(metric: RecordMetricDef, seasonCodes: string[], limit: number, round?: { phaseCode: string; roundNumber: number }) {
   const column = boxColumn(gamePlayerStats, metric.key);
+  const inRound = round ? and(eq(games.phaseCode, round.phaseCode), eq(games.roundNumber, round.roundNumber)) : undefined;
   return catalogRead(() =>
     db.select({
       seasonCode: gamePlayerStats.seasonCode,
@@ -548,7 +550,7 @@ function singleGameRows(metric: RecordMetricDef, seasonCodes: string[], limit: n
     })
       .from(gamePlayerStats)
       .innerJoin(games, and(eq(games.competitionCode, gamePlayerStats.competitionCode), eq(games.seasonCode, gamePlayerStats.seasonCode), eq(games.gameCode, gamePlayerStats.gameCode)))
-      .where(and(eq(gamePlayerStats.competitionCode, COMPETITION_CODE), inArray(gamePlayerStats.seasonCode, seasonCodes), eq(games.played, true), isNotNull(column)))
+      .where(and(eq(gamePlayerStats.competitionCode, COMPETITION_CODE), inArray(gamePlayerStats.seasonCode, seasonCodes), eq(games.played, true), isNotNull(column), inRound))
       .orderBy(desc(column), asc(gamePlayerStats.seasonCode), asc(gamePlayerStats.gameCode), asc(gamePlayerStats.personKey))
       .limit(limit),
   );
@@ -572,13 +574,14 @@ async function bookSingleGames(metric: RecordMetricDef) {
 const SEASON_HIGH_METRICS = ["pointsScored", "totalRebounds", "assists", "steals", "blocks", "pir"] as const;
 
 // Overview's season highs: one season's best single game for each of the leaders' categories, with the opponent. A tie goes to the
-// earliest game, as in the record book; null when the season has no played game with the number.
-export async function getSeasonHighs(seasonCode: string) {
+// earliest game, as in the record book; null when the season has no played game with the number. With `round`, the best games of
+// that one round (Home's Round in review).
+export async function getSeasonHighs(seasonCode: string, round?: { phaseCode: string; roundNumber: number }) {
   const looks = await clubLooks(seasonCode);
   const cards = await Promise.all(
     SEASON_HIGH_METRICS.map(async (key) => {
       const metric = findRecordMetric("single-games", key)!;
-      const [row] = await singleGameRows(metric, [seasonCode], 1);
+      const [row] = await singleGameRows(metric, [seasonCode], 1, round);
       const opponentCode = row ? (row.clubCode === row.localClubCode ? row.roadClubCode : row.localClubCode) : null;
       return {
         metric: key,

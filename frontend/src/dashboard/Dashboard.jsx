@@ -13,9 +13,9 @@ import PageHeader from "../lib/PageHeader";
 import PanelHeader from "../lib/PanelHeader";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import KpiStrip from "./KpiStrip";
-import FormBoard from "./FormBoard";
 import HotRightNow from "./HotRightNow";
 import RecentResults from "./RecentResults";
+import RoundInReview from "./RoundInReview";
 import StandingsSnapshot from "./StandingsSnapshot";
 import { roundStatus } from "./roundStatus";
 import UpcomingGames from "./UpcomingGames";
@@ -156,13 +156,13 @@ export default function Dashboard() {
         </div>
       </m.div>
       <m.div variants={sectionItem}>
+        <RoundInReview />
+      </m.div>
+      <m.div variants={sectionItem}>
         <KpiStrip />
       </m.div>
       <m.div variants={sectionItem}>
         <HotRightNow />
-      </m.div>
-      <m.div variants={sectionItem}>
-        <FormBoard />
       </m.div>
     </m.div>
   );

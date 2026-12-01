@@ -990,9 +990,9 @@ button {
 .game-team.win .score {
   color: var(--color-primary);
 }
-/* An upcoming game's club form: its last five results, oldest first, as slim bars in the Form board's colours, narrow enough to leave the
-   club's full name room beside it. */
-.match-card-form {
+/* A club's last five results, oldest first, as slim bars (Home's game cards and League table), narrow enough to leave the club's full
+   name room beside it. */
+.form-bars {
   display: flex;
   flex: none;
   justify-content: flex-end;
@@ -1017,16 +1017,16 @@ button {
 .game-team .score {
   min-width: 3ch;
 }
-.match-card-form i {
+.form-bars i {
   width: 5px;
   height: 14px;
   border-radius: 2px;
   background: var(--color-base-300);
 }
-.match-card-form i.is-win {
+.form-bars i.is-win {
   background: var(--color-success);
 }
-.match-card-form i.is-loss {
+.form-bars i.is-loss {
   background: var(--color-error);
 }
 /* A card's last line (a result's top scorer and tag, an upcoming game's earlier meeting). Every card has it, empty or not, so the
@@ -1419,54 +1419,6 @@ button {
   padding: 0.5rem;
 }
 
-/* Home's Form board: one column of clubs on a phone (the first eight, the rest behind a button), newspaper columns from sm,
-   read top to bottom. Its five-game ribbon is a fixed short strip, wider bars than the Standings page's season ribbon. */
-.form-board {
-  --win-4: var(--color-success);
-  --loss-4: var(--color-error);
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-}
-.form-board-row {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  min-height: 1.75rem;
-}
-.form-board .results-ribbon {
-  width: 6rem;
-  min-width: 0;
-  flex: none;
-  gap: 2px;
-}
-.form-board .ribbon-dot {
-  flex: 1 1 0;
-  width: auto;
-}
-.form-board-extra {
-  display: none;
-}
-@media (min-width: 40rem) {
-  .form-board {
-    display: block;
-    columns: 2 17rem;
-    column-gap: 2rem;
-  }
-  .form-board > * {
-    break-inside: avoid;
-    margin-bottom: 0.25rem;
-  }
-  .form-board-extra {
-    display: flex;
-  }
-}
-@media (min-width: 64rem) {
-  .form-board {
-    columns: 3 17rem;
-  }
-}
-
 /* KPI strip - compact number-forward summary chips (dashboard) */
 .kpi-strip {
   display: grid;
@@ -1784,6 +1736,16 @@ button {
   .season-leaders-grid .kpi-chip .value {
     font-size: 1.7rem;
   }
+}
+/* Round in review's Player of the round: highlighted in the primary colour, like Upcoming games' Game of the round. */
+.home-chips .kpi-chip.kpi-chip-featured {
+  border-color: color-mix(in oklab, var(--color-primary) 60%, transparent);
+  background: color-mix(in oklab, var(--color-primary) 8%, var(--color-base-100));
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--color-primary) 35%, transparent);
+}
+.home-chips .kpi-chip-featured .label {
+  color: var(--color-primary);
+  opacity: 1;
 }
 /* Home's team and player cards: the text fills the card's height and the number (with its season line) sits at the foot, so a
    label or name that wraps to two lines doesn't push one card's number below its neighbours'. */

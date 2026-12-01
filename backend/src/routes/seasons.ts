@@ -693,10 +693,42 @@ seasonRouter.get("/:seasonCode/records/book", allowQuery(), async (req, res) => 
   if (await requestedSeason(req, res)) res.json(await getRecordBook());
 });
 
-// Overview's season highs: the season's best single game for points, rebounds, assists, steals, blocks and PIR.
-seasonRouter.get("/:seasonCode/season-highs", allowQuery(), async (req, res) => {
+// Overview's season highs: the season's best single game for points, rebounds, assists, steals, blocks and PIR. With `phase` and
+// `round` (checked as the games route checks them), the best games of that one round, for Home's Round in review.
+seasonRouter.get("/:seasonCode/season-highs", allowQuery("phase", "round"), async (req, res) => {
   const season = await requestedSeason(req, res);
-  if (season) res.json(await getSeasonHighs(season.seasonCode));
+  if (!season) return;
+  const phaseValue = req.query.phase;
+  const roundResult = requestedRound(req, res);
+  if (!roundResult) return;
+  if (phaseValue === undefined && roundResult.round === undefined) {
+    res.json(await getSeasonHighs(season.seasonCode));
+    return;
+  }
+  if (phaseValue === undefined) {
+    sendError(res, 400, "INVALID_ROUND", "Round requires a phase");
+    return;
+  }
+  if (typeof phaseValue !== "string") {
+    sendError(res, 400, "INVALID_PHASE", "Invalid phase");
+    return;
+  }
+  if (roundResult.round === undefined) {
+    sendError(res, 400, "INVALID_ROUND", "Phase requires a round");
+    return;
+  }
+  if (!inSeasonFormat(season.seasonCode, phaseValue, res)) return;
+  const phases = await getPhases(season.seasonCode);
+  if (!phases.some((phase) => phase.code === phaseValue)) {
+    sendError(res, 404, "PHASE_NOT_FOUND", "Phase not found");
+    return;
+  }
+  const rounds = await getRounds(season.seasonCode, phaseValue);
+  if (!rounds.some((entry) => entry.number === roundResult.round)) {
+    sendError(res, 404, "ROUND_NOT_FOUND", "Round not found");
+    return;
+  }
+  res.json(await getSeasonHighs(season.seasonCode, { phaseCode: phaseValue, roundNumber: roundResult.round }));
 });
 
 seasonRouter.get("/:seasonCode/teams", allowQuery(), async (req, res) => {

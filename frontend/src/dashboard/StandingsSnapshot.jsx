@@ -13,6 +13,7 @@ import { groupLabel, groupStandings, isGroupedTable } from "../standings/standin
 import { WidgetPanel } from "./Dashboard";
 import { LeagueTableSkeleton } from "./HomeSkeleton";
 import Crest from "../lib/Crest";
+import FormBars from "./FormBars";
 import { teamPath } from "../lib/pagePaths";
 
 const MotionLink = m.create(Link);
@@ -71,6 +72,7 @@ function StandingRow({ entry, seasonCode, line = null, labels, move = null, sinc
             (entry.clubName ?? entry.clubCode)
           )}
         </Link>
+        <FormBars entry={entry} />
         <PlaceMove by={move} since={since} />
         <span className="muted min-w-[2.6rem] flex-none text-right font-semibold tabular-nums">
           {entry.basic?.gamesWon ?? "-"}-{entry.basic?.gamesLost ?? "-"}

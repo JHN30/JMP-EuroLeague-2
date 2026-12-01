@@ -189,25 +189,20 @@ test.describe("game cards", () => {
   }
 });
 
-test.describe("form board", () => {
-  const rows = (page) => panel(page, "Last 5 games").getByRole("listitem");
-
-  test("shows eight clubs and a Show more button below 640px", async ({ page }) => {
-    await openHome(page, 390);
-    await expect(rows(page)).toHaveCount(8);
-    const more = panel(page, "Last 5 games").getByRole("button", { name: /^Show \d+ more$/ });
-    await more.click();
-    await expect.poll(() => rows(page).count()).toBeGreaterThan(8);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
-  });
-
-  for (const width of [768, 1280]) {
-    test(`shows every club in columns with no button at ${width}px`, async ({ page }) => {
+test.describe("round in review", () => {
+  for (const { width, rows } of [{ width: 390, rows: 2 }, { width: 1280, rows: 1 }]) {
+    test(`is ${rows === 2 ? "a 2x2 grid" : "four across"} with the numbers in line at ${width}px`, async ({ page }) => {
       await openHome(page, width);
-      const lefts = await rows(page).evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().left)));
-      expect(lefts.length).toBeGreaterThan(8);
-      expect(new Set(lefts).size).toBe(width >= 1024 ? 3 : 2);
-      await expect(panel(page, "Last 5 games").getByRole("button", { name: /^Show/ })).toBeHidden();
+      const review = page.getByRole("group", { name: "Round in review" });
+      test.skip((await review.count()) === 0, "No finished round");
+      const cards = review.locator(".kpi-chip");
+      await expect(cards).toHaveCount(4);
+      const tops = () => cards.evaluateAll((els) => new Set(els.map((el) => Math.round(el.getBoundingClientRect().top))).size);
+      await expect.poll(tops).toBe(rows);
+      // The numbers sit at each card's foot, so a row's numbers line up whatever wraps above them.
+      const valueTops = await review.locator(".kpi-chip .value").evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
+      expect(new Set(valueTops).size).toBe(rows);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
     });
   }
 });

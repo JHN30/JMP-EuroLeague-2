@@ -15,6 +15,7 @@ import { shortTeamName, teamCode } from "../games/gameUtils";
 import { WidgetPanel } from "./Dashboard";
 import { LatestScoresSkeleton, VISIBLE_ON_MOBILE } from "./HomeSkeleton";
 import Crest from "../lib/Crest";
+import FormBars from "./FormBars";
 import { gamePath } from "../lib/pagePaths";
 
 const MotionLink = m.create(Link);
@@ -30,12 +31,9 @@ function roundLabel(game, format) {
 
 const LIST_ID = "latest-scores-list";
 
-const FORM_WORD = { W: "win", L: "loss" };
-
 // One club's line on a card: crest and name, then (Upcoming games) its last five results and table position, its record and
 // (Latest scores) its score.
 function TeamLine({ team, entry, won, score, showScore, showForm, showPosition }) {
-  const form = showForm ? [...(entry?.form ?? [])].sort((a, b) => a.resultOrdinal - b.resultOrdinal).slice(-5) : [];
   const position = showPosition ? entry?.basic?.position : null;
   return (
     <div className={`game-team${won ? " win" : ""}`}>
@@ -43,11 +41,7 @@ function TeamLine({ team, entry, won, score, showScore, showForm, showPosition }
       <span className="min-w-0 flex-1 truncate">
         <ShortLabel short={teamCode(team)} full={shortTeamName(team)} />
       </span>
-      {form.length > 0 ? (
-        <span className="match-card-form" role="img" aria-label={`Last ${form.length}: ${form.map((f) => FORM_WORD[f.result] ?? "unknown").join(", ")}`}>
-          {form.map((f) => <i key={f.resultOrdinal} className={f.result === "W" ? "is-win" : f.result === "L" ? "is-loss" : ""} />)}
-        </span>
-      ) : null}
+      {showForm ? <FormBars entry={entry} /> : null}
       {/* Fixed-width, right-aligned columns, so the form, places, records and scores line up from row to row. */}
       {showPosition ? <span className="record match-card-place">{position != null ? ordinal(position) : ""}</span> : null}
       <span className="record match-card-record">{entry?.basic ? `${entry.basic.gamesWon}-${entry.basic.gamesLost}` : ""}</span>

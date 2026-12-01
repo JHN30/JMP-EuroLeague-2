@@ -81,18 +81,18 @@ export default function HomeSkeleton() {
           <LatestScoresSkeleton />
         </SkeletonPanel>
       </div>
-      {/* Round in review, then the team cards, then Hot right now. */}
-      <SkeletonPanel>
-        <div className="skeleton mb-2 h-4 w-28" />
-        <PlayerCardsSkeleton />
-      </SkeletonPanel>
+      {/* The team cards, then Round in review and Hot right now side by side from lg. */}
       <div className="kpi-strip kpi-strip-4">
         {Array.from({ length: 4 }, (_, index) => <SkeletonChip key={index} />)}
       </div>
-      <SkeletonPanel>
-        <div className="skeleton mb-2 h-4 w-28" />
-        <PlayerCardsSkeleton />
-      </SkeletonPanel>
+      <div className="home-player-row grid gap-6 lg:grid-cols-2 lg:gap-4">
+        {Array.from({ length: 2 }, (_, index) => (
+          <SkeletonPanel key={index}>
+            <div className="skeleton mb-2 h-4 w-28" />
+            <PlayerCardsSkeleton />
+          </SkeletonPanel>
+        ))}
+      </div>
     </div>
   );
 }

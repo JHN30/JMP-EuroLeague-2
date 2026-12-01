@@ -1,8 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { AnimatePresence, m } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useParams } from "react-router";
+import { Link, useParams } from "react-router";
 import { getRounds, getSeasonGames, getSeasonStandings } from "../lib/api";
+import { hasGameStillToFinishToday } from "../live/liveWindow";
 import AsyncState from "../lib/AsyncState";
 import { formatSeasonLabel } from "../lib/format";
 import { sectionContainer, sectionItem } from "../lib/motion";
@@ -133,6 +134,8 @@ export default function Dashboard() {
       statusLine = "Season status is unavailable.";
     }
   }
+  // A game day (a game of the round still to finish today, the Live tab's own rule) points to the Live tab.
+  const gameDay = roundQuery.isSuccess && hasGameStillToFinishToday(roundQuery.data.games ?? [], now);
   if (hasLoadingIssues(format)) statusLine = statusLine ? `${statusLine} ${LOADING_ISSUES_NOTE}` : LOADING_ISSUES_NOTE;
 
   return (
@@ -143,7 +146,21 @@ export default function Dashboard() {
           compact
           kicker={formatSeasonLabel(seasonCode)}
           title={title}
-          description={statusLine ? <p className="muted mt-1 text-sm">{statusLine}</p> : null}
+          description={
+            statusLine ? (
+              <p className="muted mt-1 text-sm">
+                {statusLine}
+                {gameDay ? (
+                  <>
+                    {" · "}
+                    <Link to={`/${seasonCode}/live`} className="link link-primary font-semibold no-underline hover:underline">
+                      Follow live &rarr;
+                    </Link>
+                  </>
+                ) : null}
+              </p>
+            ) : null
+          }
         />
       </m.div>
       <m.div variants={sectionItem}>
@@ -155,13 +172,12 @@ export default function Dashboard() {
           <RecentResults />
         </div>
       </m.div>
-      <m.div variants={sectionItem}>
-        <RoundInReview />
-      </m.div>
+      {/* The team cards sit under the table they come from; then the player panels, side by side from lg. */}
       <m.div variants={sectionItem}>
         <KpiStrip />
       </m.div>
-      <m.div variants={sectionItem}>
+      <m.div variants={sectionItem} className="home-player-row grid gap-6 lg:grid-cols-2 lg:gap-4">
+        <RoundInReview />
         <HotRightNow />
       </m.div>
     </m.div>

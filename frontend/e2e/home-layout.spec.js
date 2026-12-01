@@ -190,8 +190,8 @@ test.describe("game cards", () => {
 });
 
 test.describe("round in review", () => {
-  for (const { width, rows } of [{ width: 390, rows: 2 }, { width: 1280, rows: 1 }]) {
-    test(`is ${rows === 2 ? "a 2x2 grid" : "four across"} with the numbers in line at ${width}px`, async ({ page }) => {
+  for (const { width, rows } of [{ width: 390, rows: 2 }, { width: 1280, rows: 2 }]) {
+    test(`is a 2x2 grid with the numbers in line at ${width}px`, async ({ page }) => {
       await openHome(page, width);
       const review = page.getByRole("group", { name: "Round in review" });
       test.skip((await review.count()) === 0, "No finished round");
@@ -205,6 +205,24 @@ test.describe("round in review", () => {
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
     });
   }
+});
+
+// From lg the two player panels share a row, the same height, with cards of one height: players after the team cards, never
+// split by them.
+test("Round in review and Hot right now sit side by side under the team cards at 1280px", async ({ page }) => {
+  await openHome(page, 1280);
+  const review = panel(page, "Round in review");
+  test.skip((await review.count()) === 0, "No finished round");
+  const hot = page.locator("section", { has: page.getByRole("group", { name: "Hot right now" }) });
+  await expect(hot.locator(".kpi-chip")).toHaveCount(4);
+  const [a, b] = [await review.boundingBox(), await hot.boundingBox()];
+  expect(Math.abs(a.y - b.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(a.height - b.height)).toBeLessThanOrEqual(1);
+  expect(b.x).toBeGreaterThan(a.x + a.width - 1);
+  const stripBottom = await page.getByTestId("home-kpi-strip").evaluate((el) => el.getBoundingClientRect().bottom);
+  expect(a.y).toBeGreaterThanOrEqual(stripBottom - 1);
+  const heights = await page.locator(".home-player-row .kpi-chip").evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
+  expect(Math.max(...heights) - Math.min(...heights)).toBeLessThanOrEqual(1);
 });
 
 // An older season has no player photos: a leaders card shows a silhouette in the photo's place, so it keeps its shape.

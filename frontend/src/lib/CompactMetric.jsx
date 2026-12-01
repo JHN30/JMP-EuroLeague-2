@@ -10,7 +10,8 @@ const MotionLink = m.create(Link);
 // `tone` colours the value ("positive" green, "negative" red) for good or bad news; pair it with an arrow or sign
 // in the value so the meaning never depends on colour alone.
 // `skeleton` shows bars for the name and the value while loading, instead of "–".
-export default function CompactMetric({ value, label, name, isLoading = false, isError = false, imageUrl, imageAlt = "", tone, to, skeleton = false }) {
+// `note` (optional) is a small line under the value, for a card that has a name ("points per game"); `title` is the card's tooltip.
+export default function CompactMetric({ value, label, name, note = null, title, isLoading = false, isError = false, imageUrl, imageAlt = "", tone, to, skeleton = false }) {
   if (isLoading && skeleton) {
     return <SkeletonChip label={label} role="status" aria-label={`Loading ${label}`} aria-busy="true" />;
   }
@@ -22,7 +23,7 @@ export default function CompactMetric({ value, label, name, isLoading = false, i
   const Root = to ? MotionLink : "div";
 
   return (
-    <Root {...(to ? { to, ...cardHover } : {})} className={to ? "kpi-chip kpi-chip-link" : "kpi-chip"}>
+    <Root {...(to ? { to, ...cardHover } : {})} className={to ? "kpi-chip kpi-chip-link" : "kpi-chip"} title={title}>
       <div className="kpi-chip-body">
         {name ? (
           <>
@@ -31,6 +32,7 @@ export default function CompactMetric({ value, label, name, isLoading = false, i
             <span className={valueClass} title={valueTitle}>
               {displayValue}
             </span>
+            {note && !isLoading && !isError ? <span className="kpi-chip-note">{note}</span> : null}
           </>
         ) : (
           <>

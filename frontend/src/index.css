@@ -1737,6 +1737,46 @@ button {
     font-size: 1.7rem;
   }
 }
+/* Home's two player panels (Round in review, Hot right now) share a row from lg, each a 2x2 grid of cards; a panel alone (no finished
+   round to review) takes the whole row, four across. */
+@media (min-width: 64rem) {
+  /* The rows share the panel's height, so both panels' cards are the same height whichever has the longer names. */
+  .home-player-row .leaders-row {
+    display: grid;
+    flex: 1 1 auto;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: 1fr;
+    overflow: visible;
+    padding-inline: 0;
+    margin-inline: 0;
+  }
+  /* Half a row is narrow: a smaller photo and less padding leave the name its line. */
+  .home-player-row .leaders-row .kpi-chip {
+    min-width: 0;
+    padding: 1.1rem 1.15rem;
+  }
+  .home-player-row .leaders-row .kpi-chip-image {
+    height: 6.75rem;
+    max-width: 5rem;
+    margin: -1.1rem -0.5rem -1.1rem 0;
+  }
+  .home-player-row .leaders-row .kpi-chip .name {
+    font-size: 0.95rem;
+  }
+  .home-player-row > :only-child {
+    grid-column: 1 / -1;
+  }
+  .home-player-row > :only-child .leaders-row {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+/* A card's small line under its number ("points per game"): always a line of its own. */
+.kpi-chip-note {
+  display: block;
+  font-size: 0.75rem;
+  line-height: 1rem;
+  opacity: 0.7;
+}
 /* Round in review's Player of the round: highlighted in the primary colour, like Upcoming games' Game of the round. */
 .home-chips .kpi-chip.kpi-chip-featured {
   border-color: color-mix(in oklab, var(--color-primary) 60%, transparent);

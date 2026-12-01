@@ -210,3 +210,38 @@ test("Latest scores show each game's top scorer and at most one tag", async ({ p
     if (margin >= 20) await expect(tag).toContainText(`+${margin}`);
   }
 });
+
+// The best record by `recordOf`: wins minus losses with `byNet`, otherwise wins; then fewest losses, then table position.
+function bestRecord(standings, recordOf, byNet) {
+  const parsed = standings
+    .map((entry) => {
+      const [won, lost] = (recordOf(entry) ?? "").split("-").map(Number);
+      return { entry, won, lost };
+    })
+    .filter((row) => Number.isInteger(row.won) && Number.isInteger(row.lost) && row.won > 0);
+  const score = (row) => (byNet ? row.won - row.lost : row.won);
+  return parsed.sort((a, b) => score(b) - score(a) || a.lost - b.lost || a.entry.basic.position - b.entry.basic.position)[0] ?? null;
+}
+
+for (const slug of [null, "2025", "2012"]) {
+  test(`the KPI strip names the clutch team and the comeback kings (${slug ?? "current season"})`, async ({ page }) => {
+    const season = slug ? { slug, code: `E${slug}` } : await liveSeason(page);
+    await page.setViewportSize({ width: 1280, height: HEIGHT });
+    const { format } = await get(page, `${season.code}/format`);
+    const tables = format.stages.filter((stage) => stage.type === "table");
+    // Home's summary table: the regular season, or the latest grouped table stage that has games.
+    const phase = tables.some((stage) => stage.plannedGroups > 1) ? (tables.filter((stage) => stage.observed.gamesPlayed > 0).at(-1) ?? tables[0]).code : "RS";
+    const { standings } = await get(page, `${season.code}/phases/${phase}/standings`);
+    const clutch = bestRecord(standings, (entry) => entry.margins?.pointDifference1To5, true);
+    const comeback = bestRecord(standings, (entry) => entry.aheadBehind?.half1Behind, false);
+    test.skip(!clutch || !comeback, "No close-game or comeback win yet");
+
+    await page.goto(`/${season.slug}/home`);
+    const chips = page.getByTestId("home-kpi-strip").locator(".kpi-chip");
+    await expect(chips.locator(".label")).toHaveText(["Clutch team", "Comeback kings", "Best offense", "Best defense"], { timeout: 30_000 });
+    await expect(chips.nth(0).locator(".name")).toContainText(clutch.entry.clubName);
+    await expect(chips.nth(0).locator(".value")).toHaveText(`${clutch.won}-${clutch.lost}`);
+    await expect(chips.nth(1).locator(".name")).toContainText(comeback.entry.clubName);
+    await expect(chips.nth(1).locator(".value")).toHaveText(String(comeback.won));
+  });
+}

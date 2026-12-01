@@ -69,14 +69,15 @@ test("Home names clubs by TV code below 640px in the match cards and the league 
 
   await atWidths(page, [320, 390, 639], async () => {
     for (const text of await texts(cards.locator("span[aria-hidden=true]"))) expect(codes.has(text), text).toBe(true);
-    const rows = await texts(table.locator("span[aria-hidden=true]"));
+    // The club label inside each row's team link: the row's place move ("▲1", "–") is hidden from screen readers too.
+    const rows = await texts(table.locator("a span[aria-hidden=true]"));
     expect(rows.length).toBeGreaterThan(10);
     for (const text of rows) expect(codes.has(text), text).toBe(true);
     await expectNoSidewaysScroll(page);
   });
   await atWidths(page, [640, 1024], async () => {
     for (const text of await texts(cards.locator(".relative > span:not([aria-hidden=true])"))) expect(abbreviated.has(text), text).toBe(true);
-    await expect(table.locator("span[aria-hidden=true]").first()).toBeHidden();
+    await expect(table.locator("a span[aria-hidden=true]").first()).toBeHidden();
   });
 });
 

@@ -72,11 +72,12 @@ test("Home's own page skeleton shows while Home's code loads", async ({ page }) 
   await page.goto("/2026/home");
   const fallback = page.getByRole("status", { name: "Loading page" });
   await expect(fallback).toBeVisible({ timeout: 30_000 });
-  // Laid out as Home: the games row, the scores list, the four team cards and the leader cards with their silhouettes.
+  // Laid out as Home: the games row, the scores list, the four team cards, and Round in review's and Hot right now's four
+  // player cards each, with their silhouettes.
   await expect(fallback.locator(".games-row")).toHaveCount(1);
   await expect(fallback.locator(".games-list")).toHaveCount(1);
   await expect(fallback.locator(".kpi-strip-4 .kpi-chip")).toHaveCount(4);
-  await expect(fallback.locator(".leaders-row .kpi-chip")).toHaveCount(4);
+  await expect(fallback.locator(".leaders-row .kpi-chip")).toHaveCount(8);
   await release();
   await expect(page.getByRole("heading", { name: "Upcoming games" })).toBeVisible({ timeout: 30_000 });
   await expect(fallback).toHaveCount(0);

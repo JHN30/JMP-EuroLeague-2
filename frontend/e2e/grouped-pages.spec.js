@@ -59,7 +59,8 @@ for (const season of SEASONS) {
         await expect(panel.getByRole("region", { name: `Group ${name}`, exact: true }).getByRole("listitem")).toHaveCount(8);
       }
       await expect(panel).toContainText("positions are within each group");
-      await expect(page.getByTestId("home-kpi-strip")).toContainText("Most wins · any group");
+      // The team cards lead with the clutch team, and never name a league leader (a grouped table has one per group).
+      await expect(page.getByTestId("home-kpi-strip")).toContainText("Clutch team");
       await expect(page.getByTestId("home-kpi-strip")).not.toContainText("Leader in wins");
       const { standings } = await get(request, season, "/phases/TS/standings");
       expect(isGroupedTable(standings)).toBe(true);
@@ -169,7 +170,8 @@ test.describe("modern season regression", () => {
     await page.goto(`/${MODERN}/home`);
     await expect(page.getByRole("heading", { name: "League table" })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole("heading", { name: "Group tables" })).toHaveCount(0);
-    await expect(page.getByTestId("home-kpi-strip")).toContainText("Leader in wins");
+    await expect(page.getByTestId("home-kpi-strip")).toContainText("Clutch team");
+    await expect(page.getByTestId("home-kpi-strip")).not.toContainText("any group");
     await page.goto(`/${MODERN}/games?phase=RS&round=3`);
     await expect(page.locator("a.fixture-card").first()).toBeVisible({ timeout: 30_000 });
     await expect(page.getByLabel("Group", { exact: true })).toHaveCount(0);

@@ -151,3 +151,58 @@ test("a grouped season (2012) lists five a side for luck and no movers", async (
   for (const list of await achievers.getByRole("list").all()) await expect(list.getByRole("listitem")).toHaveCount(5);
   await expect(achievers).not.toContainText("Climbed most");
 });
+
+// Fix C: the extra defining games, the chart's views and the streaks of the season.
+const tagsOf = async (page) => sectionNamedPanel(page, "Defining games").getByRole("link").locator("p.eyebrow").allTextContents();
+const sectionNamedPanel = (page, title) => page.locator(".panel", { has: page.getByRole("heading", { name: title, exact: true }) });
+
+test("Defining games adds a comeback, an upset, the most overtimes and a scorers' duel, each with its detail", async ({ page }) => {
+  await openOverview(page);
+  expect(await tagsOf(page)).toEqual([
+    "Closest game", "Highest-scoring game", "Lowest-scoring game", "Biggest blowout",
+    "Biggest comeback", "Biggest upset", "Most overtimes", "Scorers' duel",
+  ]);
+  const cards = sectionNamedPanel(page, "Defining games").getByRole("link");
+  await expect(cards.nth(4)).toContainText(/Came back from \d+ down/);
+  await expect(cards.nth(5)).toContainText(/\d+(st|nd|rd|th) beat \d+(st|nd|rd|th)/);
+  await expect(cards.nth(6)).toContainText(/Overtime|Double overtime|\d overtimes/);
+  await expect(cards.nth(7)).toContainText(/\S+ \d{2} · \S+ \d{2}/);
+});
+
+test("without play-by-play (2000) there is no comeback pick, and a grouped table (2012) has no upset", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: HEIGHT });
+  for (const [season, missing] of [["2000", "Biggest comeback"], ["2012", "Biggest upset"]]) {
+    await page.goto(`/${season}/overview`);
+    await expect(page.getByRole("heading", { name: "Defining games" })).toBeVisible({ timeout: 30_000 });
+    await expect(sectionNamedPanel(page, "Defining games").getByRole("link").nth(3)).toBeVisible();
+    expect(await tagsOf(page)).not.toContain(missing);
+  }
+});
+
+test("the scoring chart switches between points, margin and home wins, each against last season's average", async ({ page }) => {
+  await openOverview(page);
+  const chart = sectionNamedPanel(page, "Scoring through the season");
+  const canvas = chart.locator("canvas");
+  for (const [view, axis] of [["Points", "Points per team"], ["Margin", "Winning margin"], ["Home wins", "Games won at home"]]) {
+    const button = chart.getByRole("button", { name: view, exact: true });
+    await button.click();
+    await expect(button).toHaveAttribute("aria-pressed", "true");
+    await expect(canvas).toHaveAttribute("aria-label", new RegExp(`^${axis}.*; 2024-25 average`));
+  }
+  await expect(chart.locator("dl > div")).toHaveCount(3);
+});
+
+test("Streaks of the season: four season runs when finished, plus the current ones while a season runs", async ({ page }) => {
+  await openOverview(page);
+  const streaks = sectionNamedPanel(page, "Streaks of the season").locator(".kpi-chip .label");
+  await expect(streaks).toHaveText(["Longest winning run", "Longest losing run", "Best home run", "Best road run"]);
+  await page.goto("/2026/overview");
+  await expect(streaks).toHaveText(
+    ["Longest winning run", "Longest losing run", "Best home run", "Best road run", "Hottest now", "Coldest now"],
+    { timeout: 30_000 },
+  );
+  for (const width of [320, 390, 1280, 1920]) {
+    await page.setViewportSize({ width, height: HEIGHT });
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  }
+});

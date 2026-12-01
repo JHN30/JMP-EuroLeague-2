@@ -56,7 +56,8 @@ test.describe("defining games", () => {
     test(`${season ?? "live season"}: crest and TV code below 1024px, short names from it, nothing cut`, async ({ page }) => {
       await openOverview(page, season);
       const cards = panel(page, "Defining games").getByRole("link");
-      await expect(cards).toHaveCount(4);
+      // The four picks by score, then the comeback, upset, overtime and scorers' duel.
+      await expect(cards).toHaveCount(8);
 
       await atWidths(page, [320, 390, 639, 640, 768, 1023, 1024, 1280], async (width) => {
         const shape = await cards.evaluateAll((els) =>
@@ -90,7 +91,8 @@ test.describe("defining games", () => {
   test("2004: a three-digit score does not wrap or push out a club code on a phone", async ({ page }) => {
     await openOverview(page, "2004");
     const cards = panel(page, "Defining games").getByRole("link");
-    await expect(cards).toHaveCount(4);
+    // No play-by-play and a grouped table: no comeback or upset pick, but at least the four picks by score.
+    await expect(cards.nth(3)).toBeVisible();
 
     await atWidths(page, [320, 390], async () => {
       const shape = await cards.evaluateAll((els) =>

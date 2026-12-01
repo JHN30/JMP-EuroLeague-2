@@ -123,3 +123,79 @@ export function moverLists(standings, previousStandings) {
     fallers: rows.filter((row) => row.change < 0).sort((a, b) => a.change - b.change || a.to - b.to).slice(0, LIST_SIZE),
   };
 }
+
+// Last season's Regular Season averages for the scoring chart's reference line, from its results (each game counted once): points
+// per team, the winning margin and the share of games won at home (as a percentage). Null without results.
+export function trendReferences(results) {
+  const seen = new Map();
+  for (const club of results?.results ?? []) {
+    for (const game of club.games ?? []) {
+      if (game.pointsFor == null || game.pointsAgainst == null || seen.has(game.gameCode)) continue;
+      seen.set(game.gameCode, game);
+    }
+  }
+  const games = [...seen.values()];
+  if (games.length === 0) return null;
+  const homeWins = games.filter((game) => (game.home ? game.pointsFor > game.pointsAgainst : game.pointsAgainst > game.pointsFor)).length;
+  return {
+    points: games.reduce((total, game) => total + game.pointsFor + game.pointsAgainst, 0) / (games.length * 2),
+    margin: games.reduce((total, game) => total + Math.abs(game.pointsFor - game.pointsAgainst), 0) / games.length,
+    home: (100 * homeWins) / games.length,
+  };
+}
+
+// The season's runs, from its played games in date order (all phases; forfeits count, as in the standings): the longest winning
+// and losing runs, the best home and road winning runs and, while the season runs, the longest current winning and losing runs.
+// Each is { team, length, from, to } or null; a tie goes to the run that ended latest.
+export function seasonStreaks(playedGames, { inProgress = false } = {}) {
+  const byClub = new Map();
+  const games = playedGames
+    .filter((game) => game.localScore != null && game.roadScore != null && game.localScore !== game.roadScore && game.localTeam?.clubCode && game.roadTeam?.clubCode)
+    .sort((a, b) => String(a.scheduledAt).localeCompare(String(b.scheduledAt)));
+  for (const game of games) {
+    for (const [team, home] of [[game.localTeam, true], [game.roadTeam, false]]) {
+      if (!byClub.has(team.clubCode)) byClub.set(team.clubCode, { team, results: [] });
+      const won = home ? game.localScore > game.roadScore : game.roadScore > game.localScore;
+      byClub.get(team.clubCode).results.push({ won, home, at: game.scheduledAt });
+    }
+  }
+
+  // The longest run of results that pass `keep` (and break on the others) in one club's list.
+  function longestRun(results, keep) {
+    let best = null;
+    let start = null;
+    let length = 0;
+    for (const result of results) {
+      if (keep(result)) {
+        if (length === 0) start = result.at;
+        length += 1;
+        if (!best || length >= best.length) best = { length, from: start, to: result.at };
+      } else {
+        length = 0;
+      }
+    }
+    return best;
+  }
+  function currentRun(results, won) {
+    let length = 0;
+    for (let index = results.length - 1; index >= 0 && results[index].won === won; index -= 1) length += 1;
+    return length > 0 ? { length, from: results[results.length - length].at, to: results.at(-1).at } : null;
+  }
+  function best(run) {
+    let top = null;
+    for (const { team, results } of byClub.values()) {
+      const found = run(results);
+      if (found && (!top || found.length > top.length || (found.length === top.length && String(found.to) > String(top.to)))) top = { team, ...found };
+    }
+    return top;
+  }
+
+  return {
+    winning: best((results) => longestRun(results, (result) => result.won)),
+    losing: best((results) => longestRun(results, (result) => !result.won)),
+    home: best((results) => longestRun(results.filter((result) => result.home), (result) => result.won)),
+    road: best((results) => longestRun(results.filter((result) => !result.home), (result) => result.won)),
+    hot: inProgress ? best((results) => currentRun(results, true)) : null,
+    cold: inProgress ? best((results) => currentRun(results, false)) : null,
+  };
+}

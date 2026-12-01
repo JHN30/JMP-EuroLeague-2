@@ -1,15 +1,15 @@
-import { useMemo, useRef, useEffect } from "react";
+import { useMemo, useRef, useEffect, useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { Chart } from "../lib/chartSetup";
 import { m } from "motion/react";
 import { Link, useParams } from "react-router";
-import { getLeagueTeamStats, getPhases, getPostseasonSeries, getSeasonGames, getSeasonLeaders, getSeasonStandings } from "../lib/api";
+import { getLeagueTeamStats, getPhaseResults, getPhases, getPostseasonSeries, getSeasonGames, getSeasonLeaders, getSeasons, getSeasonStandings } from "../lib/api";
 import AsyncState from "../lib/AsyncState";
 import { SkeletonChip } from "../lib/Skeleton";
 import OverviewSkeleton, { SummarySkeleton } from "./OverviewSkeleton";
 import { ClubLabel, HomeVsRoad, MostValuable, SeasonHighs } from "./OverviewExtras";
 import { cardHover, listContainer, listItem, sectionContainer, sectionItem } from "../lib/motion";
-import { displayName } from "../lib/playerName";
+import { displayName, nameParts } from "../lib/playerName";
 import Panel from "../lib/Panel";
 import PanelHeader from "../lib/PanelHeader";
 import PageHeader from "../lib/PageHeader";
@@ -17,7 +17,7 @@ import LeaderPhoto from "../lib/LeaderPhoto";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { useCurrentPhaseCode } from "../lib/useCurrentPhaseCode";
 import { PHASE_NAMES, dateRangeLabel, isChampionshipLabel, phaseSortIndex } from "../lib/phaseSummary";
-import { currentStage, groupedStageCodes, hasLoadingIssues, LOADING_ISSUES_NOTE, stageDescription, stagePlaceholder } from "../lib/seasonFormat";
+import { currentStage, groupedStageCodes, hasLoadingIssues, LOADING_ISSUES_NOTE, ordinal, stageDescription, stagePlaceholder } from "../lib/seasonFormat";
 import { useSeasonFormat } from "../lib/useSeasonFormat";
 import { useSummaryTableStage } from "../lib/useSummaryTableStage";
 import { isGroupedTable, mostWinsEntry } from "../standings/standingsGroups";
@@ -32,6 +32,9 @@ import { gamePath, playerPath, teamPath } from "../lib/pagePaths";
 import { PhaseResult } from "./PhaseResult";
 import SeasonLandscape from "./SeasonLandscape";
 import SeasonNumbers from "./SeasonNumbers";
+import SeasonStreaks from "./SeasonStreaks";
+import { previousSeason, trendReferences } from "./seasonContext";
+import ToggleButtons from "../lib/ToggleButtons";
 import { finalFourResult, playInResult, seriesResult, tableResult } from "./phaseStoryResults";
 
 const MotionLink = m.create(Link);
@@ -39,6 +42,8 @@ const MotionLink = m.create(Link);
 const SMALL_CHART_WIDTH = 560;
 const MAX_PAGE_SIZE = 100;
 const MAX_PAGES = 10;
+// Both top scorers need this many points for a game to count as a scorers' duel.
+const DUEL_POINTS = 25;
 
 function isFinalGame(game) {
   return isChampionshipLabel(`${game.groupName ?? ""} ${game.roundName ?? ""}`);
@@ -63,7 +68,8 @@ function currentPhaseFromPlayedGames(phases, playedGames) {
 // The season API caps `limit` at 100, so a full season's played games (which can exceed that) come in pages: the first
 // one says how many there are, and the rest are asked for together, then joined in order.
 async function fetchAllPlayedGames(seasonCode) {
-  const page = (offset) => getSeasonGames(seasonCode, { status: "played", limit: MAX_PAGE_SIZE, offset, order: "asc" });
+  // `cards` adds each game's top scorers, overtimes and largest leads, which Defining games reads.
+  const page = (offset) => getSeasonGames(seasonCode, { status: "played", limit: MAX_PAGE_SIZE, offset, order: "asc", cards: true });
   const first = await page(0);
   if (!first.pagination.hasMore) return first.games;
   const pageCount = Math.min(MAX_PAGES, Math.ceil(first.pagination.total / MAX_PAGE_SIZE));
@@ -200,32 +206,69 @@ function teamName(team) {
 // Instead of just the 4 closest games, mix in different kinds of
 // "defining" games so the section shows a variety, not four near-identical
 // nail-biters. Each pick avoids games already chosen by an earlier category.
-function pickDefiningGames(playedGames) {
+// `standings` is the summary table (null for a grouped one), whose places name an upset.
+function pickDefiningGames(playedGames, standings = null) {
+  const places = new Map((standings ?? []).map((entry) => [entry.clubCode, entry.basic?.position]));
   const withScores = playedGames
     .filter((game) => game.localScore != null && game.roadScore != null && !isForfeit(game))
-    .map((game) => ({
-      game,
-      margin: Math.abs(game.localScore - game.roadScore),
-      combined: game.localScore + game.roadScore,
-    }));
+    .map((game) => {
+      const localWon = game.localScore > game.roadScore;
+      const [winner, loser] = localWon ? [game.localTeam, game.roadTeam] : [game.roadTeam, game.localTeam];
+      const [winnerLead, loserLead] = localWon
+        ? [game.largestLeads?.local, game.largestLeads?.road]
+        : [game.largestLeads?.road, game.largestLeads?.local];
+      const scorers = [game.topScorers?.local, game.topScorers?.road];
+      return {
+        game,
+        margin: Math.abs(game.localScore - game.roadScore),
+        combined: game.localScore + game.roadScore,
+        decided: game.localScore !== game.roadScore,
+        // The deficit the winner overcame: the loser's largest lead, from the play-by-play.
+        deficit: winnerLead != null && loserLead != null ? loserLead : null,
+        winnerPlace: places.get(winner?.clubCode) ?? null,
+        loserPlace: places.get(loser?.clubCode) ?? null,
+        overtimes: game.overtimes ?? 0,
+        duel: scorers.every((scorer) => scorer?.points >= DUEL_POINTS) ? scorers : null,
+      };
+    });
 
   // Games often tie on the value (a one-point margin especially), so the latest played game among the tied ones is
   // picked, and `shared` counts the other games with that same value.
   const chosen = new Map();
-  function take(value, direction, tag) {
-    const sorted = [...withScores].sort(
+  // `keep` limits a pick to the games it can say something about; `detail` is its line on the card.
+  function take(value, direction, tag, { keep = () => true, detail = null } = {}) {
+    const pool = withScores.filter(keep);
+    const sorted = [...pool].sort(
       (a, b) => direction * (value(a) - value(b)) || String(b.game.scheduledAt).localeCompare(String(a.game.scheduledAt)),
     );
     const entry = sorted.find((candidate) => !chosen.has(candidate.game.gameCode));
     if (!entry) return;
-    const shared = withScores.filter((other) => value(other) === value(entry)).length - 1;
-    chosen.set(entry.game.gameCode, { ...entry, tag, shared });
+    const shared = pool.filter((other) => value(other) === value(entry)).length - 1;
+    chosen.set(entry.game.gameCode, { ...entry, tag, shared, detail: detail ? detail(entry) : null });
   }
 
   take((entry) => entry.margin, 1, "Closest game");
   take((entry) => entry.combined, -1, "Highest-scoring game");
   take((entry) => entry.combined, 1, "Lowest-scoring game");
   take((entry) => entry.margin, -1, "Biggest blowout");
+  // The games a score alone cannot find, each skipped when no game fits: a season without play-by-play has no comeback, a grouped
+  // table no upset.
+  take((entry) => entry.deficit, -1, "Biggest comeback", {
+    keep: (entry) => entry.decided && entry.deficit > 0,
+    detail: (entry) => `Came back from ${entry.deficit} down`,
+  });
+  take((entry) => entry.winnerPlace - entry.loserPlace, -1, "Biggest upset", {
+    keep: (entry) => entry.decided && entry.winnerPlace != null && entry.loserPlace != null && entry.winnerPlace > entry.loserPlace,
+    detail: (entry) => `${ordinal(entry.winnerPlace)} beat ${ordinal(entry.loserPlace)}`,
+  });
+  take((entry) => entry.overtimes, -1, "Most overtimes", {
+    keep: (entry) => entry.overtimes >= 1,
+    detail: (entry) => (entry.overtimes === 1 ? "Overtime" : entry.overtimes === 2 ? "Double overtime" : `${entry.overtimes} overtimes`),
+  });
+  take((entry) => entry.duel[0].points + entry.duel[1].points, -1, "Scorers' duel", {
+    keep: (entry) => entry.duel !== null,
+    detail: (entry) => entry.duel.map((scorer) => `${nameParts(scorer.personName ?? scorer.personKey).last} ${scorer.points}`).join(" · "),
+  });
 
   return [...chosen.values()];
 }
@@ -258,8 +301,8 @@ function TeamName({ team, dimmed, nameFirst = false }) {
   );
 }
 
-function DefiningGames({ seasonCode, playedGames }) {
-  const picks = pickDefiningGames(playedGames);
+function DefiningGames({ seasonCode, playedGames, standings }) {
+  const picks = pickDefiningGames(playedGames, standings);
   const format = useSeasonFormat(seasonCode).data ?? null;
   const groupedStages = groupedStageCodes(format);
 
@@ -270,24 +313,24 @@ function DefiningGames({ seasonCode, playedGames }) {
         <p className="muted text-sm">No played games yet this season.</p>
       ) : (
         <m.div
-          className="grid gap-3 sm:grid-cols-2"
+          className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-4"
           variants={listContainer}
           initial="hidden"
           animate="show"
         >
-          {picks.map(({ game, margin, combined, tag, shared }) => {
+          {picks.map(({ game, margin, combined, tag, shared, detail }) => {
             const localWon = game.localScore > game.roadScore;
             const roadWon = game.roadScore > game.localScore;
             const roundLabel = game.roundName ?? (game.roundNumber ? `Round ${game.roundNumber}` : "");
             const showGroupName = (game.phaseCode !== "RS" || groupedStages.has("RS")) && game.groupName;
             const stageName = eliminationStageLabel(format, game);
             const context = stageName ?? (showGroupName ? `${game.groupName} · ${roundLabel}` : roundLabel);
-            const statDetail =
+            const statDetail = detail ?? (
               tag === "Highest-scoring game" || tag === "Lowest-scoring game"
                 ? `${combined} combined points`
                 : tag === "Biggest blowout"
                   ? `Won by ${margin}`
-                  : `Decided by ${margin}`;
+                  : `Decided by ${margin}`);
             return (
               <MotionLink
                 key={game.gameCode}
@@ -326,10 +369,18 @@ function roundScoringSeries(playedGames) {
   const byRound = new Map();
   for (const game of playedGames) {
     if (game.localScore == null || game.roadScore == null || game.roundNumber == null || isForfeit(game)) continue;
-    if (!byRound.has(game.roundNumber)) byRound.set(game.roundNumber, { total: 0, count: 0, phaseCode: game.phaseCode ?? "RS" });
+    if (!byRound.has(game.roundNumber)) {
+      byRound.set(game.roundNumber, { total: 0, count: 0, margins: 0, homeWins: 0, homeDecided: 0, phaseCode: game.phaseCode ?? "RS" });
+    }
     const entry = byRound.get(game.roundNumber);
     entry.total += game.localScore + game.roadScore;
+    entry.margins += Math.abs(game.localScore - game.roadScore);
     entry.count += 1;
+    // A Final Four is played on a neutral court, so its games say nothing about playing at home.
+    if (game.phaseCode !== "FF" && game.localScore !== game.roadScore) {
+      entry.homeDecided += 1;
+      if (game.localScore > game.roadScore) entry.homeWins += 1;
+    }
   }
   const rounds = [...byRound.entries()].sort(([a], [b]) => a - b);
 
@@ -352,9 +403,13 @@ function roundScoringSeries(playedGames) {
       round,
       phaseCode: entry.phaseCode,
       name,
-      // `entry.total` sums both teams' scores per game, so dividing by `count * 2` gives the average points scored per
-      // team rather than the combined per-game total.
-      value: entry.total / entry.count / 2,
+      values: {
+        // `entry.total` sums both teams' scores per game, so dividing by `count * 2` gives the average points scored per
+        // team rather than the combined per-game total.
+        points: entry.total / entry.count / 2,
+        margin: entry.margins / entry.count,
+        home: entry.homeDecided > 0 ? (100 * entry.homeWins) / entry.homeDecided : null,
+      },
     };
   });
 }
@@ -369,13 +424,22 @@ function axisRoundLabel(point, count) {
   return point.round === 1 || point.round % step === 0 ? String(point.round) : "";
 }
 
-function scoringSummary(points) {
-  const values = points.map((point) => point.value);
+// The chart's three views, each from the round's played games; the reference line is last season's Regular Season average.
+const TREND_VIEWS = [
+  { key: "points", label: "Points", axis: "Points per team", tip: "points per team", text: (value) => formatPerGame(value) },
+  { key: "margin", label: "Margin", axis: "Winning margin", tip: "point winning margin", text: (value) => formatPerGame(value) },
+  { key: "home", label: "Home wins", axis: "Games won at home (%)", tip: "of games won at home", text: (value) => `${formatPerGame(value)}%` },
+];
+
+function scoringSummary(points, view) {
+  const shown = points.filter((point) => point.values[view.key] != null);
+  const values = shown.map((point) => point.values[view.key]);
+  if (shown.length === 0) return [];
   return [
-    { label: "Highest", point: points[values.indexOf(Math.max(...values))] },
-    { label: "Lowest", point: points[values.indexOf(Math.min(...values))] },
-    { label: "Latest", point: points[points.length - 1] },
-  ].map(({ label, point }) => ({ label, value: formatPerGame(point.value), name: point.name }));
+    { label: "Highest", point: shown[values.indexOf(Math.max(...values))] },
+    { label: "Lowest", point: shown[values.indexOf(Math.min(...values))] },
+    { label: "Latest", point: shown[shown.length - 1] },
+  ].map(({ label, point }) => ({ label, value: view.text(point.values[view.key]), name: point.name }));
 }
 
 // A dashed line where the postseason begins, labelled above the plot (the label goes left of the line if it would run off).
@@ -404,12 +468,25 @@ function postseasonDivider(startIndex, lineColor, textColor) {
   };
 }
 
-function ScoringTrendChart({ playedGames }) {
+function ScoringTrendChart({ seasonCode, playedGames }) {
   const canvasRef = useRef(null);
   const chartRef = useRef(null);
   const theme = useActiveTheme();
+  const [viewKey, setViewKey] = useState("points");
+  const view = TREND_VIEWS.find((entry) => entry.key === viewKey);
   const points = useMemo(() => roundScoringSeries(playedGames), [playedGames]);
-  const values = useMemo(() => points.map((point) => point.value), [points]);
+  const values = useMemo(() => points.map((point) => point.values[viewKey]), [points, viewKey]);
+  // Last season's Regular Season results: the request Season in numbers makes, so it is usually already loaded.
+  const seasonsQuery = useQuery({ queryKey: ["seasons"], queryFn: getSeasons });
+  const previous = previousSeason(seasonsQuery.data?.seasons ?? [], seasonCode);
+  const previousResultsQuery = useQuery({
+    queryKey: ["phase-results", previous, "RS"],
+    queryFn: () => getPhaseResults(previous, "RS"),
+    enabled: Boolean(previous),
+  });
+  const references = useMemo(() => trendReferences(previousResultsQuery.data), [previousResultsQuery.data]);
+  const reference = previous ? (references?.[viewKey] ?? null) : null;
+  const referenceLabel = previous ? `${formatSeasonLabel(previous)} average` : "";
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -429,8 +506,9 @@ function ScoringTrendChart({ playedGames }) {
         labels: points.map((point) => point.name),
         datasets: [
           {
-            label: "Average points per team",
+            label: view.axis,
             data: values,
+            spanGaps: true,
             borderColor: primary,
             backgroundColor: colours.fill(primary),
             fill: true,
@@ -441,6 +519,18 @@ function ScoringTrendChart({ playedGames }) {
             pointBackgroundColor: primary,
             tension: 0.3,
           },
+          ...(reference != null
+            ? [{
+                label: referenceLabel,
+                data: points.map(() => reference),
+                borderColor: colours.strongGrid,
+                borderDash: [6, 4],
+                borderWidth: 2,
+                pointRadius: 0,
+                pointHoverRadius: 0,
+                fill: false,
+              }]
+            : []),
         ],
       },
       options: {
@@ -457,10 +547,16 @@ function ScoringTrendChart({ playedGames }) {
             },
             grid: { color: (context) => (axisRoundLabel(points[context.index], points.length) ? colours.grid : "transparent") },
           }),
-          y: axis(colours, { title: { display: true, text: "Points per team", color: colours.text } }),
+          y: axis(colours, { title: { display: true, text: view.axis, color: colours.text } }),
         },
         plugins: {
-          legend: { display: false },
+          // Only the reference line is named: the series itself is the panel's subject.
+          legend: {
+            display: reference != null,
+            // At the start, clear of the Postseason divider's label on the right.
+            align: "start",
+            labels: { color: colours.text, boxWidth: 24, boxHeight: 0, filter: (item) => item.datasetIndex === 1 },
+          },
           // A tap or hover anywhere along the chart reads the nearest round: a finger cannot hit a 2px marker.
           tooltip: {
             ...tooltip(colours),
@@ -468,7 +564,7 @@ function ScoringTrendChart({ playedGames }) {
             intersect: false,
             callbacks: {
               title: (items) => points[items[0].dataIndex].name,
-              label: (item) => `${formatPerGame(item.parsed.y)} points per team`,
+              label: (item) => (item.datasetIndex === 1 ? `${referenceLabel}: ${view.text(item.parsed.y)}` : `${view.text(item.parsed.y)} ${view.tip}`),
             },
           },
         },
@@ -480,26 +576,33 @@ function ScoringTrendChart({ playedGames }) {
       chartRef.current?.destroy();
       chartRef.current = null;
     };
-  }, [points, values, theme]);
+  }, [points, values, view, reference, referenceLabel, theme]);
+
+  const shown = values.filter((value) => value != null);
 
   return (
     <Panel className="p-4">
       <PanelHeader compact kicker="TRENDS" title="Scoring through the season" />
+      {points.length >= 2 ? (
+        <div className="mb-3">
+          <ToggleButtons label="Show" ariaLabel="Chart view" choices={TREND_VIEWS} value={viewKey} onChange={setViewKey} panelId="scoring-trend" fill />
+        </div>
+      ) : null}
       {points.length < 2 ? (
         <p className="muted text-sm">Not enough played games yet to chart a trend.</p>
       ) : (
         <>
-          <div className="rounded-field border border-base-300 bg-base-100/60 p-2 sm:p-3">
-            <div className="relative h-64 w-full lg:h-52">
+          <div id="scoring-trend" className="rounded-field border border-base-300 bg-base-100/60 p-2 sm:p-3">
+            <div className="relative h-64 w-full overflow-hidden lg:h-52">
               <canvas
                 ref={canvasRef}
                 role="img"
-                aria-label={`Average points scored per team per round across the season, from ${Math.round(Math.min(...values))} to ${Math.round(Math.max(...values))} points`}
+                aria-label={`${view.axis} per round across the season, from ${view.text(Math.min(...shown))} to ${view.text(Math.max(...shown))}${reference != null ? `; ${referenceLabel} ${view.text(reference)}` : ""}`}
               />
             </div>
           </div>
           <dl className="mt-3 grid grid-cols-3 gap-2">
-            {scoringSummary(points).map(({ label, value, name }) => (
+            {scoringSummary(points, view).map(({ label, value, name }) => (
               <div key={label} className="rounded-field border border-base-300 bg-base-100/60 p-2">
                 <dt className="micro-label">{label}</dt>
                 <dd className="text-lg font-bold leading-tight tabular-nums">{value}</dd>
@@ -927,10 +1030,13 @@ export default function SeasonOverviewPage() {
       {summaryLoading || summaryError ? null : (
         <>
           <m.div variants={sectionItem}>
-            <DefiningGames seasonCode={seasonCode} playedGames={playedGames} />
+            <DefiningGames seasonCode={seasonCode} playedGames={playedGames} standings={groupedTable ? null : tableStandings} />
           </m.div>
           <m.div variants={sectionItem}>
-            <ScoringTrendChart playedGames={playedGames} />
+            <SeasonStreaks seasonCode={seasonCode} playedGames={playedGames} inProgress={format?.status === "inProgress"} />
+          </m.div>
+          <m.div variants={sectionItem}>
+            <ScoringTrendChart seasonCode={seasonCode} playedGames={playedGames} />
           </m.div>
         </>
       )}

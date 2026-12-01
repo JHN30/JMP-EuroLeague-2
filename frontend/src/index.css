@@ -1789,25 +1789,28 @@ button {
   color: var(--color-primary);
   opacity: 1;
 }
-/* Home's team and player cards, Standings' KPI cards and the Season overview's hero, leader and season-high cards: the text
+/* Home's team and player cards, Standings' KPI cards and the Season overview's hero, leader, season-high and streak cards: the text
    fills the card's height and the number (with its note) sits at the foot, so a label or name that wraps to two lines doesn't
    push one card's number below its neighbours'. */
 .home-chips .kpi-chip,
 .kpi-strip-5 .kpi-chip,
 .season-hero-kpis .kpi-chip,
-.season-leaders-grid .kpi-chip {
+.season-leaders-grid .kpi-chip,
+.season-streaks .kpi-chip {
   align-items: stretch;
 }
 .home-chips .kpi-chip-body,
 .kpi-strip-5 .kpi-chip-body,
 .season-hero-kpis .kpi-chip-body,
-.season-leaders-grid .kpi-chip-body {
+.season-leaders-grid .kpi-chip-body,
+.season-streaks .kpi-chip-body {
   flex: 1 1 auto;
 }
 .home-chips .kpi-chip .kpi-chip-body > .value,
 .kpi-strip-5 .kpi-chip .kpi-chip-body > .value,
 .season-hero-kpis .kpi-chip .kpi-chip-body > .value,
-.season-leaders-grid .kpi-chip .kpi-chip-body > .value {
+.season-leaders-grid .kpi-chip .kpi-chip-body > .value,
+.season-streaks .kpi-chip .kpi-chip-body > .value {
   margin-top: auto;
   padding-top: 0.3rem;
 }
@@ -1847,6 +1850,30 @@ button {
 @media (min-width: 96rem) {
   .season-leaders-grid {
     grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
+/* The Streaks of the season cards are compact: a small crest above the run on a phone, beside it at the foot from sm. */
+.season-streaks .kpi-chip {
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+  gap: 0.4rem;
+}
+.season-streaks .kpi-chip-image {
+  height: 2.25rem;
+  max-width: 2.25rem;
+  margin: 0;
+  align-self: flex-start;
+}
+@media (min-width: 40rem) {
+  .season-streaks .kpi-chip {
+    flex-direction: row;
+    justify-content: space-between;
+  }
+  .season-streaks .kpi-chip-image {
+    height: 2.75rem;
+    max-width: 2.75rem;
+    align-self: flex-end;
   }
 }
 

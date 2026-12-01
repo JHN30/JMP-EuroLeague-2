@@ -1,7 +1,7 @@
 import { and, asc, eq, exists, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { alias, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { db } from "./client";
-import { gamePlayerAdvanced, gameTeamShotSplits } from "./season-advanced-schema";
+import { gamePlayerAdvanced, gameTeamScoreFlow, gameTeamShotSplits } from "./season-advanced-schema";
 import { CatalogDatabaseError, catalogRead } from "./season-catalog";
 import { seasonFormat } from "./season-format-registry";
 import { type ClubTvCodes, getClubTvCodes, tvCodeOf } from "./season-identities";
@@ -43,9 +43,11 @@ export type Game = {
   roadTeam: GameTeam | null;
   localScore: number | null;
   roadScore: number | null;
-  // Only with `cards` (the Games page's cards): each side's top scorer, the periods played after the fourth, and the arena.
+  // Only with `cards` (the Games page's cards): each side's top scorer, the periods played after the fourth, each side's largest
+  // lead in the game (from the play-by-play score flow; null without it), and the arena.
   topScorers?: { local: TopScorer | null; road: TopScorer | null };
   overtimes?: number | null;
+  largestLeads?: { local: number | null; road: number | null };
   venueName?: string | null;
 };
 
@@ -205,13 +207,14 @@ export async function getGames(
   return { items, hasMore: rows.length > limit, total: countRows[0]?.count ?? 0 };
 }
 
-// The top scorer of each side of each played game (most points, then the higher PIR, then the name), and how many periods
-// each game played after the fourth (null for a game without period scores). One query each over all the games.
+// The top scorer of each side of each played game (most points, then the higher PIR, then the name), how many periods each
+// game played after the fourth (null for a game without period scores), and each side's largest lead (null for a game without
+// play-by-play). One query each over all the games.
 async function addCardDetails(seasonCode: string, items: Game[]) {
   const playedCodes = items.filter((game) => game.played).map((game) => game.gameCode);
   const allCodes = items.map((game) => game.gameCode);
   if (allCodes.length === 0) return;
-  const [scorers, periods] = await Promise.all([
+  const [scorers, periods, flows] = await Promise.all([
     playedCodes.length === 0 ? [] : catalogRead(() =>
       db.selectDistinctOn([gamePlayerStats.gameCode, gamePlayerStats.side], {
         gameCode: gamePlayerStats.gameCode,
@@ -244,15 +247,29 @@ async function addCardDetails(seasonCode: string, items: Game[]) {
         inArray(gamePeriodScores.gameCode, allCodes),
       )).groupBy(gamePeriodScores.gameCode),
     ),
+    playedCodes.length === 0 ? [] : catalogRead(() =>
+      db.select({ gameCode: gameTeamScoreFlow.gameCode, side: gameTeamScoreFlow.side, largestLead: gameTeamScoreFlow.largestLead })
+        .from(gameTeamScoreFlow)
+        .where(and(
+          eq(gameTeamScoreFlow.competitionCode, COMPETITION_CODE),
+          eq(gameTeamScoreFlow.seasonCode, seasonCode),
+          inArray(gameTeamScoreFlow.gameCode, playedCodes),
+        )),
+    ),
   ]);
   const scorerOf = (gameCode: number, side: "local" | "road"): TopScorer | null => {
     const row = scorers.find((entry) => entry.gameCode === gameCode && entry.side === side);
     return row ? { personKey: row.personKey, personName: row.personName, headshotUrl: row.headshotUrl, points: Number(row.points) } : null;
   };
   const overtimesByGame = new Map(periods.map((row) => [row.gameCode, row.overtimes]));
+  const leadOf = (gameCode: number, side: "local" | "road") => {
+    const lead = flows.find((row) => row.gameCode === gameCode && row.side === side)?.largestLead;
+    return lead == null ? null : Number(lead);
+  };
   for (const game of items) {
     game.topScorers = { local: scorerOf(game.gameCode, "local"), road: scorerOf(game.gameCode, "road") };
     game.overtimes = overtimesByGame.get(game.gameCode) ?? null;
+    game.largestLeads = { local: leadOf(game.gameCode, "local"), road: leadOf(game.gameCode, "road") };
   }
 }
 

@@ -141,8 +141,9 @@ function TeamLandscape({ clubs, average }) {
     ? `Clubs by offensive and defensive rating. Best net rating: ${ranked[0].name}, ${formatSignedDecimal(ranked[0].netRating)}; worst: ${ranked.at(-1).name}, ${formatSignedDecimal(ranked.at(-1).netRating)}.`
     : "Clubs by offensive and defensive rating.";
 
+  // Clipped, so a canvas still at its old width for a moment after the window shrinks cannot widen the page.
   return (
-    <div className="relative min-h-80 flex-1 lg:min-h-96">
+    <div className="relative min-h-80 min-w-0 flex-1 overflow-hidden lg:min-h-96">
       <canvas ref={canvasRef} role="img" aria-label={label} />
     </div>
   );

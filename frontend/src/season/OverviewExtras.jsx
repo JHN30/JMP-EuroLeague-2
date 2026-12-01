@@ -56,12 +56,13 @@ function HighCard({ seasonCode, card }) {
       <div className="kpi-chip-body">
         <span className="label">{label}</span>
         <span className="name">{displayName(record.playerName ?? record.personKey)}</span>
-        <ClubLabel seasonCode={seasonCode} clubCode={record.clubCode} tvCodes={record.clubTvCode} fullName={record.clubName} />
-        <span className="value">{Number(record.value)}</span>
-        <span className="muted text-xs">
-          {record.opponentTvCode ? `vs ${record.opponentTvCode} · ` : ""}
+        {/* The game on one line, both clubs by TV code, so the card stays short; the club's full name is the tip. */}
+        <span className="muted mt-0.5 text-xs" title={record.clubName ?? undefined}>
+          {[record.clubTvCode?.replaceAll(";", "/") ?? record.clubCode, record.opponentTvCode ? `vs ${record.opponentTvCode}` : null].filter(Boolean).join(" ")}
+          {" · "}
           {formatDate(record.scheduledAt)}
         </span>
+        <span className="value">{Number(record.value)}</span>
       </div>
       <LeaderPhoto imageUrl={record.playerImageUrl} />
     </MotionLink>
@@ -88,7 +89,7 @@ export function SeasonHighs({ seasonCode }) {
           </div>
         }
       >
-        <m.div className="season-leaders-grid" role="group" aria-label="Season highs" variants={listContainer} initial="hidden" animate="show">
+        <m.div className="season-leaders-grid season-highs-grid" role="group" aria-label="Season highs" variants={listContainer} initial="hidden" animate="show">
           {cards.map((card) => <HighCard key={card.metric} seasonCode={seasonCode} card={card} />)}
         </m.div>
       </AsyncState>

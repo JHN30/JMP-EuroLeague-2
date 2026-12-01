@@ -30,6 +30,8 @@ import { buildEliminationBracket, eliminationStageLabel, eliminationStageOf } fr
 import Crest from "../lib/Crest";
 import { gamePath, playerPath, teamPath } from "../lib/pagePaths";
 import { PhaseResult } from "./PhaseResult";
+import SeasonLandscape from "./SeasonLandscape";
+import SeasonNumbers from "./SeasonNumbers";
 import { finalFourResult, playInResult, seriesResult, tableResult } from "./phaseStoryResults";
 
 const MotionLink = m.create(Link);
@@ -893,6 +895,11 @@ export default function SeasonOverviewPage() {
         </>
       )}
 
+      {/* The league's numbers against last season, loading on their own. */}
+      <m.div variants={sectionItem}>
+        <SeasonNumbers seasonCode={seasonCode} />
+      </m.div>
+
       {/* Leaders has its own independent per-category loading/error state
           (see LeaderCard), so it isn't gated behind the summary queries
           above - it can render before or after them finish. */}
@@ -910,6 +917,11 @@ export default function SeasonOverviewPage() {
       <m.div variants={sectionItem} className="grid gap-6 lg:grid-cols-2 lg:gap-4">
         <MostValuable seasonCode={seasonCode} />
         {summaryLoading || summaryError ? null : <HomeVsRoad seasonCode={seasonCode} playedGames={playedGames} />}
+      </m.div>
+
+      {/* The clubs by rating, beside the ones whose wins beat or trail their points and the biggest movers since last season. */}
+      <m.div variants={sectionItem}>
+        <SeasonLandscape seasonCode={seasonCode} />
       </m.div>
 
       {summaryLoading || summaryError ? null : (

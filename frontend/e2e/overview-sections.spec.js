@@ -90,3 +90,64 @@ test("from 1024px Most valuable and Home and away share a row at the same height
   await page.setViewportSize({ width: 1023, height: HEIGHT });
   await expect.poll(async () => (await box("Home and away")).y > (await box("Most valuable")).y + (await box("Most valuable")).height - 1).toBe(true);
 });
+
+// Season in numbers, the Team landscape and the Over- and under-achievers, read against the API.
+const sectionNamed = (page, title) => page.locator("section", { has: page.getByRole("heading", { name: title, exact: true }) });
+
+test("Season in numbers shows the eight Regular Season figures as rows, each beside last season with the change", async ({ page }) => {
+  const teams = (await get(page, "team-stats?phase=RS")).teams;
+  const games = teams.reduce((total, team) => total + Number(team.gamesPlayed), 0);
+  const points = teams.reduce((total, team) => total + Number(team.own.points), 0);
+  await openOverview(page);
+  const group = sectionNamed(page, "Season in numbers").getByRole("group", { name: "Season in numbers" });
+  // Two tables of four from 1024px, each with this season, last season and the change.
+  await expect(group.getByRole("table")).toHaveCount(2);
+  await expect(group.getByRole("columnheader", { name: "2024-25" })).toHaveCount(2);
+  const rows = group.locator("tbody tr");
+  await expect(rows.locator("th")).toHaveText([
+    "Points per game", "Three-point attempt share", "Three-point %", "Free-throw rate",
+    "Pace", "Offensive rating", "Decided by 5 or fewer", /^Went to overtime · \d+ games?$/,
+  ]);
+  await expect(rows.first().locator("td").first()).toHaveText((points / games).toFixed(1));
+  for (const row of await rows.all()) {
+    await expect(row.locator("td")).toHaveCount(3);
+    await expect(row.locator("td").last()).toHaveText(/^([▲▼]\d+\.\d|0\.0)$/);
+  }
+});
+
+test("the first season's numbers stand alone, with no comparison", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: HEIGHT });
+  await page.goto("/2000/overview");
+  const rows = sectionNamed(page, "Season in numbers").locator("tbody tr");
+  await expect(rows).toHaveCount(8, { timeout: 30_000 });
+  for (const row of await rows.all()) await expect(row.locator("td")).toHaveCount(1);
+  await expect(sectionNamed(page, "Season in numbers").getByRole("columnheader", { name: "Change" })).toHaveCount(0);
+});
+
+test("the Team landscape and the Over- and under-achievers sit side by side at one height from 1024px", async ({ page }) => {
+  const { standings } = await get(page, "advanced/standings?scope=RS");
+  const luck = standings.map((row) => ({ code: row.clubCode, luck: row.wins - row.pythagoreanWins })).sort((a, b) => b.luck - a.luck);
+  await openOverview(page);
+  const landscape = sectionNamed(page, "Team landscape");
+  const achievers = sectionNamed(page, "Over- and under-achievers");
+  await expect(landscape.locator("canvas[aria-label^='Clubs by offensive and defensive rating']")).toHaveCount(1);
+  const lists = achievers.getByRole("list");
+  await expect(lists).toHaveCount(4);
+  for (const list of await lists.all()) await expect(list.getByRole("listitem")).toHaveCount(3);
+  // The luckiest club leads its list, opening its own page.
+  await expect(lists.first().getByRole("link").first()).toHaveAttribute("href", new RegExp(`-${luck[0].code.toLowerCase()}$`));
+  await expect(achievers).toContainText("Climbed most since 2024-25");
+
+  const boxes = await Promise.all([landscape, achievers].map((section) => section.boundingBox()));
+  expect(Math.round(boxes[0].y)).toBe(Math.round(boxes[1].y));
+  expect(Math.abs(boxes[0].height - boxes[1].height)).toBeLessThan(2);
+});
+
+test("a grouped season (2012) lists five a side for luck and no movers", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: HEIGHT });
+  await page.goto("/2012/overview");
+  const achievers = sectionNamed(page, "Over- and under-achievers");
+  await expect(achievers.getByRole("list")).toHaveCount(2, { timeout: 30_000 });
+  for (const list of await achievers.getByRole("list").all()) await expect(list.getByRole("listitem")).toHaveCount(5);
+  await expect(achievers).not.toContainText("Climbed most");
+});

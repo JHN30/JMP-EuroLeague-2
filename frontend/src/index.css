@@ -1850,6 +1850,14 @@ button {
   }
 }
 
+/* The season-high cards keep a smaller photo than Home's player cards, so the panel stays short. */
+@media (min-width: 40rem) {
+  .season-highs-grid .kpi-chip-image {
+    height: 4.25rem;
+    max-width: 4rem;
+  }
+}
+
 /* Tab strips come in three weights: the page's main navigation (1), the filter under it (2), the detail strips inside a
    section (3). The chosen tab carries an orange underline that grows in. The round strip draws its own highlight. */
 .tabs[class*="tab-level-"]:not(.round-strip *) {

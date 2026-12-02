@@ -106,8 +106,11 @@ export default function SeasonLayout({ themePreference }) {
   const seasonsQuery = useQuery({ queryKey: ["seasons"], queryFn: getSeasons });
   // An address from before the year-only form ("E2025") goes on to the year ("2025"), keeping the rest of the address.
   const legacy = isLegacySeasonCode(seasonCode);
-  const isSupported = seasonsQuery.data?.seasons.some((season) => season.seasonCode === seasonCode) ?? false;
-  const defaultSeasonQuery = useDefaultSeasonCode(seasonsQuery.isSuccess && !isSupported && !legacy);
+  // A failed background refresh keeps the last catalog, so the guards read the data, not the query's status: a page
+  // already open stays open, and only a first load without any catalog shows the full-screen loading or error state.
+  const catalog = seasonsQuery.data;
+  const isSupported = catalog?.seasons.some((season) => season.seasonCode === seasonCode) ?? false;
+  const defaultSeasonQuery = useDefaultSeasonCode(catalog !== undefined && !isSupported && !legacy);
 
   if (legacy) {
     const segments = location.pathname.split("/");
@@ -115,9 +118,8 @@ export default function SeasonLayout({ themePreference }) {
     return <Navigate replace to={{ pathname: segments.join("/"), search: location.search, hash: location.hash }} />;
   }
 
-  if (seasonsQuery.isLoading) return <AsyncState status="loading" label="Loading seasons" fullScreen />;
-
-  if (seasonsQuery.isError) {
+  if (!catalog) {
+    if (!seasonsQuery.isError) return <AsyncState status="loading" label="Loading seasons" fullScreen />;
     return (
       <AsyncState status="error" fullScreen
         message="Could not load seasons. Check your connection and try again."

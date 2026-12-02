@@ -17,3 +17,5 @@ services:
         value: https://www.jmpeuroleague.com
       - key: DB_URL
         sync: false # secret, entered in the Render dashboard
+      - key: LIVE_URL
+        sync: false # the Live app's public https address: Render asks for it when the Blueprint is first created

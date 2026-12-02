@@ -31,14 +31,6 @@
 **Suggested fix:** Use the API's scheduled-game filter for upcoming sections and retain the unfiltered history for archived fixtures.
 **Resolution:**
 
-### F-07 [P2] open - Game Flow invents statistics when play-by-play is missing
-
-**File:** frontend/src/games/GameDetailPage.jsx:577
-**Found:** 2026-12-02 by /audit (scope: full; lens: quality)
-**Why it matters:** Empty events are passed to `computeGameFlow` and the resulting zeroes render as zero lead changes, zero ties and “Never led” for both teams. Reproduced in Chromium for 2000–01 game 8, a 75–73 result with no play-by-play rows.
-**Suggested fix:** Show that event-derived figures are unavailable when the event feed is empty. Keep any available period scores.
-**Resolution:**
-
 ### F-08 [P2] open - Player pagination can skip pages while loading
 
 **File:** frontend/src/players/PlayersPage.jsx:174
@@ -69,22 +61,6 @@
 **Found:** 2026-12-02 by /audit (scope: full; lens: tests)
 **Why it matters:** The script aborts on the first season because `/seasons/E2000/coverage` returns 404. Running an in-memory copy with that check omitted reached another stale assertion at line 81. The script expects 34 regular-season games per club for the cancelled 2019–20 season, even though all clubs finished at 28 and the API reports its status as `cancelled`.
 **Suggested fix:** Align the script with the current coverage contract, use the season status to distinguish planned games from games at cancellation, and rerun all 27 seasons.
-**Resolution:**
-
-### F-12 [P2] open - Missing advanced figures appear as zero or as wins above expectation
-
-**File:** frontend/src/season/seasonContext.js:72
-**Found:** 2026-12-02 by /audit (scope: full; lens: quality)
-**Why it matters:** `Number(null)` becomes zero. This plots missing ratings at zero, turns missing Pythagorean wins into apparent wins above expectation, and produces zero league pace or rating at lines 35–36. The local regular-season responses checked did not contain these null fields, but the response allows them.
-**Suggested fix:** Preserve nulls, exclude clubs without the required value from the relevant chart or ranking, and use the existing unavailable display for missing league values.
-**Resolution:**
-
-### F-13 [P2] open - Incomplete regulation scores are counted as non-overtime games
-
-**File:** frontend/src/season/seasonContext.js:47
-**Found:** 2026-12-02 by /audit (scope: full; lens: quality)
-**Why it matters:** The API returns null regulation points when a period score is missing. Those games stay in the overtime denominator without contributing to the count. The page reports an exact season count and share even with incomplete coverage. The 27 local regular-season response samples had complete regulation scores.
-**Suggested fix:** Report the rate over games with known regulation scores and label that coverage, or suppress the season-wide figure if it is unknown.
 **Resolution:**
 
 ### F-14 [P2] open - Team Leaders hides failed data requests as missing coverage
@@ -125,12 +101,4 @@
 **Found:** 2026-12-02 by /audit (scope: full; lens: quality)
 **Why it matters:** The shared component moves focus to a `tabpanel` but does not give it an accessible name or reference the active tab. Screen-reader users can lose the context of the panel they just opened.
 **Suggested fix:** Use panel-scoped tab IDs and label each shared panel from its active tab.
-**Resolution:**
-
-### F-19 [P2] open - A missing value can win a team comparison
-
-**File:** frontend/src/lib/comparisonMath.js:3
-**Found:** 2026-12-02 by /audit (scope: full; lens: quality)
-**Why it matters:** The winner helper treats null as zero. For a missing defensive rating against a rating of 95 it returns the missing side as the winner. Team Quick Compare supplies nullable statistics and highlights the missing value as having the edge (`frontend/src/teams/TeamQuickCompare.jsx:135`). Verified by invoking the shared comparison helper with those inputs.
-**Suggested fix:** Use the existing null-preserving conversion and skip the winner highlight when either input is missing.
 **Resolution:**

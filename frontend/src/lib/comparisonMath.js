@@ -1,16 +1,18 @@
-export function winnerSide(rawA, rawB, direction) {
-  if (direction === "neutral" || !direction) return null;
-  const a = Number(rawA);
-  const b = Number(rawB);
-  if (!Number.isFinite(a) || !Number.isFinite(b) || a === b) return null;
-  if (direction === "higher") return a > b ? "a" : "b";
-  return a < b ? "a" : "b";
-}
-
-function toNumber(raw) {
+// A number from an API value, keeping a missing or non-numeric value as null (Number(null) would be 0). Numeric strings count.
+export function toNumber(raw) {
   if (raw === null || raw === undefined) return null;
   const num = Number(raw);
   return Number.isFinite(num) ? num : null;
+}
+
+// The better side, or null when the values tie, the row has no direction or either value is missing.
+export function winnerSide(rawA, rawB, direction) {
+  if (direction === "neutral" || !direction) return null;
+  const a = toNumber(rawA);
+  const b = toNumber(rawB);
+  if (a === null || b === null || a === b) return null;
+  if (direction === "higher") return a > b ? "a" : "b";
+  return a < b ? "a" : "b";
 }
 
 const BAND_MIN = 35;

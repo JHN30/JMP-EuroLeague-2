@@ -580,10 +580,17 @@ function GameFlowTab({ events, periodScores, localTeam, roadTeam, forfeit }) {
     [events, localTeam?.clubCode, roadTeam?.clubCode],
   );
 
+  // Lead changes, leads, runs and the score flow all come from the events: without any, they are unknown, not zero.
   return (
     <div className="flex flex-col gap-6 lg:gap-4">
-      <FlowMetrics flow={flow} localTeam={localTeam} roadTeam={roadTeam} />
-      <ScoreFlowChart flow={flow} localTeam={localTeam} roadTeam={roadTeam} />
+      {events.length === 0 ? (
+        <EmptyText>Lead changes, runs and the score flow aren't available: there is no play-by-play for this game.</EmptyText>
+      ) : (
+        <>
+          <FlowMetrics flow={flow} localTeam={localTeam} roadTeam={roadTeam} />
+          <ScoreFlowChart flow={flow} localTeam={localTeam} roadTeam={roadTeam} />
+        </>
+      )}
       <PeriodTable periodScores={periodScores} localTeam={localTeam} roadTeam={roadTeam} forfeit={forfeit} />
     </div>
   );

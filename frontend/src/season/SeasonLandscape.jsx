@@ -25,17 +25,18 @@ function cornersPlugin(average, lineColor, textColor) {
     id: "landscapeCorners",
     beforeDatasetsDraw(chart) {
       const { ctx, chartArea, scales } = chart;
-      const x = scales.x.getPixelForValue(average);
-      const y = scales.y.getPixelForValue(average);
+      // Without a known average there are no lines to draw, only the corner names.
+      const x = average == null ? null : scales.x.getPixelForValue(average);
+      const y = average == null ? null : scales.y.getPixelForValue(average);
       ctx.save();
       ctx.strokeStyle = lineColor;
       ctx.setLineDash([4, 4]);
       ctx.beginPath();
-      if (x > chartArea.left && x < chartArea.right) {
+      if (x != null && x > chartArea.left && x < chartArea.right) {
         ctx.moveTo(x, chartArea.top);
         ctx.lineTo(x, chartArea.bottom);
       }
-      if (y > chartArea.top && y < chartArea.bottom) {
+      if (y != null && y > chartArea.top && y < chartArea.bottom) {
         ctx.moveTo(chartArea.left, y);
         ctx.lineTo(chartArea.right, y);
       }
@@ -184,12 +185,12 @@ function Achievers({ seasonCode, clubs, movers, previous }) {
         <div className="grid gap-4 sm:grid-cols-2">
           <ClubList title="More wins than expected">
             {lucky.map((club) => (
-              <ClubRow key={club.clubCode} seasonCode={seasonCode} club={club} detail={`${club.wins}-${club.losses}`} value={formatSignedDecimal(club.luck)} />
+              <ClubRow key={club.clubCode} seasonCode={seasonCode} club={club} detail={`${club.wins}-${club.losses ?? "—"}`} value={formatSignedDecimal(club.luck)} />
             ))}
           </ClubList>
           <ClubList title="Fewer wins than expected">
             {unlucky.map((club) => (
-              <ClubRow key={club.clubCode} seasonCode={seasonCode} club={club} detail={`${club.wins}-${club.losses}`} value={formatSignedDecimal(club.luck)} />
+              <ClubRow key={club.clubCode} seasonCode={seasonCode} club={club} detail={`${club.wins}-${club.losses ?? "—"}`} value={formatSignedDecimal(club.luck)} />
             ))}
           </ClubList>
         </div>

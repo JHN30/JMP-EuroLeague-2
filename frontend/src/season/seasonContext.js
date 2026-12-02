@@ -1,3 +1,4 @@
+import { toNumber } from "../lib/comparisonMath";
 import { seasonSlug } from "../lib/seasonSlug";
 
 // The Overview's season-in-context figures: the league's Regular Season numbers against last season's, each club's ratings for
@@ -32,8 +33,8 @@ export function leagueNumbers({ teamStats, advanced, results }) {
   }
   const row = advanced?.standings?.[0];
   if (row) {
-    numbers.pace = Number.isFinite(Number(row.leaguePace)) ? Number(row.leaguePace) : null;
-    numbers.offensiveRating = Number.isFinite(Number(row.leagueOffensiveRating)) ? Number(row.leagueOffensiveRating) : null;
+    numbers.pace = toNumber(row.leaguePace);
+    numbers.offensiveRating = toNumber(row.leagueOffensiveRating);
   }
   const seen = new Map();
   for (const club of results?.results ?? []) {
@@ -44,9 +45,11 @@ export function leagueNumbers({ teamStats, advanced, results }) {
   }
   if (seen.size > 0) {
     const games = [...seen.values()];
-    const overtime = games.filter((game) => game.regulationPointsFor != null && game.regulationPointsFor === game.regulationPointsAgainst).length;
     numbers.closeShare = percent(games.filter((game) => Math.abs(game.pointsFor - game.pointsAgainst) <= 5).length, games.length);
-    numbers.overtimeShare = percent(overtime, games.length);
+    // A game without both regulation scores could have gone either way, so the overtime figures need every game's.
+    const regulationKnown = games.every((game) => game.regulationPointsFor != null && game.regulationPointsAgainst != null);
+    const overtime = regulationKnown ? games.filter((game) => Number(game.regulationPointsFor) === Number(game.regulationPointsAgainst)).length : null;
+    numbers.overtimeShare = overtime == null ? null : percent(overtime, games.length);
     numbers.overtimeGames = overtime;
   }
   return Object.values(numbers).some((value) => value != null) ? numbers : null;
@@ -65,29 +68,32 @@ export const NUMBER_CARDS = [
 ];
 
 // The clubs of the Regular Season table with their ratings, crest and code; clubs outside the table (the excluded clubs of 2021)
-// are left out. `average` is the league's offensive rating, which is also its average defensive rating.
+// are left out, and so are clubs without both ratings. `average` is the league's offensive rating, which is also its average
+// defensive rating, else the clubs' mean; null when neither is known. Missing wins stay null, so they never count as zero.
 export function landscapeClubs(advanced, standings) {
   const table = new Map((standings ?? []).map((entry) => [entry.clubCode, entry]));
   const clubs = (advanced?.standings ?? [])
-    .filter((row) => table.has(row.clubCode) && Number.isFinite(Number(row.offensiveRating)) && Number.isFinite(Number(row.defensiveRating)))
+    .filter((row) => table.has(row.clubCode) && toNumber(row.offensiveRating) != null && toNumber(row.defensiveRating) != null)
     .map((row) => {
       const entry = table.get(row.clubCode);
+      const offensiveRating = toNumber(row.offensiveRating);
+      const defensiveRating = toNumber(row.defensiveRating);
       return {
         clubCode: row.clubCode,
         name: entry.clubName ?? row.clubName,
         tvCode: entry.clubTvCode ?? row.clubCode,
         crestUrl: entry.crestUrl ?? null,
-        offensiveRating: Number(row.offensiveRating),
-        defensiveRating: Number(row.defensiveRating),
-        netRating: Number(row.offensiveRating) - Number(row.defensiveRating),
-        wins: Number(row.wins),
-        losses: Number(row.losses),
-        pythagoreanWins: Number(row.pythagoreanWins),
+        offensiveRating,
+        defensiveRating,
+        netRating: offensiveRating - defensiveRating,
+        wins: toNumber(row.wins),
+        losses: toNumber(row.losses),
+        pythagoreanWins: toNumber(row.pythagoreanWins),
       };
     });
-  const leagueAverage = Number(advanced?.standings?.[0]?.leagueOffensiveRating);
-  const average = Number.isFinite(leagueAverage) ? leagueAverage : clubs.reduce((total, club) => total + club.offensiveRating, 0) / (clubs.length || 1);
-  return { clubs, average };
+  const leagueAverage = toNumber(advanced?.standings?.[0]?.leagueOffensiveRating);
+  const clubAverage = clubs.length > 0 ? clubs.reduce((total, club) => total + club.offensiveRating, 0) / clubs.length : null;
+  return { clubs, average: leagueAverage ?? clubAverage };
 }
 
 // The clubs with the most wins above their Pythagorean wins, and the most below: three of each, or `size`.

@@ -408,3 +408,32 @@ test("from 1024px the stage tabs share the tabs' row and profile rows are one li
     await expectNoSidewaysScroll(page);
   });
 });
+
+// F-19: a missing value never wins a comparison row; two valid values (a zero among them) still do.
+test("in the quick comparison a missing value shows as unavailable without a winner, and a valid zero can win", async ({ page }) => {
+  const { slug, team, rival } = await liveTeam(page);
+  await mockGames(page, gamesFor(team, rival));
+  await page.route((url) => /\/api\/seasons\/[^/]+\/advanced\/standings$/.test(url.pathname), async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    for (const row of json.standings ?? []) {
+      if (row.clubCode !== team.clubCode) continue;
+      row.defensiveRating = null;
+      row.tovPct = 0;
+    }
+    await route.fulfill({ response, json });
+  });
+  await page.goto(`/${slug}/teams/${team.clubCode}`);
+  const panel = page.locator("section", { has: page.getByRole("heading", { name: "Quick comparison" }) }).locator("#team-compare-panel");
+  // A comparison row is the three-column grid: the club's value, the label, the other club's value.
+  const row = (label) => panel.locator("div[class*='grid-cols-[1fr_9rem_1fr]']").filter({ has: page.getByText(new RegExp(`^${label}`)) });
+  const defensive = row("Defensive rating");
+  await expect(defensive).toHaveCount(1, { timeout: 30_000 });
+  await expect(defensive.locator(".tabular-nums").first()).toHaveText("—");
+  await expect(defensive.locator(".tabular-nums").last()).toHaveText(/^\d+\.\d$/);
+  await expect(defensive.locator(".bg-primary\\/10")).toHaveCount(0);
+  // The club's turnover rate of 0 beats the other club's (lower is better), so its side is highlighted.
+  const turnovers = row("Turnover %");
+  await expect(turnovers.locator(".bg-primary\\/10")).toHaveCount(1);
+  await expect(turnovers.locator(".bg-primary\\/10")).toHaveClass(/text-right/);
+});

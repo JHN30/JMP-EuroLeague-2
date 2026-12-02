@@ -247,3 +247,30 @@ test("the Team comparison tab is compact below 640px and every value and average
   });
 });
 
+// F-07: without play-by-play the event-derived figures are unavailable, not zero; the period scores stay.
+const NO_FLOW = /Lead changes, runs and the score flow aren't available/;
+
+test("a played game without play-by-play shows Game flow as unavailable with its period scores", async ({ page }) => {
+  await openTab(page, "Game flow", { pbp: { events: [] } });
+  await expect(page.getByText(NO_FLOW)).toBeVisible();
+  await expect(page.getByText("Lead changes", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Never led")).toHaveCount(0);
+  await expect(page.getByRole("img", { name: /Running score margin/ })).toHaveCount(0);
+  await expect(page.getByRole("table").first()).toBeVisible();
+});
+
+test("a game with play-by-play still shows its flow cards and chart", async ({ page }) => {
+  await openTab(page, "Game flow");
+  await expect(page.getByText(NO_FLOW)).toHaveCount(0);
+  await expect(page.getByText("Lead changes", { exact: true })).toBeVisible();
+  await expect(page.getByRole("img", { name: /Running score margin/ })).toBeVisible();
+});
+
+test("an archive game with no play-by-play (2000-01, game 8) shows Game flow as unavailable", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: HEIGHT });
+  await page.goto("/2000/games/8");
+  await page.getByRole("tab", { name: "Game flow", exact: true }).click();
+  await expect(page.getByText(NO_FLOW)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText("Never led")).toHaveCount(0);
+  await expect(page.getByRole("table").first()).toBeVisible();
+});

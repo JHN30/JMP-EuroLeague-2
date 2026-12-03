@@ -33,6 +33,7 @@ import { useMediaQuery } from "../lib/useMediaQuery";
 import { usePhaseParam } from "../lib/usePhaseParam";
 import { useSeasonFormat } from "../lib/useSeasonFormat";
 import { cityName } from "./cityName";
+import { reconcileSchedule } from "./teamSchedule";
 import TeamAdvancedSection from "./TeamAdvancedSection";
 import TeamGamesSection from "./TeamGamesSection";
 import TeamLeagueProfile from "./TeamLeagueProfile";
@@ -220,7 +221,8 @@ function RecentFormList({ seasonCode, games, clubCode }) {
 }
 
 // The scheduled fixtures, season-wide and in date order; cancelled and never-played archive rows are not among them.
-function UpcomingGamesList({ seasonCode, scheduleQuery, clubCode }) {
+// `scheduled` is the reconciled schedule (null while the request is pending or failed).
+function UpcomingGamesList({ seasonCode, scheduleQuery, scheduled, clubCode }) {
   if (scheduleQuery.isPending) return null;
   if (scheduleQuery.isError) {
     return (
@@ -230,7 +232,7 @@ function UpcomingGamesList({ seasonCode, scheduleQuery, clubCode }) {
       </Panel>
     );
   }
-  const upcoming = scheduleQuery.data.games.slice(0, WIDE_LIST_LIMIT);
+  const upcoming = (scheduled ?? []).slice(0, WIDE_LIST_LIMIT);
   if (upcoming.length === 0) return null;
 
   return (
@@ -468,8 +470,7 @@ function TeamLeaders({ seasonCode, rosterStatsQuery, stageName }) {
   );
 }
 
-function OverviewSection({ seasonCode, clubCode, team, phaseCode, stageName, standingsQuery, teamStatsQuery, rosterStatsQuery, games, scheduleQuery }) {
-  const scheduled = scheduleQuery.data?.games;
+function OverviewSection({ seasonCode, clubCode, team, phaseCode, stageName, standingsQuery, teamStatsQuery, rosterStatsQuery, games, scheduleQuery, scheduled }) {
   const nextGame = scheduled?.[0] ?? null;
   const nextOpponent = nextGame ? opponent(nextGame, clubCode).team : null;
   const phaseGames = games.filter((game) => game.phaseCode === phaseCode);
@@ -495,7 +496,7 @@ function OverviewSection({ seasonCode, clubCode, team, phaseCode, stageName, sta
         {/* At lg the two stacked panels grow evenly when the comparison beside them is the taller. */}
         <div className="flex flex-col gap-6 lg:gap-4 lg:*:flex-1 xl:contents">
           <RecentFormList seasonCode={seasonCode} games={games} clubCode={clubCode} />
-          <UpcomingGamesList seasonCode={seasonCode} scheduleQuery={scheduleQuery} clubCode={clubCode} />
+          <UpcomingGamesList seasonCode={seasonCode} scheduleQuery={scheduleQuery} scheduled={scheduled} clubCode={clubCode} />
         </div>
         <TeamQuickCompare
           seasonCode={seasonCode}
@@ -630,7 +631,11 @@ export default function TeamPage() {
   }
 
   const games = gamesQuery.data?.games ?? [];
-  const nextGame = scheduleQuery.data?.games[0] ?? null;
+  // One schedule for every next-game view: the scheduled fixtures less any the history shows played or cancelled, and none
+  // in a cancelled season. The two requests are cached apart and can answer from different moments.
+  const seasonCancelled = formatQuery.data?.status === "cancelled";
+  const scheduled = reconcileSchedule(scheduleQuery.isSuccess ? scheduleQuery.data.games : null, games, seasonCancelled);
+  const nextGame = scheduled?.[0] ?? null;
   const clubName = team.abbreviatedName ?? team.name ?? team.clubCode;
   const fullName = team.name ?? team.abbreviatedName ?? team.clubCode;
   const stageName = phases.find((phase) => phase.code === phaseCode)?.name ?? phaseCode;
@@ -707,6 +712,7 @@ export default function TeamPage() {
               rosterStatsQuery={rosterStatsQuery}
               games={games}
               scheduleQuery={scheduleQuery}
+              scheduled={scheduled}
             />
           )
         ) : section === "statistics" ? (
@@ -747,6 +753,8 @@ export default function TeamPage() {
             key={`${seasonCode}-${clubCode}-${phaseCode}`}
             gamesQuery={gamesQuery}
             scheduleQuery={scheduleQuery}
+            scheduled={scheduled}
+            seasonCancelled={seasonCancelled}
             seasonCode={seasonCode}
             clubCode={clubCode}
             phaseCode={phaseCode}

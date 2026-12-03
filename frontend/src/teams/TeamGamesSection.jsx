@@ -6,6 +6,7 @@ import { GameColumnSkeleton, TeamGamesSkeleton } from "./TeamPageSkeleton";
 import EmptyText from "../lib/EmptyText";
 import HomeAwayIcon from "../lib/HomeAwayIcon";
 import { teamCode } from "../games/gameUtils";
+import { isArchivedUnplayed } from "./teamSchedule";
 import { formatShortDate, formatSignedDecimal, formatTimeOfDay } from "../lib/format";
 import { EASE_OUT, listContainer, listItem, wideCardHover } from "../lib/motion";
 import Panel from "../lib/Panel";
@@ -315,10 +316,11 @@ function GameColumn({ kicker, title, games, seasonCode, clubCode, markFirst = fa
 
 // The Games tab for the chosen phase: how the played games went as a strip, then what is coming (left, the next game
 // first) beside what has happened (right, the latest game first), with the opponent's crest on every row.
-// `gamesQuery` is the club's whole season (results and archive rows); `scheduleQuery` is only the fixtures still to be played.
-// A game in neither set (cancelled, or left over when a season stopped) is listed in its own panel under the next games, so
-// it never pushes the latest scores out of the results.
-export default function TeamGamesSection({ gamesQuery, scheduleQuery, seasonCode, clubCode, phaseCode }) {
+// `gamesQuery` is the club's whole season (results and archive rows); `scheduleQuery` is the request for the fixtures still to
+// be played and `scheduled` its reconciled games (null while pending or failed). A game the league cancelled, or any unplayed
+// game of a cancelled season, is listed in its own panel under the next games, so it never pushes the latest scores out of
+// the results. An unplayed row only missing from the schedule is left out until the two requests agree.
+export default function TeamGamesSection({ gamesQuery, scheduleQuery, scheduled, seasonCancelled, seasonCode, clubCode, phaseCode }) {
   const [resultFilter, setResultFilter] = useState("all");
 
   if (gamesQuery.isPending) return <AsyncState status="loading" label="Loading the games" skeleton={<TeamGamesSkeleton />} />;
@@ -333,10 +335,9 @@ export default function TeamGamesSection({ gamesQuery, scheduleQuery, seasonCode
   const allGames = seasonGames.filter((game) => game.phaseCode === phaseCode);
 
   const played = allGames.filter((game) => game.played).sort(byDate);
-  const upcoming = (scheduleQuery.data?.games ?? []).filter((game) => game.phaseCode === phaseCode).sort(byDate);
-  // Known only once the schedule has loaded; until then an unplayed row could still be a scheduled game.
-  const scheduledCodes = scheduleQuery.isSuccess ? new Set(scheduleQuery.data.games.map((game) => game.gameCode)) : null;
-  const unplayed = scheduledCodes ? allGames.filter((game) => !game.played && !scheduledCodes.has(game.gameCode)) : [];
+  const upcoming = (scheduled ?? []).filter((game) => game.phaseCode === phaseCode);
+  // Shown whether or not the schedule loaded: the history alone says these were never going to be played.
+  const unplayed = allGames.filter((game) => isArchivedUnplayed(game, seasonCancelled));
   const allCancelled = unplayed.every((game) => game.status === "cancelled");
   const matches = (game, key) => {
     if (key === "all") return true;

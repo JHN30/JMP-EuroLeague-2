@@ -231,6 +231,78 @@ test("cancelled fixtures get their own panel and never push the latest scores ou
   await expectNoSidewaysScroll(page);
 });
 
+// The history and the schedule answered separately, as two caches from different moments can.
+function mockApart(page, history, schedule) {
+  return page.route(GAMES_URL, (route) => {
+    const scheduled = new URL(route.request().url()).searchParams.get("status") === "scheduled";
+    if (!scheduled) return route.fulfill({ json: history });
+    return schedule ? route.fulfill({ json: { ...history, games: schedule } }) : failing(route);
+  });
+}
+const section = (page, name) => page.locator("section", { has: page.getByRole("heading", { name }) });
+const remaining = (page) => page.getByText("Remaining", { exact: true }).locator("xpath=..").locator("span").last();
+
+test("an older schedule never offers a game the history shows played or cancelled, on any part of the page", async ({ page }) => {
+  const { slug, team, rival } = await liveTeam(page);
+  // Three played, then rounds 4 to 6 to come. The schedule still lists all three, but the history has round 4 played and
+  // round 5 cancelled since.
+  const history = gamesFor(team, rival, { played: 3, upcoming: 3 });
+  const schedule = history.games.slice(3).map((game) => ({ ...game }));
+  Object.assign(history.games[3], { played: true, localScore: 80, roadScore: 75 });
+  history.games[4].status = "cancelled";
+  await mockApart(page, history, schedule);
+
+  await page.goto(`/${slug}/teams/${team.clubCode}`);
+  const upcoming = section(page, "Upcoming games");
+  await expect(upcoming.locator("li")).toHaveCount(1, { timeout: 30_000 });
+  await expect(upcoming.getByText("Round 6")).toBeVisible();
+  // The header's next game is the same fixture: round 6's date.
+  await expect(page.locator(".next-chip .sub")).toHaveText(await upcoming.locator("li").first().locator(".muted").last().innerText());
+  await expect(remaining(page)).toHaveText("1");
+
+  await page.getByRole("tab", { name: "Games", exact: true }).click();
+  const results = section(page, "Latest results");
+  await expect(results.getByRole("tab", { name: /^All 4$/ })).toBeVisible({ timeout: 30_000 });
+  const next = section(page, "Next games");
+  await expect(next.locator("ul > li")).toHaveCount(1);
+  await expect(next.getByText("Round 6")).toBeVisible();
+  const cancelled = section(page, "Cancelled games");
+  await expect(cancelled.locator("ul > li")).toHaveCount(1);
+  await expect(cancelled.getByText("Round 5")).toBeVisible();
+});
+
+test("an older history row awaiting a result is not archived because a newer schedule leaves it out", async ({ page }) => {
+  const { slug, team, rival } = await liveTeam(page);
+  const history = gamesFor(team, rival, { played: 3, upcoming: 3 });
+  // The schedule has moved on: round 4 has been played since the history was cached.
+  const schedule = history.games.slice(4).map((game) => ({ ...game }));
+  await mockApart(page, history, schedule);
+  await openTab(page, slug, team.clubCode, "Games");
+
+  const next = section(page, "Next games");
+  await expect(next.locator("ul > li")).toHaveCount(2, { timeout: 30_000 });
+  await expect(page.getByRole("heading", { name: /^(Not played|Cancelled games)$/ })).toHaveCount(0);
+  await expect(page.getByText("Not played", { exact: true })).toHaveCount(0);
+});
+
+test("without the schedule the results and cancelled games stay, Remaining is unknown and the schedule can be retried", async ({ page }) => {
+  const { slug, team, rival } = await liveTeam(page);
+  const history = gamesFor(team, rival, { played: 3, upcoming: 3 });
+  history.games[4].status = "cancelled";
+  await mockApart(page, history, null);
+
+  await page.goto(`/${slug}/teams/${team.clubCode}`);
+  await expect(section(page, "Upcoming games").getByRole("button", { name: "Retry" })).toBeVisible({ timeout: 30_000 });
+  await expect(remaining(page)).toHaveText("-");
+  await expect(page.locator(".next-chip")).toHaveCount(0);
+
+  await page.getByRole("tab", { name: "Games", exact: true }).click();
+  await expect(section(page, "Latest results").getByRole("tab", { name: /^All 3$/ })).toBeVisible({ timeout: 30_000 });
+  await expect(section(page, "Cancelled games").locator("ul > li")).toHaveCount(1);
+  await expect(page.getByText("Could not load the next games.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Retry" })).toBeVisible();
+});
+
 // Stages for the stage tests, whatever the live season has, and the live season format with its status replaced.
 const PHASES_URL = (url) => /\/api\/seasons\/[^/]+\/phases$/.test(url.pathname);
 const FORMAT_URL = (url) => /\/api\/seasons\/[^/]+\/format$/.test(url.pathname);

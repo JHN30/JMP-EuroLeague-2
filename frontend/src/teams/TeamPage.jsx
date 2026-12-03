@@ -219,8 +219,18 @@ function RecentFormList({ seasonCode, games, clubCode }) {
   );
 }
 
-function UpcomingGamesList({ seasonCode, games, clubCode }) {
-  const upcoming = games.filter((game) => !game.played).slice(0, WIDE_LIST_LIMIT);
+// The scheduled fixtures, season-wide and in date order; cancelled and never-played archive rows are not among them.
+function UpcomingGamesList({ seasonCode, scheduleQuery, clubCode }) {
+  if (scheduleQuery.isPending) return null;
+  if (scheduleQuery.isError) {
+    return (
+      <Panel as="section" className="flex flex-col p-4">
+        <PanelHeader compact kicker="FIXTURES" title="Upcoming games" />
+        <AsyncState status="error" message="Could not load the upcoming games." onRetry={() => scheduleQuery.refetch()} />
+      </Panel>
+    );
+  }
+  const upcoming = scheduleQuery.data.games.slice(0, WIDE_LIST_LIMIT);
   if (upcoming.length === 0) return null;
 
   return (
@@ -290,7 +300,7 @@ function SnapshotFact({ label, value, className = "" }) {
 
 // The phase at a glance in one panel: the record as a win/loss bar with the last results and streak, points for and
 // against as paired bars, and the remaining facts in a single row.
-function TeamSnapshot({ standingsQuery, teamStatsQuery, clubCode, phaseGames, stageName }) {
+function TeamSnapshot({ standingsQuery, teamStatsQuery, clubCode, phaseGames, phaseScheduled, stageName }) {
   if (standingsQuery.isPending) return <AsyncState status="loading" label="Loading the record" skeleton={<SnapshotSkeleton />} />;
   if (standingsQuery.isError) {
     return <AsyncState status="error" message="Could not load the record." onRetry={() => standingsQuery.refetch()} />;
@@ -311,7 +321,8 @@ function TeamSnapshot({ standingsQuery, teamStatsQuery, clubCode, phaseGames, st
     .sort((a, b) => new Date(a.scheduledAt) - new Date(b.scheduledAt))
     .slice(-FORM_PILL_COUNT)
     .map((game) => gameResult(game, clubCode));
-  const gamesRemaining = phaseGames.filter((game) => !game.played && game.status !== "cancelled").length;
+  // Only scheduled fixtures count; while the schedule is loading or failed the figure is unknown, not zero.
+  const gamesRemaining = phaseScheduled ? phaseScheduled.length : "-";
 
   // Points per game from the team totals, which count overtime like the Statistics tab; the standings' points are
   // regulation time only.
@@ -457,10 +468,12 @@ function TeamLeaders({ seasonCode, rosterStatsQuery, stageName }) {
   );
 }
 
-function OverviewSection({ seasonCode, clubCode, team, phaseCode, stageName, standingsQuery, teamStatsQuery, rosterStatsQuery, games }) {
-  const nextGame = games.find((game) => !game.played) ?? null;
+function OverviewSection({ seasonCode, clubCode, team, phaseCode, stageName, standingsQuery, teamStatsQuery, rosterStatsQuery, games, scheduleQuery }) {
+  const scheduled = scheduleQuery.data?.games;
+  const nextGame = scheduled?.[0] ?? null;
   const nextOpponent = nextGame ? opponent(nextGame, clubCode).team : null;
   const phaseGames = games.filter((game) => game.phaseCode === phaseCode);
+  const phaseScheduled = scheduled?.filter((game) => game.phaseCode === phaseCode);
 
   // One league-wide fetch feeds both the league profile and the quick comparison.
   const scope = advancedScopeForPhase(phaseCode);
@@ -472,7 +485,7 @@ function OverviewSection({ seasonCode, clubCode, team, phaseCode, stageName, sta
 
   return (
     <div className="flex flex-col gap-6 lg:gap-4">
-      <TeamSnapshot standingsQuery={standingsQuery} teamStatsQuery={teamStatsQuery} clubCode={clubCode} phaseGames={phaseGames} stageName={stageName} />
+      <TeamSnapshot standingsQuery={standingsQuery} teamStatsQuery={teamStatsQuery} clubCode={clubCode} phaseGames={phaseGames} phaseScheduled={phaseScheduled} stageName={stageName} />
       <ForfeitStatsNote seasonCode={seasonCode} phaseCode={phaseCode} clubCodes={[clubCode]} />
       <TeamLeaders seasonCode={seasonCode} rosterStatsQuery={rosterStatsQuery} stageName={stageName} />
       <TeamLeagueProfile advancedQuery={advancedQuery} clubCode={clubCode} team={team} stageName={stageName} />
@@ -482,13 +495,14 @@ function OverviewSection({ seasonCode, clubCode, team, phaseCode, stageName, sta
         {/* At lg the two stacked panels grow evenly when the comparison beside them is the taller. */}
         <div className="flex flex-col gap-6 lg:gap-4 lg:*:flex-1 xl:contents">
           <RecentFormList seasonCode={seasonCode} games={games} clubCode={clubCode} />
-          <UpcomingGamesList seasonCode={seasonCode} games={games} clubCode={clubCode} />
+          <UpcomingGamesList seasonCode={seasonCode} scheduleQuery={scheduleQuery} clubCode={clubCode} />
         </div>
         <TeamQuickCompare
           seasonCode={seasonCode}
           clubCode={clubCode}
           team={team}
           nextOpponent={nextOpponent}
+          scheduleQuery={scheduleQuery}
           standingsQuery={standingsQuery}
           advancedQuery={advancedQuery}
           stageName={stageName}
@@ -583,6 +597,14 @@ export default function TeamPage() {
     enabled: teamQuery.isSuccess,
   });
 
+  // The fixtures still to be played, for every "next" and "upcoming" view; `gamesQuery` stays the full history (results,
+  // archive rows, cancelled games). Same key and request as the comparisons' schedule, so the two share one cache entry.
+  const scheduleQuery = useQuery({
+    queryKey: ["team-games", seasonCode, clubCode, "scheduled"],
+    queryFn: () => getTeamGames(seasonCode, clubCode, { status: "scheduled", limit: GAMES_LIMIT, order: "asc" }),
+    enabled: teamQuery.isSuccess,
+  });
+
   const teamStatsSummaryQuery = useQuery({
     queryKey: ["team-stats-summary", seasonCode, clubCode, phaseCode],
     queryFn: () => getTeamStatsSummary(seasonCode, clubCode, phaseCode),
@@ -608,7 +630,7 @@ export default function TeamPage() {
   }
 
   const games = gamesQuery.data?.games ?? [];
-  const nextGame = games.find((game) => !game.played) ?? null;
+  const nextGame = scheduleQuery.data?.games[0] ?? null;
   const clubName = team.abbreviatedName ?? team.name ?? team.clubCode;
   const fullName = team.name ?? team.abbreviatedName ?? team.clubCode;
   const stageName = phases.find((phase) => phase.code === phaseCode)?.name ?? phaseCode;
@@ -635,7 +657,7 @@ export default function TeamPage() {
           </>
         }
       >
-        {gamesQuery.isSuccess ? <NextGameChip nextGame={nextGame} clubCode={clubCode} /> : null}
+        {scheduleQuery.isSuccess ? <NextGameChip nextGame={nextGame} clubCode={clubCode} /> : null}
       </PageHeader>
       <CompetitionContext seasonCode={seasonCode} phaseCode={phaseCode} roundNumber={standingsQuery.data?.round} clubCode={clubCode} />
 
@@ -684,6 +706,7 @@ export default function TeamPage() {
               teamStatsQuery={teamStatsSummaryQuery}
               rosterStatsQuery={rosterStatsQuery}
               games={games}
+              scheduleQuery={scheduleQuery}
             />
           )
         ) : section === "statistics" ? (
@@ -723,6 +746,7 @@ export default function TeamPage() {
           <TeamGamesSection
             key={`${seasonCode}-${clubCode}-${phaseCode}`}
             gamesQuery={gamesQuery}
+            scheduleQuery={scheduleQuery}
             seasonCode={seasonCode}
             clubCode={clubCode}
             phaseCode={phaseCode}

@@ -82,7 +82,12 @@ function gamesFor(team, opponent, { played = 3, upcoming = 3 } = {}) {
   const games = [...Array.from({ length: played }, (_, i) => row(i, true)), ...Array.from({ length: upcoming }, (_, i) => row(played + i, false))];
   return { games, pagination: { hasMore: false } };
 }
-const mockGames = (page, payload) => page.route(GAMES_URL, (route) => route.fulfill({ json: payload }));
+// Answers like the API: `status=scheduled` gets only the games still to be played (not played, not cancelled).
+function answerFor(route, payload) {
+  if (new URL(route.request().url()).searchParams.get("status") !== "scheduled") return payload;
+  return { ...payload, games: (payload.games ?? []).filter((game) => !game.played && game.status !== "cancelled") };
+}
+const mockGames = (page, payload) => page.route(GAMES_URL, (route) => route.fulfill({ json: answerFor(route, payload) }));
 
 test("the Games tab fits every width: panels as wide as the page, TV codes below 640px, the strip's badges under its title", async ({ page }) => {
   const { slug, team, rival } = await liveTeam(page);
@@ -201,6 +206,28 @@ test("the Games tab states fit a phone: few games, none played, none to come, no
   await page.route(GAMES_URL, failing);
   await openTab(page, slug, team.clubCode, "Games");
   await expect(page.getByText("Could not load the games.").first()).toBeVisible({ timeout: 30_000 });
+  await expectNoSidewaysScroll(page);
+});
+
+test("cancelled fixtures get their own panel and never push the latest scores out of the results", async ({ page }) => {
+  const { slug, team, rival } = await liveTeam(page);
+  // Four played games, then ten later fixtures of which the last nine were cancelled.
+  const payload = gamesFor(team, rival, { played: 4, upcoming: 10 });
+  for (const game of payload.games.slice(5)) game.status = "cancelled";
+  await mockGames(page, payload);
+  await openTab(page, slug, team.clubCode, "Games");
+
+  const results = page.locator("section", { has: page.getByRole("heading", { name: "Latest results" }) });
+  await expect(results.getByRole("tab", { name: /^All 4$/ })).toBeVisible({ timeout: 30_000 });
+  await expect(results.locator("ul > li")).toHaveCount(4);
+  await expect(results.getByText("Cancelled", { exact: true })).toHaveCount(0);
+
+  const next = page.locator("section", { has: page.getByRole("heading", { name: "Next games" }) });
+  await expect(next.locator("ul > li")).toHaveCount(1);
+  const cancelled = page.locator("section", { has: page.getByRole("heading", { name: "Cancelled games" }) });
+  await expect(cancelled.getByText("9", { exact: true })).toBeVisible();
+  await cancelled.getByRole("button", { name: "Show all 9" }).click();
+  await expect(cancelled.getByText("Cancelled", { exact: true })).toHaveCount(9);
   await expectNoSidewaysScroll(page);
 });
 

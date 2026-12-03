@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { m } from "motion/react";
 import { Link } from "react-router";
 import AsyncState from "../lib/AsyncState";
-import { TeamGamesSkeleton } from "./TeamPageSkeleton";
+import { GameColumnSkeleton, TeamGamesSkeleton } from "./TeamPageSkeleton";
 import EmptyText from "../lib/EmptyText";
 import HomeAwayIcon from "../lib/HomeAwayIcon";
 import { teamCode } from "../games/gameUtils";
@@ -191,7 +191,7 @@ function MarginStrip({ played, seasonCode, clubCode }) {
   );
 }
 
-function GameRow({ seasonCode, game, clubCode, isNext }) {
+function GameRow({ seasonCode, game, clubCode, isNext, unplayed }) {
   const side = sideOf(game, clubCode);
   const played = game.played;
 
@@ -234,6 +234,12 @@ function GameRow({ seasonCode, game, clubCode, isNext }) {
             </span>
           </div>
         ) : null
+      ) : unplayed ? (
+        // An archive row that was never played (a cancelled game, or a season stopped early): its date, marked as such.
+        <div className="flex flex-none items-center gap-3 text-right">
+          <span className="stat-badge stat-badge-neutral">{game.status === "cancelled" ? "Cancelled" : "Not played"}</span>
+          <p className="muted text-sm">{formatShortDate(game.scheduledAt)}</p>
+        </div>
       ) : (
         <div className="flex flex-none items-center gap-3 text-right">
           {isNext ? (
@@ -264,7 +270,8 @@ function ListBody({ panelId, listKey, children }) {
 
 // A column of games that starts short and grows with "Show all". `controls` (a filter) sits in the heading row from sm,
 // in place of the count, and on a row of its own under the heading below sm.
-function GameColumn({ kicker, title, games, seasonCode, clubCode, markFirst = false, emptyText, controls = null, panelId, listKey }) {
+// `unplayed` marks every row as a fixture that was never played.
+function GameColumn({ kicker, title, games, seasonCode, clubCode, markFirst = false, unplayed = false, emptyText, controls = null, panelId, listKey }) {
   const [expanded, setExpanded] = useState(false);
   const visible = expanded ? games : games.slice(0, INITIAL_ROWS);
 
@@ -290,7 +297,7 @@ function GameColumn({ kicker, title, games, seasonCode, clubCode, markFirst = fa
           <m.ul key={listKey} className="flex flex-col gap-2" variants={listContainer} initial="hidden" animate="show">
             {visible.map((game, index) => (
               <li key={game.gameCode} className="contents">
-                <GameRow seasonCode={seasonCode} game={game} clubCode={clubCode} isNext={markFirst && index === 0} />
+                <GameRow seasonCode={seasonCode} game={game} clubCode={clubCode} isNext={markFirst && index === 0} unplayed={unplayed} />
               </li>
             ))}
           </m.ul>
@@ -308,7 +315,10 @@ function GameColumn({ kicker, title, games, seasonCode, clubCode, markFirst = fa
 
 // The Games tab for the chosen phase: how the played games went as a strip, then what is coming (left, the next game
 // first) beside what has happened (right, the latest game first), with the opponent's crest on every row.
-export default function TeamGamesSection({ gamesQuery, seasonCode, clubCode, phaseCode }) {
+// `gamesQuery` is the club's whole season (results and archive rows); `scheduleQuery` is only the fixtures still to be played.
+// A game in neither set (cancelled, or left over when a season stopped) is listed in its own panel under the next games, so
+// it never pushes the latest scores out of the results.
+export default function TeamGamesSection({ gamesQuery, scheduleQuery, seasonCode, clubCode, phaseCode }) {
   const [resultFilter, setResultFilter] = useState("all");
 
   if (gamesQuery.isPending) return <AsyncState status="loading" label="Loading the games" skeleton={<TeamGamesSkeleton />} />;
@@ -323,7 +333,11 @@ export default function TeamGamesSection({ gamesQuery, seasonCode, clubCode, pha
   const allGames = seasonGames.filter((game) => game.phaseCode === phaseCode);
 
   const played = allGames.filter((game) => game.played).sort(byDate);
-  const upcoming = allGames.filter((game) => !game.played).sort(byDate);
+  const upcoming = (scheduleQuery.data?.games ?? []).filter((game) => game.phaseCode === phaseCode).sort(byDate);
+  // Known only once the schedule has loaded; until then an unplayed row could still be a scheduled game.
+  const scheduledCodes = scheduleQuery.isSuccess ? new Set(scheduleQuery.data.games.map((game) => game.gameCode)) : null;
+  const unplayed = scheduledCodes ? allGames.filter((game) => !game.played && !scheduledCodes.has(game.gameCode)) : [];
+  const allCancelled = unplayed.every((game) => game.status === "cancelled");
   const matches = (game, key) => {
     if (key === "all") return true;
     const side = sideOf(game, clubCode);
@@ -347,15 +361,33 @@ export default function TeamGamesSection({ gamesQuery, seasonCode, clubCode, pha
       <MarginStrip played={played} seasonCode={seasonCode} clubCode={clubCode} />
       {/* Each column keeps its own height; with the filter in the heading row, two full columns end level. */}
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-2">
-        <GameColumn
-          kicker="UPCOMING"
-          title="Next games"
-          games={upcoming}
-          seasonCode={seasonCode}
-          clubCode={clubCode}
-          markFirst
-          emptyText="No games left to play."
-        />
+        <div className="flex flex-col gap-6">
+          {scheduleQuery.isPending ? (
+            <AsyncState status="loading" label="Loading the next games" skeleton={<GameColumnSkeleton />} />
+          ) : scheduleQuery.isError ? (
+            <AsyncState status="error" message="Could not load the next games." onRetry={() => scheduleQuery.refetch()} />
+          ) : (
+            <GameColumn
+              kicker="UPCOMING"
+              title="Next games"
+              games={upcoming}
+              seasonCode={seasonCode}
+              clubCode={clubCode}
+              markFirst
+              emptyText="No games left to play."
+            />
+          )}
+          {unplayed.length > 0 ? (
+            <GameColumn
+              kicker="NOT PLAYED"
+              title={allCancelled ? "Cancelled games" : "Not played"}
+              games={unplayed}
+              seasonCode={seasonCode}
+              clubCode={clubCode}
+              unplayed
+            />
+          ) : null}
+        </div>
         <GameColumn
           kicker="RESULTS"
           title="Latest results"

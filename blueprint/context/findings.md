@@ -23,13 +23,13 @@
 **Suggested fix:** Rename these fixture keys to hyphen-free forms (for example `ASTARTER`, `ADNP`, `ALONG`) and update the expected hrefs. Keep game-shooting specs that use the key consistent. No product change; no current requirement lost.
 **Resolution:**
 
-### F-06 [P2] open - Team profiles show cancelled fixtures as upcoming
+### F-06 [P2] fixed - Team profiles show cancelled fixtures as upcoming
 
 **File:** frontend/src/teams/TeamPage.jsx:611
 **Found:** 2026-12-02 by /audit (scope: full; lens: quality)
 **Why it matters:** The team header and overview treat all unplayed games as upcoming. The local API returned six cancelled 2019–20 Real Madrid fixtures and zero scheduled ones. Chromium still showed both Next game and Upcoming games on that team page. Teams with cancelled fixtures in 2021–22 are also affected.
 **Suggested fix:** Use the API's scheduled-game filter for upcoming sections and retain the unfiltered history for archived fixtures.
-**Resolution:**
+**Resolution:** Re-reviewed on 2026-12-03. Browser checks confirmed cancelled fixtures are separated from the next-game UI and played results in the 2019–20 Real Madrid and 2021–22 CSKA archives. F-19 is closed. Kept `fixed` pending F-20, which reproduces contradictory schedule and archive labels when the two requests return different snapshots of the same game.
 
 ### F-08 [P2] open - Player pagination can skip pages while loading
 
@@ -37,14 +37,6 @@
 **Found:** 2026-12-02 by /audit (scope: full; lens: quality)
 **Why it matters:** Placeholder data leaves the old cards and `hasMore` in place while the displayed range immediately takes the new offset. In Chromium with a delayed response, Next stayed enabled and a second click skipped from the first page to the third. Passing the final page can leave the directory empty without its Previous control.
 **Suggested fix:** Show the range for the rendered response and disable page advances during placeholder loading. Keep a way back when an offset returns no players.
-**Resolution:**
-
-### F-09 [P2] open - The Live page keeps using the time it was opened
-
-**File:** frontend/src/live/LivePage.jsx:62
-**Found:** 2026-12-02 by /audit (scope: full; lens: quality)
-**Why it matters:** The current-time value never changes, so a tab open across a date boundary or the 2½-hour cutoff never reevaluates its eligibility using the actual time. In a clock-controlled Chromium session the Live page still showed “No games today” after midnight on a game day, then started opening live games after a reload.
-**Suggested fix:** Reevaluate at relevant time boundaries and on focus. Add clock-controlled tests for a tab that stays mounted.
 **Resolution:**
 
 ### F-10 [P2] open - Record caching bypasses the requested season's existence check
@@ -101,4 +93,12 @@
 **Found:** 2026-12-02 by /audit (scope: full; lens: quality)
 **Why it matters:** The shared component moves focus to a `tabpanel` but does not give it an accessible name or reference the active tab. Screen-reader users can lose the context of the panel they just opened.
 **Suggested fix:** Use panel-scoped tab IDs and label each shared panel from its active tab.
+**Resolution:**
+
+### F-20 [P2] open - Team schedule and results can disagree across cached responses
+
+**File:** frontend/src/teams/TeamGamesSection.jsx:336
+**Found:** 2026-12-03 by /audit (scope: current; lens: quality)
+**Why it matters:** The team history and scheduled-only responses can be cached separately. The Games tab uses both as-is, so an older schedule can show a game as Next while newer history shows its score. In the reverse case, a game absent from the schedule but still awaiting a result in older history is labelled Not played. Both cases were reproduced in Chromium by staggering one local response for 2026 Real Madrid game 139.
+**Suggested fix:** Reconcile the matched game codes before deriving any next-game or remaining-game view. Exclude confirmed played or cancelled rows from the upcoming selection. Require an explicit cancellation or equivalent season-level evidence before classifying a row as archived and never played. Cover both orders of stale responses.
 **Resolution:**

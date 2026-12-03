@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { m } from "motion/react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Navigate, useParams } from "react-router";
 import UpcomingGames from "../dashboard/UpcomingGames";
 import { getLiveStatus, getLiveUrl, getSeasonGames } from "../lib/api";
@@ -16,6 +16,28 @@ import { hasGameStillToFinishToday } from "./liveWindow";
 // How often the page asks whether the live app is awake, and after how long it offers to go anyway.
 const POLL_MS = 3000;
 const SLOW_MS = 90_000;
+// How often the open page looks at the clock again, so it enters a game day after the viewer's midnight and leaves it once
+// the last game has run its course, without a reload.
+const CLOCK_MS = 30_000;
+
+// The current time, refreshed every `CLOCK_MS` while the page is mounted and at once when the viewer returns to the tab, with
+// a way to refresh it on demand.
+function useNow() {
+  const [now, setNow] = useState(() => new Date());
+  const tick = useCallback(() => setNow(new Date()), []);
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") tick();
+    };
+    const timer = setInterval(tick, CLOCK_MS);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [tick]);
+  return [now, tick];
+}
 
 // The live address with the theme this site is showing (the viewer's choice, or their system's), so the live app matches it.
 function liveAddress(url) {
@@ -59,7 +81,7 @@ function OpeningLiveGames({ url, slow }) {
 export default function LivePage() {
   useDocumentTitle("Live");
   const { seasonCode } = useParams();
-  const [now] = useState(() => new Date());
+  const [now, refreshNow] = useNow();
   const defaultSeasonQuery = useDefaultSeasonCode();
   const currentSeason = defaultSeasonQuery.data;
   const isCurrent = currentSeason != null && currentSeason === seasonCode;
@@ -71,6 +93,15 @@ export default function LivePage() {
     enabled: isCurrent,
   });
   const gameDay = gamesQuery.isSuccess && hasGameStillToFinishToday(gamesQuery.data.games ?? [], now);
+  // Each stretch of game day is a waiting window of its own: a fresh readiness check and a fresh "taking longer" timer.
+  const [windowCount, setWindowCount] = useState(0);
+  const [wasGameDay, setWasGameDay] = useState(gameDay);
+  const [slow, setSlow] = useState(false);
+  if (gameDay !== wasGameDay) {
+    setWasGameDay(gameDay);
+    setSlow(false);
+    if (gameDay) setWindowCount((count) => count + 1);
+  }
   const liveUrlQuery = useQuery({
     queryKey: ["live-url"],
     queryFn: getLiveUrl,
@@ -78,9 +109,11 @@ export default function LivePage() {
     enabled: isCurrent,
   });
   const liveUrl = liveUrlQuery.data ?? null;
-  // Asked again every few seconds until the live app is awake. Not kept after the page goes: an old "ready" could be stale.
+  // Asked again every few seconds until the live app is awake, and only during the window it was asked for: polling stops
+  // when the window ends, and the next window asks under a new key. Not kept after the page goes: an old "ready" could be
+  // stale.
   const statusQuery = useQuery({
-    queryKey: ["live-status"],
+    queryKey: ["live-status", windowCount],
     queryFn: getLiveStatus,
     enabled: gameDay,
     gcTime: 0,
@@ -88,17 +121,21 @@ export default function LivePage() {
     refetchInterval: (query) => (query.state.data?.ready ? false : POLL_MS),
   });
   const ready = statusQuery.data?.ready === true;
-  const [slow, setSlow] = useState(false);
 
   useEffect(() => {
     if (!gameDay) return undefined;
     const timer = setTimeout(() => setSlow(true), SLOW_MS);
     return () => clearTimeout(timer);
-  }, [gameDay]);
+  }, [gameDay, windowCount]);
 
+  // `gameDay` is only as fresh as the last clock tick, so a reply is checked against the actual time before the page leaves:
+  // one that lands after the window ended is ignored, and the clock is refreshed so the page returns to the schedule at once.
+  const scheduledGames = gamesQuery.data?.games;
   useEffect(() => {
-    if (gameDay && liveUrl && ready) openLiveApp(liveUrl);
-  }, [gameDay, liveUrl, ready]);
+    if (!gameDay || !liveUrl || !ready) return;
+    if (hasGameStillToFinishToday(scheduledGames ?? [], new Date())) openLiveApp(liveUrl);
+    else refreshNow();
+  }, [gameDay, liveUrl, ready, scheduledGames, refreshNow]);
 
   if (defaultSeasonQuery.isError || (defaultSeasonQuery.isSuccess && !currentSeason)) {
     return (

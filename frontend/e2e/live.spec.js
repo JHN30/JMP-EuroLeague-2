@@ -24,13 +24,18 @@ function serveScheduled(page, games) {
 }
 
 // The live app's address answers a stub page, and its wake check (`/api/live/status`) says "not ready" until `wake` is called,
-// as while the free Render service starts.
-async function stubLiveApp(page) {
+// as while the free Render service starts. With `hold` the wake checks get no answer until `release` answers them.
+async function stubLiveApp(page, { hold = false } = {}) {
   const { url } = await (await page.request.get(`${API}/live`)).json();
   let ready = false;
   const statusChecks = [];
+  const held = [];
   await page.route(/\/api\/live\/status$/, (route) => {
     statusChecks.push(ready);
+    if (hold) {
+      held.push(route);
+      return undefined;
+    }
     return route.fulfill({ json: { ready } });
   });
   await page.route((address) => address.href.startsWith(url), (route) =>
@@ -42,6 +47,7 @@ async function stubLiveApp(page) {
     wake: () => {
       ready = true;
     },
+    release: (answer) => Promise.all(held.splice(0).map((route) => route.fulfill({ json: { ready: answer } }))),
   };
 }
 
@@ -126,6 +132,66 @@ test("after 90 seconds without the live app it says so and offers a way through"
   await expect(anyway).toHaveAttribute("href", new RegExp(`^${escapeRegExp(live.url)}\\?theme=(light|dark)$`));
   await anyway.click();
   await expect(page.getByRole("heading", { name: "Live stub" })).toBeVisible();
+});
+
+test("an open page enters the game day at the viewer's midnight without a reload", async ({ page }) => {
+  const slug = await seasonSlug(page);
+  const games = await realGames(page, slug);
+  await page.clock.install({ time: new Date("2026-12-02T23:59:00+01:00") });
+  await serveScheduled(page, [{ ...games[0], scheduledAt: "2026-12-03T20:00:00+01:00", played: false, status: "scheduled" }]);
+  const live = await stubLiveApp(page);
+
+  await page.goto(`/${slug}/live`);
+  await expect(page.getByText("No games today. Live scores open here on game days.")).toBeVisible();
+  expect(live.statusChecks).toHaveLength(0);
+
+  await page.clock.runFor(90_000);
+  await expect(opening(page)).toBeVisible();
+  await expect.poll(() => live.statusChecks.length).toBeGreaterThanOrEqual(1);
+  await expect(page).toHaveURL(new RegExp(`/${slug}/live$`));
+});
+
+test("when the last game's window ends while the wake check is pending, the page goes back to the schedule and a late ready is ignored", async ({ page }) => {
+  const slug = await seasonSlug(page);
+  const games = await realGames(page, slug);
+  // Tip-off at 20:00, so the game counts until 22:30.
+  await page.clock.install({ time: new Date("2026-12-03T22:29:00+01:00") });
+  await serveScheduled(page, [{ ...games[0], scheduledAt: "2026-12-03T20:00:00+01:00", played: false, status: "scheduled" }]);
+  const live = await stubLiveApp(page, { hold: true });
+
+  await page.goto(`/${slug}/live`);
+  await expect(opening(page)).toBeVisible();
+  await expect.poll(() => live.statusChecks.length).toBe(1);
+
+  await page.clock.runFor(90_000);
+  await expect(page.getByText("No games today. Live scores open here on game days.")).toBeVisible();
+
+  await live.release(true);
+  await page.clock.runFor(10_000);
+  await expect(page).toHaveURL(new RegExp(`/${slug}/live$`));
+  await expect(page.getByText("No games today. Live scores open here on game days.")).toBeVisible();
+  // No more wake checks once the window is over.
+  expect(live.statusChecks).toHaveLength(1);
+});
+
+test("a ready reply that lands after the cutoff but before the page's next clock tick does not redirect", async ({ page }) => {
+  const slug = await seasonSlug(page);
+  const games = await realGames(page, slug);
+  // Tip-off at 20:00, so the game counts until 22:30; the page's clock ticks every 30 seconds from 22:29:50.
+  await page.clock.install({ time: new Date("2026-12-03T22:29:50+01:00") });
+  await serveScheduled(page, [{ ...games[0], scheduledAt: "2026-12-03T20:00:00+01:00", played: false, status: "scheduled" }]);
+  const live = await stubLiveApp(page, { hold: true });
+
+  await page.goto(`/${slug}/live`);
+  await expect(opening(page)).toBeVisible();
+  await expect.poll(() => live.statusChecks.length).toBe(1);
+
+  // 22:30:02: past the cutoff, before the tick at 22:30:20, so the page still shows the waiting message.
+  await page.clock.runFor(12_000);
+  await expect(opening(page)).toBeVisible();
+  await live.release(true);
+  await expect(page.getByText("No games today. Live scores open here on game days.")).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/${slug}/live$`));
 });
 
 test("a game long past its tip-off without a result, or postponed, does not count as still to finish", async ({ page }) => {

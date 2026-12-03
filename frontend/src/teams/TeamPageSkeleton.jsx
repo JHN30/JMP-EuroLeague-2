@@ -286,7 +286,7 @@ export function TeamRosterSkeleton() {
 }
 
 // A column of the Games tab: its heading, the filter tabs on the results side, then game rows with the opponent's crest.
-function GameColumnSkeleton({ tabs = false }) {
+export function GameColumnSkeleton({ tabs = false }) {
   return (
     <div className="panel p-4">
       <SkeletonPanelHead title="w-32" />

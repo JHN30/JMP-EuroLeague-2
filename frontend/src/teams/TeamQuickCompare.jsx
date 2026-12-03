@@ -59,10 +59,12 @@ function compareTargets({ clubCode, nextOpponent, standings: tableStandings }) {
 
 // The club set against its next opponent or the league leader on the numbers that decide games. Both clubs' numbers come
 // from the league-wide advanced standings (`advancedQuery`).
-export default function TeamQuickCompare({ seasonCode, clubCode, team, nextOpponent, standingsQuery, advancedQuery, stageName }) {
+// `scheduleQuery` is the club's scheduled fixtures: while it loads the next opponent is not known yet; if it fails the
+// comparison falls back to the league leader.
+export default function TeamQuickCompare({ seasonCode, clubCode, team, nextOpponent, scheduleQuery, standingsQuery, advancedQuery, stageName }) {
   const [selectedKey, setSelectedKey] = useState("next");
 
-  if (advancedQuery.isPending || standingsQuery.isPending) {
+  if (advancedQuery.isPending || standingsQuery.isPending || scheduleQuery?.isPending) {
     return <AsyncState status="loading" label="Loading the comparison" skeleton={<QuickCompareSkeleton />} />;
   }
   if (advancedQuery.isError) {

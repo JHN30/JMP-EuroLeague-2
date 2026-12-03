@@ -45,8 +45,14 @@ function gamesFor(team, opponent, { upcoming = 3, played = 3 } = {}) {
   return { games, pagination: { hasMore: false } };
 }
 
+// Answers like the API: `status=scheduled` gets only the games still to be played (not played, not cancelled).
 async function mockGames(page, payload) {
-  await page.route((url) => /\/api\/seasons\/[^/]+\/teams\/[^/]+\/games$/.test(url.pathname), (route) => route.fulfill({ json: payload }));
+  await page.route((url) => /\/api\/seasons\/[^/]+\/teams\/[^/]+\/games$/.test(url.pathname), (route) => route.fulfill({ json: answerFor(route, payload) }));
+}
+
+function answerFor(route, payload) {
+  if (new URL(route.request().url()).searchParams.get("status") !== "scheduled") return payload;
+  return { ...payload, games: (payload.games ?? []).filter((game) => !game.played && game.status !== "cancelled") };
 }
 
 async function atWidths(page, widths, check) {

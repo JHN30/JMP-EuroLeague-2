@@ -225,6 +225,104 @@ test("the summary line and the page buttons fit at 320px and Next page brings th
     .toBe(true);
 });
 
+// ---- Pagination follows the page on screen ----
+
+// A mocked list of `total` players where the request for `heldOffset` waits until `release()` is called.
+async function pagedList(page, { total = 200, heldOffset = null } = {}) {
+  const calls = [];
+  let release;
+  const held = new Promise((resolve) => (release = resolve));
+  // A test can change `total` to shrink the list and `heldOffset` to hold a later request.
+  const state = { total, heldOffset };
+  await page.route(PATTERN, async (route) => {
+    const call = Object.fromEntries(new URL(route.request().url()).searchParams.entries());
+    calls.push(call);
+    const offset = Number(call.offset ?? 0);
+    if (offset === state.heldOffset) await held;
+    const count = Math.max(0, Math.min(PAGE_SIZE, state.total - offset));
+    const players = Array.from({ length: count }, (_, index) => player(`P${offset + index}`));
+    return route.fulfill({ json: { players, pagination: { limit: PAGE_SIZE, offset, total: state.total, hasMore: offset + PAGE_SIZE < state.total } } });
+  });
+  return { calls, release, state };
+}
+
+test("while the next page loads the first page's cards and range stay and the buttons wait, so a second click cannot skip a page", async ({ page }) => {
+  const { slug } = await liveSeason(page);
+  const { calls, release } = await pagedList(page, { heldOffset: PAGE_SIZE });
+  await page.goto(`/${slug}/players`);
+  await expect(cards(page)).toHaveCount(PAGE_SIZE, { timeout: 30_000 });
+  const next = page.getByRole("button", { name: "Next page" });
+  const previous = page.getByRole("button", { name: "Previous page" });
+
+  await next.click();
+  await expect.poll(() => calls.some((call) => call.offset === String(PAGE_SIZE))).toBe(true);
+  await expect(page.getByText(/^Showing 1-60 of 200 players/)).toBeVisible();
+  await expect(cards(page).first()).toContainText("P0");
+  await expect(next).toBeDisabled();
+  await expect(previous).toBeDisabled();
+  await next.click({ force: true });
+  expect(calls.some((call) => call.offset === String(2 * PAGE_SIZE))).toBe(false);
+
+  release();
+  await expect(page.getByText(/^Showing 61-120 of 200 players/)).toBeVisible();
+  await expect(cards(page).first()).toContainText(`P${PAGE_SIZE}`);
+  await expect(next).toBeEnabled();
+  await expect(previous).toBeEnabled();
+  expect(calls.some((call) => call.offset === String(2 * PAGE_SIZE))).toBe(false);
+});
+
+test("a search typed while a page loads starts at the first page and the buttons wait for the typing to pause", async ({ page }) => {
+  const { slug } = await liveSeason(page);
+  const { calls, release } = await pagedList(page, { heldOffset: PAGE_SIZE });
+  await page.goto(`/${slug}/players`);
+  await expect(cards(page)).toHaveCount(PAGE_SIZE, { timeout: 30_000 });
+  const next = page.getByRole("button", { name: "Next page" });
+
+  await next.click();
+  await expect.poll(() => calls.some((call) => call.offset === String(PAGE_SIZE))).toBe(true);
+  await page.getByRole("searchbox", { name: "Search players" }).fill("smith");
+  // Before the search is sent, Next is still waiting.
+  await expect(next).toBeDisabled();
+  release();
+  await expect.poll(() => calls.find((call) => call.search === "smith")).toMatchObject({ offset: "0" });
+  await expect(page.getByText(/^Showing 1-60 of 200 players/)).toBeVisible();
+  await expect(next).toBeEnabled();
+  expect(calls.filter((call) => call.search === "smith").every((call) => call.offset === "0")).toBe(true);
+});
+
+test("a later page that comes back empty offers a way back to the players that are left", async ({ page }) => {
+  const { slug } = await liveSeason(page);
+  const { calls, release, state } = await pagedList(page);
+  await page.goto(`/${slug}/players`);
+  await expect(cards(page)).toHaveCount(PAGE_SIZE, { timeout: 30_000 });
+  const next = page.getByRole("button", { name: "Next page" });
+  await next.click();
+  await expect(page.getByText(/^Showing 61-120 of 200 players/)).toBeVisible();
+
+  // The list shrinks to 50 players before the third page is asked for; the cached first page is out of date too.
+  state.total = 50;
+  await next.click();
+  await expect(page.getByText("No players on this page.")).toBeVisible();
+
+  // Previous shows the cached first page while its refresh is held; the buttons wait for it, so Next cannot lead back to the
+  // empty page.
+  state.heldOffset = 0;
+  const before = calls.length;
+  await page.getByRole("button", { name: "Previous page" }).click();
+  await expect.poll(() => calls.slice(before).some((call) => call.offset === "0")).toBe(true);
+  await expect(page.getByText(/^Showing 1-60 of 200 players/)).toBeVisible();
+  await expect(next).toBeDisabled();
+  await next.click({ force: true });
+  expect(calls.slice(before).some((call) => call.offset !== "0")).toBe(false);
+
+  release();
+  await expect(page.getByText(/^Showing 1-50 of 50 players/)).toBeVisible();
+  await expect(cards(page)).toHaveCount(50);
+  await expect(next).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Previous page" })).toBeDisabled();
+  expect(calls.slice(before).some((call) => call.offset !== "0")).toBe(false);
+});
+
 // ---- Club and position filters ----
 
 test("the club and position filters ask for what they say, combine with the search and go back to the first page", async ({ page }) => {

@@ -23,14 +23,6 @@
 **Suggested fix:** Rename these fixture keys to hyphen-free forms (for example `ASTARTER`, `ADNP`, `ALONG`) and update the expected hrefs. Keep game-shooting specs that use the key consistent. No product change; no current requirement lost.
 **Resolution:**
 
-### F-08 [P2] open - Player pagination can skip pages while loading
-
-**File:** frontend/src/players/PlayersPage.jsx:174
-**Found:** 2026-12-02 by /audit (scope: full; lens: quality)
-**Why it matters:** Placeholder data leaves the old cards and `hasMore` in place while the displayed range immediately takes the new offset. In Chromium with a delayed response, Next stayed enabled and a second click skipped from the first page to the third. Passing the final page can leave the directory empty without its Previous control.
-**Suggested fix:** Show the range for the rendered response and disable page advances during placeholder loading. Keep a way back when an offset returns no players.
-**Resolution:**
-
 ### F-10 [P2] open - Record caching bypasses the requested season's existence check
 
 **File:** backend/src/response-cache.ts:72

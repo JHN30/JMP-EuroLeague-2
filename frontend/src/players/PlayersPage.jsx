@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { m } from "motion/react";
 import { Link, useParams } from "react-router";
 import { getSeasonPlayers, getSeasonTeams } from "../lib/api";
@@ -90,6 +90,7 @@ export default function PlayersPage() {
   const debouncedSearch = useDebouncedValue(search);
   const summaryRef = useRef(null);
   const pageChanged = useRef(false);
+  const queryClient = useQueryClient();
 
   // Any change of the search or a filter starts again from the first page.
   function changeFilter(setter) {
@@ -102,6 +103,12 @@ export default function PlayersPage() {
   function changePage(next) {
     pageChanged.current = true;
     setOffset(next);
+  }
+
+  // An empty later page means the list changed since its earlier pages were loaded, so they are asked for again.
+  function leaveEmptyPage(next) {
+    queryClient.invalidateQueries({ queryKey: ["players", seasonCode], refetchType: "none" });
+    changePage(next);
   }
 
   const teamsQuery = useQuery({ queryKey: ["teams", seasonCode], queryFn: () => getSeasonTeams(seasonCode) });
@@ -122,6 +129,15 @@ export default function PlayersPage() {
   });
 
   const players = playersQuery.data?.players ?? [];
+  // The range, total and buttons follow the response on screen, which during a page change is still the previous one.
+  const shownPage = playersQuery.data?.pagination;
+  const shownOffset = shownPage?.offset ?? 0;
+  // While the next page loads, the page on screen refreshes (as after leaving an empty page, where its cached copy shows
+  // until the new one arrives), or a new search waits for typing to pause, the buttons wait too, so a click cannot skip a
+  // page, act on an out-of-date total or carry the new search past its first page.
+  const paging = playersQuery.isPlaceholderData || playersQuery.isFetching || search !== debouncedSearch;
+  // A later page can come back empty when the list shrank since the last one; this goes to its last page with players.
+  const lastPageOffset = Math.max(0, Math.floor(((shownPage?.total ?? 0) - 1) / PAGE_SIZE) * PAGE_SIZE);
 
   // After Previous / Next, bring the top of the new page back into view (the buttons are at the bottom).
   useEffect(() => {
@@ -166,12 +182,19 @@ export default function PlayersPage() {
         <AsyncState status="loading" label="Loading players" skeleton={<PlayerListSkeleton />} />
       ) : playersQuery.isError ? (
         <AsyncState status="error" message="Could not load players." onRetry={() => playersQuery.refetch()} />
+      ) : players.length === 0 && shownOffset > 0 ? (
+        <div className="flex flex-col items-center gap-3">
+          <EmptyText>No players on this page.</EmptyText>
+          <button type="button" className="btn btn-sm" disabled={paging} onClick={() => leaveEmptyPage(Math.min(lastPageOffset, shownOffset - PAGE_SIZE))}>
+            Previous page
+          </button>
+        </div>
       ) : players.length === 0 ? (
         <EmptyText>{emptyMessage(debouncedSearch, Boolean(club || position))}</EmptyText>
       ) : (
         <>
           <p ref={summaryRef} className="muted mb-3 scroll-mt-24 text-sm">
-            Showing {offset + 1}-{offset + players.length} of {playersQuery.data?.pagination.total} players
+            Showing {shownOffset + 1}-{shownOffset + players.length} of {shownPage?.total} players
           </p>
           {/* Keyed on the page's content, so a new page or search plays the entrance again, and a refetch does not. */}
           <m.ul
@@ -192,16 +215,16 @@ export default function PlayersPage() {
             <button
               type="button"
               className="btn btn-sm"
-              disabled={offset === 0}
-              onClick={() => changePage(Math.max(0, offset - PAGE_SIZE))}
+              disabled={paging || shownOffset === 0}
+              onClick={() => changePage(Math.max(0, shownOffset - PAGE_SIZE))}
             >
               Previous page
             </button>
             <button
               type="button"
               className="btn btn-sm"
-              disabled={!playersQuery.data?.pagination.hasMore}
-              onClick={() => changePage(offset + PAGE_SIZE)}
+              disabled={paging || !shownPage?.hasMore}
+              onClick={() => changePage(shownOffset + PAGE_SIZE)}
             >
               Next page
             </button>

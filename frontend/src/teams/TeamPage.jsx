@@ -33,7 +33,7 @@ import { useMediaQuery } from "../lib/useMediaQuery";
 import { usePhaseParam } from "../lib/usePhaseParam";
 import { useSeasonFormat } from "../lib/useSeasonFormat";
 import { cityName } from "./cityName";
-import { reconcileSchedule } from "./teamSchedule";
+import { classifyTeamGames } from "./teamSchedule";
 import TeamAdvancedSection from "./TeamAdvancedSection";
 import TeamGamesSection from "./TeamGamesSection";
 import TeamLeagueProfile from "./TeamLeagueProfile";
@@ -220,19 +220,18 @@ function RecentFormList({ seasonCode, games, clubCode }) {
   );
 }
 
-// The scheduled fixtures, season-wide and in date order; cancelled and never-played archive rows are not among them.
-// `scheduled` is the reconciled schedule (null while the request is pending or failed).
-function UpcomingGamesList({ seasonCode, scheduleQuery, scheduled, clubCode }) {
-  if (scheduleQuery.isPending) return null;
-  if (scheduleQuery.isError) {
+// The games still to be played, season-wide and in date order; cancelled and never-played games are not among them.
+function UpcomingGamesList({ seasonCode, schedule, clubCode }) {
+  if (!schedule.upcoming) {
+    if (!schedule.failed) return null;
     return (
       <Panel as="section" className="flex flex-col p-4">
         <PanelHeader compact kicker="FIXTURES" title="Upcoming games" />
-        <AsyncState status="error" message="Could not load the upcoming games." onRetry={() => scheduleQuery.refetch()} />
+        <AsyncState status="error" message="Could not load the upcoming games." onRetry={schedule.retry} />
       </Panel>
     );
   }
-  const upcoming = (scheduled ?? []).slice(0, WIDE_LIST_LIMIT);
+  const upcoming = schedule.upcoming.slice(0, WIDE_LIST_LIMIT);
   if (upcoming.length === 0) return null;
 
   return (
@@ -302,7 +301,7 @@ function SnapshotFact({ label, value, className = "" }) {
 
 // The phase at a glance in one panel: the record as a win/loss bar with the last results and streak, points for and
 // against as paired bars, and the remaining facts in a single row.
-function TeamSnapshot({ standingsQuery, teamStatsQuery, clubCode, phaseGames, phaseScheduled, stageName }) {
+function TeamSnapshot({ standingsQuery, teamStatsQuery, clubCode, phaseGames, phaseUpcoming, stageName }) {
   if (standingsQuery.isPending) return <AsyncState status="loading" label="Loading the record" skeleton={<SnapshotSkeleton />} />;
   if (standingsQuery.isError) {
     return <AsyncState status="error" message="Could not load the record." onRetry={() => standingsQuery.refetch()} />;
@@ -323,8 +322,8 @@ function TeamSnapshot({ standingsQuery, teamStatsQuery, clubCode, phaseGames, ph
     .sort((a, b) => new Date(a.scheduledAt) - new Date(b.scheduledAt))
     .slice(-FORM_PILL_COUNT)
     .map((game) => gameResult(game, clubCode));
-  // Only scheduled fixtures count; while the schedule is loading or failed the figure is unknown, not zero.
-  const gamesRemaining = phaseScheduled ? phaseScheduled.length : "-";
+  // Only games still to be played count; while that is unknown the figure is too, not zero.
+  const gamesRemaining = phaseUpcoming ? phaseUpcoming.length : "-";
 
   // Points per game from the team totals, which count overtime like the Statistics tab; the standings' points are
   // regulation time only.
@@ -470,11 +469,11 @@ function TeamLeaders({ seasonCode, rosterStatsQuery, stageName }) {
   );
 }
 
-function OverviewSection({ seasonCode, clubCode, team, phaseCode, stageName, standingsQuery, teamStatsQuery, rosterStatsQuery, games, scheduleQuery, scheduled }) {
-  const nextGame = scheduled?.[0] ?? null;
+function OverviewSection({ seasonCode, clubCode, team, phaseCode, stageName, standingsQuery, teamStatsQuery, rosterStatsQuery, games, schedule }) {
+  const nextGame = schedule.upcoming?.[0] ?? null;
   const nextOpponent = nextGame ? opponent(nextGame, clubCode).team : null;
   const phaseGames = games.filter((game) => game.phaseCode === phaseCode);
-  const phaseScheduled = scheduled?.filter((game) => game.phaseCode === phaseCode);
+  const phaseUpcoming = schedule.upcoming?.filter((game) => game.phaseCode === phaseCode);
 
   // One league-wide fetch feeds both the league profile and the quick comparison.
   const scope = advancedScopeForPhase(phaseCode);
@@ -486,7 +485,7 @@ function OverviewSection({ seasonCode, clubCode, team, phaseCode, stageName, sta
 
   return (
     <div className="flex flex-col gap-6 lg:gap-4">
-      <TeamSnapshot standingsQuery={standingsQuery} teamStatsQuery={teamStatsQuery} clubCode={clubCode} phaseGames={phaseGames} phaseScheduled={phaseScheduled} stageName={stageName} />
+      <TeamSnapshot standingsQuery={standingsQuery} teamStatsQuery={teamStatsQuery} clubCode={clubCode} phaseGames={phaseGames} phaseUpcoming={phaseUpcoming} stageName={stageName} />
       <ForfeitStatsNote seasonCode={seasonCode} phaseCode={phaseCode} clubCodes={[clubCode]} />
       <TeamLeaders seasonCode={seasonCode} rosterStatsQuery={rosterStatsQuery} stageName={stageName} />
       <TeamLeagueProfile advancedQuery={advancedQuery} clubCode={clubCode} team={team} stageName={stageName} />
@@ -496,14 +495,14 @@ function OverviewSection({ seasonCode, clubCode, team, phaseCode, stageName, sta
         {/* At lg the two stacked panels grow evenly when the comparison beside them is the taller. */}
         <div className="flex flex-col gap-6 lg:gap-4 lg:*:flex-1 xl:contents">
           <RecentFormList seasonCode={seasonCode} games={games} clubCode={clubCode} />
-          <UpcomingGamesList seasonCode={seasonCode} scheduleQuery={scheduleQuery} scheduled={scheduled} clubCode={clubCode} />
+          <UpcomingGamesList seasonCode={seasonCode} schedule={schedule} clubCode={clubCode} />
         </div>
         <TeamQuickCompare
           seasonCode={seasonCode}
           clubCode={clubCode}
           team={team}
           nextOpponent={nextOpponent}
-          scheduleQuery={scheduleQuery}
+          nextOpponentPending={!schedule.upcoming && !schedule.failed}
           standingsQuery={standingsQuery}
           advancedQuery={advancedQuery}
           stageName={stageName}
@@ -598,14 +597,6 @@ export default function TeamPage() {
     enabled: teamQuery.isSuccess,
   });
 
-  // The fixtures still to be played, for every "next" and "upcoming" view; `gamesQuery` stays the full history (results,
-  // archive rows, cancelled games). Same key and request as the comparisons' schedule, so the two share one cache entry.
-  const scheduleQuery = useQuery({
-    queryKey: ["team-games", seasonCode, clubCode, "scheduled"],
-    queryFn: () => getTeamGames(seasonCode, clubCode, { status: "scheduled", limit: GAMES_LIMIT, order: "asc" }),
-    enabled: teamQuery.isSuccess,
-  });
-
   const teamStatsSummaryQuery = useQuery({
     queryKey: ["team-stats-summary", seasonCode, clubCode, phaseCode],
     queryFn: () => getTeamStatsSummary(seasonCode, clubCode, phaseCode),
@@ -631,11 +622,14 @@ export default function TeamPage() {
   }
 
   const games = gamesQuery.data?.games ?? [];
-  // One schedule for every next-game view: the scheduled fixtures less any the history shows played or cancelled, and none
-  // in a cancelled season. The two requests are cached apart and can answer from different moments.
-  const seasonCancelled = formatQuery.data?.status === "cancelled";
-  const scheduled = reconcileSchedule(scheduleQuery.isSuccess ? scheduleQuery.data.games : null, games, seasonCancelled);
-  const nextGame = scheduled?.[0] ?? null;
+  // Every next-game view and the Games tab's archive read one sorting of the history. A cancelled season owes no games, so
+  // what is still to come waits for the season's status; if that request fails, the views offer to ask for it again.
+  const seasonCancelled = formatQuery.data ? formatQuery.data.status === "cancelled" : null;
+  const schedule = {
+    ...classifyTeamGames(gamesQuery.data?.games, seasonCancelled),
+    failed: formatQuery.isError,
+    retry: () => formatQuery.refetch(),
+  };
   const clubName = team.abbreviatedName ?? team.name ?? team.clubCode;
   const fullName = team.name ?? team.abbreviatedName ?? team.clubCode;
   const stageName = phases.find((phase) => phase.code === phaseCode)?.name ?? phaseCode;
@@ -662,7 +656,7 @@ export default function TeamPage() {
           </>
         }
       >
-        {scheduleQuery.isSuccess ? <NextGameChip nextGame={nextGame} clubCode={clubCode} /> : null}
+        <NextGameChip nextGame={schedule.upcoming?.[0] ?? null} clubCode={clubCode} />
       </PageHeader>
       <CompetitionContext seasonCode={seasonCode} phaseCode={phaseCode} roundNumber={standingsQuery.data?.round} clubCode={clubCode} />
 
@@ -711,8 +705,7 @@ export default function TeamPage() {
               teamStatsQuery={teamStatsSummaryQuery}
               rosterStatsQuery={rosterStatsQuery}
               games={games}
-              scheduleQuery={scheduleQuery}
-              scheduled={scheduled}
+              schedule={schedule}
             />
           )
         ) : section === "statistics" ? (
@@ -752,9 +745,7 @@ export default function TeamPage() {
           <TeamGamesSection
             key={`${seasonCode}-${clubCode}-${phaseCode}`}
             gamesQuery={gamesQuery}
-            scheduleQuery={scheduleQuery}
-            scheduled={scheduled}
-            seasonCancelled={seasonCancelled}
+            schedule={schedule}
             seasonCode={seasonCode}
             clubCode={clubCode}
             phaseCode={phaseCode}

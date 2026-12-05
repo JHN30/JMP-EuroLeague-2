@@ -1,18 +1,17 @@
-// The team page reads the club's season history and its scheduled-only fixtures through two cache entries, which can
-// answer from different moments. These two rules give every game one classification across the page.
-
-// The fixtures still to be played, in the schedule's own order: a game the history has already seen played or cancelled is
-// dropped, and a cancelled season owes none. A fixture the history has not loaded yet stays. Null while the schedule is
-// unknown (loading or failed), so callers can tell "none left" from "not known".
-export function reconcileSchedule(scheduledGames, historyGames, seasonCancelled) {
-  if (!scheduledGames) return null;
-  if (seasonCancelled) return [];
-  const settled = new Set((historyGames ?? []).filter((game) => game.played || game.status === "cancelled").map((game) => game.gameCode));
-  return scheduledGames.filter((game) => !settled.has(game.gameCode));
-}
-
-// A history row that was never going to be played: the league cancelled it, or the whole season was cancelled. A row only
-// missing from the schedule is not enough; it may simply be newer than the history.
-export function isArchivedUnplayed(game, seasonCancelled) {
-  return !game.played && (game.status === "cancelled" || seasonCancelled);
+// The club's unplayed games, sorted once for the whole team page from its season history (the API's own `status=scheduled`
+// rule: not played, not cancelled, and not in a cancelled season), so every view reads the same answer.
+// `games` is the history in date order, undefined until it loads; `seasonCancelled` is null until the season's status is known.
+// - `unplayed`: never going to be played, as the league cancelled the game or the whole season. Known from the history alone
+//   for a cancelled game, so it is filled even while the season's status is unknown.
+// - `upcoming`: still to be played, in date order; null while the history or the season's status is unknown, so callers can
+//   tell "none left" from "not known".
+export function classifyTeamGames(games, seasonCancelled) {
+  const upcoming = [];
+  const unplayed = [];
+  for (const game of games ?? []) {
+    if (game.played) continue;
+    if (game.status === "cancelled" || seasonCancelled === true) unplayed.push(game);
+    else upcoming.push(game);
+  }
+  return { upcoming: games && seasonCancelled !== null ? upcoming : null, unplayed };
 }

@@ -82,12 +82,7 @@ function gamesFor(team, opponent, { played = 3, upcoming = 3 } = {}) {
   const games = [...Array.from({ length: played }, (_, i) => row(i, true)), ...Array.from({ length: upcoming }, (_, i) => row(played + i, false))];
   return { games, pagination: { hasMore: false } };
 }
-// Answers like the API: `status=scheduled` gets only the games still to be played (not played, not cancelled).
-function answerFor(route, payload) {
-  if (new URL(route.request().url()).searchParams.get("status") !== "scheduled") return payload;
-  return { ...payload, games: (payload.games ?? []).filter((game) => !game.played && game.status !== "cancelled") };
-}
-const mockGames = (page, payload) => page.route(GAMES_URL, (route) => route.fulfill({ json: answerFor(route, payload) }));
+const mockGames = (page, payload) => page.route(GAMES_URL, (route) => route.fulfill({ json: payload }));
 
 test("the Games tab fits every width: panels as wide as the page, TV codes below 640px, the strip's badges under its title", async ({ page }) => {
   const { slug, team, rival } = await liveTeam(page);
@@ -231,65 +226,48 @@ test("cancelled fixtures get their own panel and never push the latest scores ou
   await expectNoSidewaysScroll(page);
 });
 
-// The history and the schedule answered separately, as two caches from different moments can.
-function mockApart(page, history, schedule) {
-  return page.route(GAMES_URL, (route) => {
-    const scheduled = new URL(route.request().url()).searchParams.get("status") === "scheduled";
-    if (!scheduled) return route.fulfill({ json: history });
-    return schedule ? route.fulfill({ json: { ...history, games: schedule } }) : failing(route);
-  });
-}
 const section = (page, name) => page.locator("section", { has: page.getByRole("heading", { name }) });
 const remaining = (page) => page.getByText("Remaining", { exact: true }).locator("xpath=..").locator("span").last();
 
-test("an older schedule never offers a game the history shows played or cancelled, on any part of the page", async ({ page }) => {
+test("the team page reads its games once and gives every game one place: results, next games or the cancelled panel", async ({ page }) => {
   const { slug, team, rival } = await liveTeam(page);
-  // Three played, then rounds 4 to 6 to come. The schedule still lists all three, but the history has round 4 played and
-  // round 5 cancelled since.
+  // Three played, then rounds 4 to 6 unplayed, of which round 5 was cancelled.
   const history = gamesFor(team, rival, { played: 3, upcoming: 3 });
-  const schedule = history.games.slice(3).map((game) => ({ ...game }));
-  Object.assign(history.games[3], { played: true, localScore: 80, roadScore: 75 });
   history.games[4].status = "cancelled";
-  await mockApart(page, history, schedule);
+  const asked = [];
+  await page.route(GAMES_URL, (route) => {
+    asked.push(new URL(route.request().url()).searchParams.get("status"));
+    return route.fulfill({ json: history });
+  });
 
   await page.goto(`/${slug}/teams/${team.clubCode}`);
   const upcoming = section(page, "Upcoming games");
-  await expect(upcoming.locator("li")).toHaveCount(1, { timeout: 30_000 });
+  await expect(upcoming.locator("li")).toHaveCount(2, { timeout: 30_000 });
+  await expect(upcoming.getByText("Round 4")).toBeVisible();
   await expect(upcoming.getByText("Round 6")).toBeVisible();
-  // The header's next game is the same fixture: round 6's date.
+  // The header's next game is the first of them: round 4's date.
   await expect(page.locator(".next-chip .sub")).toHaveText(await upcoming.locator("li").first().locator(".muted").last().innerText());
-  await expect(remaining(page)).toHaveText("1");
+  await expect(remaining(page)).toHaveText("2");
 
   await page.getByRole("tab", { name: "Games", exact: true }).click();
-  const results = section(page, "Latest results");
-  await expect(results.getByRole("tab", { name: /^All 4$/ })).toBeVisible({ timeout: 30_000 });
+  await expect(section(page, "Latest results").getByRole("tab", { name: /^All 3$/ })).toBeVisible({ timeout: 30_000 });
   const next = section(page, "Next games");
-  await expect(next.locator("ul > li")).toHaveCount(1);
-  await expect(next.getByText("Round 6")).toBeVisible();
+  await expect(next.locator("ul > li")).toHaveCount(2);
+  await expect(next.getByText("Round 5")).toHaveCount(0);
   const cancelled = section(page, "Cancelled games");
   await expect(cancelled.locator("ul > li")).toHaveCount(1);
   await expect(cancelled.getByText("Round 5")).toBeVisible();
+  // One request for the whole season, never a separate scheduled-only one.
+  expect(asked.length).toBeGreaterThan(0);
+  expect(asked.every((status) => status === null)).toBe(true);
 });
 
-test("an older history row awaiting a result is not archived because a newer schedule leaves it out", async ({ page }) => {
-  const { slug, team, rival } = await liveTeam(page);
-  const history = gamesFor(team, rival, { played: 3, upcoming: 3 });
-  // The schedule has moved on: round 4 has been played since the history was cached.
-  const schedule = history.games.slice(4).map((game) => ({ ...game }));
-  await mockApart(page, history, schedule);
-  await openTab(page, slug, team.clubCode, "Games");
-
-  const next = section(page, "Next games");
-  await expect(next.locator("ul > li")).toHaveCount(2, { timeout: 30_000 });
-  await expect(page.getByRole("heading", { name: /^(Not played|Cancelled games)$/ })).toHaveCount(0);
-  await expect(page.getByText("Not played", { exact: true })).toHaveCount(0);
-});
-
-test("without the schedule the results and cancelled games stay, Remaining is unknown and the schedule can be retried", async ({ page }) => {
+test("without the season's status the results and cancelled games stay, Remaining is unknown and the status can be retried", async ({ page }) => {
   const { slug, team, rival } = await liveTeam(page);
   const history = gamesFor(team, rival, { played: 3, upcoming: 3 });
   history.games[4].status = "cancelled";
-  await mockApart(page, history, null);
+  await mockGames(page, history);
+  await page.route(FORMAT_URL, failing);
 
   await page.goto(`/${slug}/teams/${team.clubCode}`);
   await expect(section(page, "Upcoming games").getByRole("button", { name: "Retry" })).toBeVisible({ timeout: 30_000 });
@@ -300,7 +278,26 @@ test("without the schedule the results and cancelled games stay, Remaining is un
   await expect(section(page, "Latest results").getByRole("tab", { name: /^All 3$/ })).toBeVisible({ timeout: 30_000 });
   await expect(section(page, "Cancelled games").locator("ul > li")).toHaveCount(1);
   await expect(page.getByText("Could not load the next games.")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Retry" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Retry" }).first()).toBeVisible();
+});
+
+test("a cancelled season owes no games: its unplayed rows are listed as not played, never as next games", async ({ page }) => {
+  const { slug, code, team, rival } = await liveTeam(page);
+  // Three played, then three unplayed rows that carry no status of their own, as the 2019-20 season's abandoned rounds do.
+  await mockGames(page, gamesFor(team, rival, { played: 3, upcoming: 3 }));
+  await mockStatus(page, code, "cancelled");
+
+  await page.goto(`/${slug}/teams/${team.clubCode}`);
+  await expect(remaining(page)).toHaveText("0", { timeout: 30_000 });
+  await expect(page.locator(".next-chip")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Upcoming games" })).toHaveCount(0);
+
+  await page.getByRole("tab", { name: "Games", exact: true }).click();
+  await expect(section(page, "Latest results").getByRole("tab", { name: /^All 3$/ })).toBeVisible({ timeout: 30_000 });
+  await expect(section(page, "Next games").getByText("No games left to play.")).toBeVisible();
+  const notPlayed = section(page, "Not played");
+  await expect(notPlayed.locator("ul > li")).toHaveCount(3);
+  await expect(notPlayed.locator("ul > li").getByText("Not played", { exact: true })).toHaveCount(3);
 });
 
 // Stages for the stage tests, whatever the live season has, and the live season format with its status replaced.

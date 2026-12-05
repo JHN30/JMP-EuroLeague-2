@@ -76,6 +76,42 @@ function OpeningLiveGames({ url, slow }) {
   );
 }
 
+// A game day's wait for the live app, mounted only while the day lasts: each game day starts with a fresh readiness check
+// and a fresh "taking longer" timer, and leaving it stops both.
+function LiveGameDay({ liveUrlQuery, scheduledGames, refreshNow }) {
+  const liveUrl = liveUrlQuery.data ?? null;
+  const [slow, setSlow] = useState(false);
+  // Asked again every few seconds until the live app is awake. Not kept once the game day ends or the page goes: an old
+  // "ready" could be stale.
+  const statusQuery = useQuery({
+    queryKey: ["live-status"],
+    queryFn: getLiveStatus,
+    gcTime: 0,
+    retry: false,
+    refetchInterval: (query) => (query.state.data?.ready ? false : POLL_MS),
+  });
+  const ready = statusQuery.data?.ready === true;
+
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), SLOW_MS);
+    return () => clearTimeout(timer);
+  }, []);
+
+  // The game day is only as fresh as the page's last clock tick, so a reply is checked against the actual time before the
+  // page leaves: one that lands after the window ended is ignored, and the clock is refreshed so the page returns to the
+  // schedule at once.
+  useEffect(() => {
+    if (!liveUrl || !ready) return;
+    if (hasGameStillToFinishToday(scheduledGames ?? [], new Date())) openLiveApp(liveUrl);
+    else refreshNow();
+  }, [liveUrl, ready, scheduledGames, refreshNow]);
+
+  if (liveUrlQuery.isError) {
+    return <AsyncState status="error" message="Could not open live games." onRetry={() => liveUrlQuery.refetch()} />;
+  }
+  return <OpeningLiveGames url={liveUrl} slow={slow} />;
+}
+
 // The current season's Live tab: on a day with a game still to finish it hands the tab to the separate live-games app;
 // otherwise it shows the upcoming games. An older season's address goes to the current season's.
 export default function LivePage() {
@@ -93,49 +129,13 @@ export default function LivePage() {
     enabled: isCurrent,
   });
   const gameDay = gamesQuery.isSuccess && hasGameStillToFinishToday(gamesQuery.data.games ?? [], now);
-  // Each stretch of game day is a waiting window of its own: a fresh readiness check and a fresh "taking longer" timer.
-  const [windowCount, setWindowCount] = useState(0);
-  const [wasGameDay, setWasGameDay] = useState(gameDay);
-  const [slow, setSlow] = useState(false);
-  if (gameDay !== wasGameDay) {
-    setWasGameDay(gameDay);
-    setSlow(false);
-    if (gameDay) setWindowCount((count) => count + 1);
-  }
+  // Loaded before a game day starts, so the page can leave as soon as the live app is awake.
   const liveUrlQuery = useQuery({
     queryKey: ["live-url"],
     queryFn: getLiveUrl,
     staleTime: Infinity,
     enabled: isCurrent,
   });
-  const liveUrl = liveUrlQuery.data ?? null;
-  // Asked again every few seconds until the live app is awake, and only during the window it was asked for: polling stops
-  // when the window ends, and the next window asks under a new key. Not kept after the page goes: an old "ready" could be
-  // stale.
-  const statusQuery = useQuery({
-    queryKey: ["live-status", windowCount],
-    queryFn: getLiveStatus,
-    enabled: gameDay,
-    gcTime: 0,
-    retry: false,
-    refetchInterval: (query) => (query.state.data?.ready ? false : POLL_MS),
-  });
-  const ready = statusQuery.data?.ready === true;
-
-  useEffect(() => {
-    if (!gameDay) return undefined;
-    const timer = setTimeout(() => setSlow(true), SLOW_MS);
-    return () => clearTimeout(timer);
-  }, [gameDay, windowCount]);
-
-  // `gameDay` is only as fresh as the last clock tick, so a reply is checked against the actual time before the page leaves:
-  // one that lands after the window ended is ignored, and the clock is refreshed so the page returns to the schedule at once.
-  const scheduledGames = gamesQuery.data?.games;
-  useEffect(() => {
-    if (!gameDay || !liveUrl || !ready) return;
-    if (hasGameStillToFinishToday(scheduledGames ?? [], new Date())) openLiveApp(liveUrl);
-    else refreshNow();
-  }, [gameDay, liveUrl, ready, scheduledGames, refreshNow]);
 
   if (defaultSeasonQuery.isError || (defaultSeasonQuery.isSuccess && !currentSeason)) {
     return (
@@ -153,10 +153,7 @@ export default function LivePage() {
   if (!gamesQuery.isSuccess) return <AsyncState status="loading" label="Loading today's games" />;
 
   if (gameDay) {
-    if (liveUrlQuery.isError) {
-      return <AsyncState status="error" message="Could not open live games." onRetry={() => liveUrlQuery.refetch()} />;
-    }
-    return <OpeningLiveGames url={liveUrl} slow={slow} />;
+    return <LiveGameDay liveUrlQuery={liveUrlQuery} scheduledGames={gamesQuery.data.games} refreshNow={refreshNow} />;
   }
 
   return (

@@ -14,10 +14,11 @@ import { displayName as fullName } from "../lib/playerName";
 import { TabStrip } from "../lib/TabStrip";
 import { playerPath } from "../lib/pagePaths";
 import { Avatar, BarSearch, BarSelect, BOARD_AVATAR, BoardBar, BoardHeader, BoardPager, BoardRow, CardGrid, CategoryCard, LeadersToolbar, ModeToggle, RankBadge, StatSelect, TeamTag } from "./LeaderParts";
-import { barShare, fetchQualifiedPool, formatPlayerValue, hasVolume, playerValue, rankRows, statNumber, volumeText } from "./leaderData";
+import { barShare, fetchQualifiedPool, formatPlayerValue, hasVolume, playerValue, rankRows, volumeText } from "./leaderData";
 import { DEFAULT_SHARE, FORM_STATS, GAME_SHARES, gameShareFrom, gameShareLabel, gamesNeeded, PLAYER_CARDS, PLAYER_FAMILIES, PLAYER_STATS, PLAYER_TOTAL_CARDS } from "./leaderDefs";
 import { fetchLeagueLeaderboard, leaderboardQueryKey } from "../players/leagueLeaderboard";
 import { useLatestRound } from "./useLatestRound";
+import { toNumber } from "../lib/number";
 
 const PAGE_SIZE = 25;
 const FORM_GAMES = 5;
@@ -25,8 +26,8 @@ const FORM_GAMES = 5;
 const statByKey = (key) => PLAYER_STATS.find((stat) => stat.key === key);
 // Minutes a game: the per-game table has them, the totals table has the season's minutes to divide by games.
 const minutesPerGame = (player, mode) => {
-  const minutes = statNumber(player.traditional?.minutesPlayed);
-  const games = statNumber(player.traditional?.gamesPlayed);
+  const minutes = toNumber(player.traditional?.minutesPlayed);
+  const games = toNumber(player.traditional?.gamesPlayed);
   if (minutes === null) return "—";
   return (mode === "perGame" ? minutes : games ? minutes / games : 0).toFixed(1);
 };
@@ -52,7 +53,7 @@ function useRankingRule(seasonCode, phaseCode, mode) {
   // One object while nothing changes, so the cards do not re-rank on every render.
   return useMemo(() => {
     const behind = (standings ?? [])
-      .map((row) => ({ name: row.clubName ?? row.clubCode, games: (statNumber(row.basic?.gamesWon) ?? 0) + (statNumber(row.basic?.gamesLost) ?? 0) }))
+      .map((row) => ({ name: row.clubName ?? row.clubCode, games: (toNumber(row.basic?.gamesWon) ?? 0) + (toNumber(row.basic?.gamesLost) ?? 0) }))
       .filter((club) => club.games < rounds);
     const totals = new Map((totalsQuery.data ?? []).map((player) => [player.personKey, player]));
     return { rounds: rounds || null, minGames: rounds ? Math.ceil(rounds / 2) : null, totals, behind, isLoading, roundLoading: latest.isLoading };
@@ -303,7 +304,7 @@ function PlayersBoard({ seasonCode, phaseCode, stage, metric, params, setParams 
   }, [formQuery.data, formStat, mode]);
 
   const all = sorted;
-  const gamesOf = (player) => statNumber(player.traditional?.gamesPlayed) ?? 0;
+  const gamesOf = (player) => toNumber(player.traditional?.gamesPlayed) ?? 0;
   // The games played so far: the stage's rounds, or in a stage without them (the postseason) the most games any player has.
   const gamesSoFar = rule.rounds ?? all.reduce((most, player) => Math.max(most, gamesOf(player)), 0);
   // While a round is being played, some players already have a game more than the completed rounds.
@@ -430,7 +431,7 @@ function PlayersBoard({ seasonCode, phaseCode, stage, metric, params, setParams 
                         </span>
                       }
                       columns={[
-                        { label: "Games played", value: Math.round(statNumber(row.traditional?.gamesPlayed) ?? 0) },
+                        { label: "Games played", value: Math.round(toNumber(row.traditional?.gamesPlayed) ?? 0) },
                         { label: "Minutes per game", value: minutesPerGame(row, mode) },
                       ]}
                       valueText={formatPlayerValue(stat, value, mode)}

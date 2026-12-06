@@ -4,7 +4,7 @@
 import { getPlayerCareer, getPlayerCareerAdvanced } from "../lib/api";
 import { formatSeasonLabel } from "../lib/format";
 import { seasonSlug } from "../lib/seasonSlug";
-import { statNumber } from "./playerOverview";
+import { toNumber } from "../lib/number";
 
 // Fewer games than this and a season's averages are mostly noise: it is shown, but never compared.
 export const SMALL_SAMPLE_GAMES = 10;
@@ -42,7 +42,7 @@ export async function fetchPlayerCareer(seasons, personKey) {
       player: season.player,
       registrations: season.registrations ?? [],
       entries: { RS: season.entries?.RS ?? null, all: season.entries?.all ?? null },
-      games: (season.games ?? []).filter((game) => game.played && statNumber(game.timePlayed) > 0),
+      games: (season.games ?? []).filter((game) => game.played && toNumber(game.timePlayed) > 0),
       advanced: NO_ADVANCED,
     };
   });
@@ -69,7 +69,7 @@ export const TOTAL_KEYS = ["gp", "min", "pts", "reb", "ast", "stl", "blk", "pir"
 
 // A season's exact totals, added up from its game log.
 function totalsFromGames(games) {
-  const sum = (field) => games.reduce((total, game) => total + (statNumber(game[field]) ?? 0), 0);
+  const sum = (field) => games.reduce((total, game) => total + (toNumber(game[field]) ?? 0), 0);
   return {
     gp: games.length,
     min: Math.round(sum("timePlayed") / 60),
@@ -92,23 +92,23 @@ function lineFromFeed(entry) {
   const traditional = entry.traditional;
   const scoring = entry.scoring;
   return {
-    age: statNumber(entry.playerAge),
-    gp: statNumber(traditional?.gamesPlayed),
-    gs: statNumber(traditional?.gamesStarted),
-    min: statNumber(traditional?.minutesPlayed),
-    pts: statNumber(traditional?.pointsScored),
-    reb: statNumber(traditional?.totalRebounds),
-    ast: statNumber(traditional?.assists),
-    stl: statNumber(traditional?.steals),
-    blk: statNumber(traditional?.blocks),
-    pir: statNumber(traditional?.pir),
-    p2: statNumber(traditional?.twoPointersPercentage),
-    p3: statNumber(traditional?.threePointersPercentage),
-    ft: statNumber(traditional?.freeThrowsPercentage),
-    ts: statNumber(entry.advanced?.trueShootingPercentage),
-    mixTwos: statNumber(scoring?.pointsFromTwoPointersPercentage),
-    mixThrees: statNumber(scoring?.pointsFromThreePointersPercentage),
-    mixFt: statNumber(scoring?.pointsFromFreeThrowsPercentage),
+    age: toNumber(entry.playerAge),
+    gp: toNumber(traditional?.gamesPlayed),
+    gs: toNumber(traditional?.gamesStarted),
+    min: toNumber(traditional?.minutesPlayed),
+    pts: toNumber(traditional?.pointsScored),
+    reb: toNumber(traditional?.totalRebounds),
+    ast: toNumber(traditional?.assists),
+    stl: toNumber(traditional?.steals),
+    blk: toNumber(traditional?.blocks),
+    pir: toNumber(traditional?.pir),
+    p2: toNumber(traditional?.twoPointersPercentage),
+    p3: toNumber(traditional?.threePointersPercentage),
+    ft: toNumber(traditional?.freeThrowsPercentage),
+    ts: toNumber(entry.advanced?.trueShootingPercentage),
+    mixTwos: toNumber(scoring?.pointsFromTwoPointersPercentage),
+    mixThrees: toNumber(scoring?.pointsFromThreePointersPercentage),
+    mixFt: toNumber(scoring?.pointsFromFreeThrowsPercentage),
   };
 }
 
@@ -127,7 +127,7 @@ export function seasonLine(card, phase) {
   const base = entry ? lineFromFeed(entry) : EMPTY_LINE;
   const games = gamesInPhase(card, phase);
   const totals = totalsFromGames(games);
-  const usg = statNumber(advanced?.usgPct);
+  const usg = toNumber(advanced?.usgPct);
   // Beyond the regular season: the old Top 16 group stage, and the postseason (play-in, playoffs, Final Four).
   const stages = {
     topSixteen: games.filter((game) => game.phaseCode === "TS").length,
@@ -137,8 +137,8 @@ export function seasonLine(card, phase) {
     seasonCode: card.seasonCode,
     label: card.label,
     ...base,
-    per: statNumber(advanced?.per),
-    ws: statNumber(advanced?.winShares),
+    per: toNumber(advanced?.per),
+    ws: toNumber(advanced?.winShares),
     usg: usg === null ? null : usg * 100,
     totals,
     stages,
@@ -210,7 +210,7 @@ export function careerHighs(cards) {
     let best = null;
     for (const card of cards) {
       for (const game of card.games) {
-        const value = statNumber(game[stat.field]);
+        const value = toNumber(game[stat.field]);
         if (value === null) continue;
         if (best === null || value >= best.value) best = { value, game, seasonCode: card.seasonCode, label: card.label };
       }

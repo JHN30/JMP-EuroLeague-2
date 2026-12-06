@@ -49,6 +49,7 @@ import { advancedScopeForPhase, ordinal } from "./teamLeague";
 import { PORTRAIT_WIDTH, sizedImageUrl } from "../lib/imageSize";
 import ResultBadge from "../lib/ResultBadge";
 import Crest from "../lib/Crest";
+import { toNumber } from "../lib/number";
 
 const MotionLink = m.create(Link);
 
@@ -67,12 +68,6 @@ function OpponentName({ team }) {
 function opponent(game, clubCode) {
   const home = game.localTeam?.clubCode === clubCode;
   return { team: home ? game.roadTeam : game.localTeam, home };
-}
-
-function statNumber(raw) {
-  if (raw === null || raw === undefined) return null;
-  const num = Number(raw);
-  return Number.isNaN(num) ? null : num;
 }
 
 // A website the header can link to: only an http or https address, shown by its host without "www.".
@@ -432,7 +427,7 @@ function TeamLeaders({ seasonCode, rosterStatsQuery, stageName }) {
     >
       {LEADER_CATEGORIES.map((category) => {
         const ranked = players
-          .map((player) => ({ player, value: statNumber(player.traditional?.[category.key]) }))
+          .map((player) => ({ player, value: toNumber(player.traditional?.[category.key]) }))
           .filter((row) => row.value != null)
           .sort((a, b) => b.value - a.value);
         const leader = ranked[0];

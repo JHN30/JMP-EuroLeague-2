@@ -2,10 +2,10 @@ import { Link } from "react-router";
 import { Avatar } from "../leaders/LeaderParts";
 import { formatPerGame } from "../lib/format";
 import ShortLabel from "../lib/ShortLabel";
-import { statNumber } from "../players/playerOverview";
 import { fullName } from "./playerLabels";
 import Crest from "../lib/Crest";
 import { playerPath } from "../lib/pagePaths";
+import { toNumber } from "../lib/number";
 
 function Club({ row, className = "" }) {
   if (!row?.clubName) return null;
@@ -33,9 +33,9 @@ function PlayerCell({ entity, row, seasonCode }) {
 
 // "Forward · 27 · 34 games (30 starts) · 28.4 min", leaving out what the row does not have.
 function detailLine(row) {
-  const games = statNumber(row?.traditional?.gamesPlayed);
-  const starts = statNumber(row?.traditional?.gamesStarted);
-  const minutes = statNumber(row?.traditional?.minutesPlayed);
+  const games = toNumber(row?.traditional?.gamesPlayed);
+  const starts = toNumber(row?.traditional?.gamesStarted);
+  const minutes = toNumber(row?.traditional?.minutesPlayed);
   const played = games ? `${games} games${starts != null ? ` (${starts} starts)` : ""} · ${formatPerGame(minutes)} min` : "Has not played yet";
   return [row?.positionName, row?.playerAge ? String(row.playerAge) : null, played].filter(Boolean).join(" · ");
 }

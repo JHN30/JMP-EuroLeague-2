@@ -13,7 +13,7 @@ import PanelHeader from "../lib/PanelHeader";
 import { displayName } from "../lib/playerName";
 import ShortLabel from "../lib/ShortLabel";
 import { fetchLeagueLeaderboard, leaderboardQueryKey } from "../players/leagueLeaderboard";
-import { PROFILE_AXES, SEASON_LINE, rankPlayer, statNumber } from "../players/playerOverview";
+import { PROFILE_AXES, SEASON_LINE, rankPlayer } from "../players/playerOverview";
 import { playedLog, seasonHighGames, viewGame } from "../players/gameLog";
 import { ordinal } from "../teams/teamLeague";
 import CompareRadar from "./CompareRadar";
@@ -22,6 +22,7 @@ import HeaderTip from "../lib/HeaderTip";
 import PlayerPairHeader from "./PlayerPairHeader";
 import ResultBadge from "../lib/ResultBadge";
 import { gamePath } from "../lib/pagePaths";
+import { toNumber } from "../lib/number";
 
 const FORM_GAMES = 5;
 
@@ -289,7 +290,7 @@ function FormList({ views, player, label, side, seasonCode }) {
                 </dt>
                 <dd className="flex items-baseline gap-1">
                   <span className="inline-block min-w-12 text-right text-lg font-bold tabular-nums">{formatPerGame(average(stat.key))}</span>
-                  <Change value={average(stat.key)} season={statNumber(player?.traditional?.[stat.field])} />
+                  <Change value={average(stat.key)} season={toNumber(player?.traditional?.[stat.field])} />
                 </dd>
               </div>
             ))}

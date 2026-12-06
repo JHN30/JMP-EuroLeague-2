@@ -12,12 +12,12 @@ import Panel from "../lib/Panel";
 import PanelHeader from "../lib/PanelHeader";
 import { Avatar } from "../leaders/LeaderParts";
 import { playedLog, viewGame } from "../players/gameLog";
-import { statNumber } from "../players/playerOverview";
 import { LineTrend } from "./TrendCharts";
 import { chartNames, fullName } from "./playerLabels";
 import PlayerPairHeader from "./PlayerPairHeader";
 import usePlayerRows from "./usePlayerRows";
 import { average } from "./trendMath";
+import { toNumber } from "../lib/number";
 
 // Fewer games than this is not a trend.
 const MIN_GAMES = 4;
@@ -51,7 +51,7 @@ function noteOf(view) {
 
 // A game's true shooting and usage from the pipeline's advanced numbers, in percent; null for a game without them or without a shot.
 function trueShooting(view) {
-  const attempts = view.fga + (statNumber(view.game.freeThrowsAttempted) ?? 0);
+  const attempts = view.fga + (toNumber(view.game.freeThrowsAttempted) ?? 0);
   const value = view.advanced?.trueShootingPct;
   return attempts > 0 && value !== null && value !== undefined ? Number(value) * 100 : null;
 }

@@ -1,10 +1,5 @@
 // What the player Overview ranks: a per-game stat against every player who has recorded stats in the phase.
-
-export function statNumber(raw) {
-  if (raw === null || raw === undefined) return null;
-  const num = Number(raw);
-  return Number.isNaN(num) ? null : num;
-}
+import { toNumber } from "../lib/number";
 
 // The season line at the top of the Overview.
 export const SEASON_LINE = [
@@ -35,8 +30,8 @@ export const PROFILE_AXES = [
 export function rankPlayer(players, personKey, { group, field, lowerIsBetter = false }, { qualifiedOnly = false, rankUnqualified = false } = {}) {
   const pool = qualifiedOnly ? players.filter((player) => player.qualified !== false) : players;
   const own = players.find((player) => player.personKey === personKey);
-  const value = statNumber(own?.[group]?.[field]);
-  const valued = pool.map((player) => statNumber(player[group]?.[field])).filter((number) => number !== null);
+  const value = toNumber(own?.[group]?.[field]);
+  const valued = pool.map((player) => toNumber(player[group]?.[field])).filter((number) => number !== null);
   if (value === null) return { value: null, rank: null, of: valued.length, percentile: null };
   const unqualified = qualifiedOnly && own.qualified === false;
   if (unqualified && !rankUnqualified) return { value, rank: null, of: valued.length, percentile: null, unqualified: true };

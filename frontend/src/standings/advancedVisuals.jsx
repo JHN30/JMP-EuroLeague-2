@@ -3,12 +3,12 @@ import { m } from "motion/react";
 import { EASE_OUT } from "../lib/motion";
 import { formatDecimal, formatSignedDecimal } from "../lib/format";
 import { useElementWidth } from "../lib/useElementWidth";
+import { toNumber } from "../lib/number";
 
-const isNumber = (value) => value !== null && value !== undefined && Number.isFinite(Number(value));
 
 // Net rating with a centred bar: green to the right of the line, red to the left, on one scale for every club.
 export function NetBar({ value, max }) {
-  if (!isNumber(value)) return <span className="muted">—</span>;
+  if (toNumber(value) === null) return <span className="muted">—</span>;
   const share = Math.min(Math.abs(value) / max, 1) * 50;
   const positive = value >= 0;
   return (
@@ -32,7 +32,7 @@ const LINK = { width: 240, height: 26, pad: 12 };
 // Away net rating (hollow dot) to home net rating (filled dot) on a scale shared by every club, so the length of the
 // link is the home advantage.
 export function HomeAwayLink({ away, home, low, high, clubName }) {
-  if (!isNumber(away) || !isNumber(home)) return <span className="muted">—</span>;
+  if (toNumber(away) === null || toNumber(home) === null) return <span className="muted">—</span>;
   const { width, height, pad } = LINK;
   const x = (value) => pad + ((value - low) / (high - low)) * (width - pad * 2);
   const y = height / 2;
@@ -90,7 +90,7 @@ export function RatingsScatter({ entries }) {
   const clipId = useId().replace(/:/g, "");
   const [hovered, setHovered] = useState(null);
 
-  const clubs = entries.filter((entry) => isNumber(entry.offensiveRating) && isNumber(entry.defensiveRating));
+  const clubs = entries.filter((entry) => toNumber(entry.offensiveRating) !== null && toNumber(entry.defensiveRating) !== null);
   if (clubs.length < 2) return <p className="muted text-sm">Not enough ratings yet for this chart.</p>;
 
   const values = clubs.flatMap((entry) => [entry.offensiveRating, entry.defensiveRating]);

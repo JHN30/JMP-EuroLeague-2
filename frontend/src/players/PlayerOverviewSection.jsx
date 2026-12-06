@@ -14,9 +14,10 @@ import { formatStatValue } from "../lib/statsFields";
 import { chartTheme, radarScale, tooltip } from "../lib/chartTheme";
 import { useActiveTheme } from "../lib/useActiveTheme";
 import { ordinal, rankTier } from "../teams/teamLeague";
-import { PROFILE_AXES, SEASON_LINE, rankPlayer, statNumber } from "./playerOverview";
+import { PROFILE_AXES, SEASON_LINE, rankPlayer } from "./playerOverview";
 import Crest from "../lib/Crest";
 import { gamePath } from "../lib/pagePaths";
+import { toNumber } from "../lib/number";
 
 const FORM_GAMES = 10;
 const MIN_FORM_BAR_POINTS = 10;
@@ -179,13 +180,13 @@ function ProfilePanel({ axes }) {
 
 function playedGames(games) {
   return games
-    .filter((game) => game.played && statNumber(game.timePlayed) > 0)
+    .filter((game) => game.played && toNumber(game.timePlayed) > 0)
     .sort((a, b) => new Date(a.scheduledAt) - new Date(b.scheduledAt));
 }
 
 // Box-score numbers arrive as "14.0"; a single game has whole numbers.
 function wholeNumber(raw) {
-  const number = statNumber(raw);
+  const number = toNumber(raw);
   return number === null ? "—" : Math.round(number);
 }
 
@@ -195,7 +196,7 @@ function gameWon(game) {
 }
 
 function averageOf(games, field) {
-  const values = games.map((game) => statNumber(game[field])).filter((value) => value !== null);
+  const values = games.map((game) => toNumber(game[field])).filter((value) => value !== null);
   return values.length === 0 ? null : values.reduce((sum, value) => sum + value, 0) / values.length;
 }
 
@@ -219,7 +220,7 @@ function FormDelta({ label, recent, season, compare }) {
 }
 
 function FormBar({ game, seasonCode, height }) {
-  const points = statNumber(game.points) ?? 0;
+  const points = toNumber(game.points) ?? 0;
   const won = gameWon(game);
   const opponent = game.side === "local" ? game.roadTeam : game.localTeam;
   const home = game.side === "local";
@@ -273,22 +274,22 @@ function FormPanel({ gamesQuery, own, seasonCode }) {
     if (recent.length === 0) {
       body = <EmptyText>No games played yet.</EmptyText>;
     } else {
-      const top = Math.max(MIN_FORM_BAR_POINTS, ...recent.map((game) => statNumber(game.points) ?? 0));
-      const best = games.reduce((most, game) => ((statNumber(game.valuation) ?? -Infinity) > (statNumber(most.valuation) ?? -Infinity) ? game : most));
+      const top = Math.max(MIN_FORM_BAR_POINTS, ...recent.map((game) => toNumber(game.points) ?? 0));
+      const best = games.reduce((most, game) => ((toNumber(game.valuation) ?? -Infinity) > (toNumber(most.valuation) ?? -Infinity) ? game : most));
       const bestOpponent = best.side === "local" ? best.roadTeam : best.localTeam;
       const season = own?.traditional;
 
       body = (
         <>
           <div className="mb-3 flex flex-wrap gap-x-8 gap-y-2">
-            <FormDelta label="PTS" recent={averageOf(recent, "points")} season={statNumber(season?.pointsScored)} compare={compare} />
-            <FormDelta label="REB" recent={averageOf(recent, "totalRebounds")} season={statNumber(season?.totalRebounds)} compare={compare} />
-            <FormDelta label="AST" recent={averageOf(recent, "assistances")} season={statNumber(season?.assists)} compare={compare} />
-            <FormDelta label="PIR" recent={averageOf(recent, "valuation")} season={statNumber(season?.pir)} compare={compare} />
+            <FormDelta label="PTS" recent={averageOf(recent, "points")} season={toNumber(season?.pointsScored)} compare={compare} />
+            <FormDelta label="REB" recent={averageOf(recent, "totalRebounds")} season={toNumber(season?.totalRebounds)} compare={compare} />
+            <FormDelta label="AST" recent={averageOf(recent, "assistances")} season={toNumber(season?.assists)} compare={compare} />
+            <FormDelta label="PIR" recent={averageOf(recent, "valuation")} season={toNumber(season?.pir)} compare={compare} />
           </div>
           <m.ol className="flex gap-1" variants={listContainer} initial="hidden" animate="show">
             {recent.map((game) => (
-              <FormBar key={game.gameCode} game={game} seasonCode={seasonCode} height={Math.max(4, ((statNumber(game.points) ?? 0) / top) * 100)} />
+              <FormBar key={game.gameCode} game={game} seasonCode={seasonCode} height={Math.max(4, ((toNumber(game.points) ?? 0) / top) * 100)} />
             ))}
           </m.ol>
           <Link
@@ -319,7 +320,7 @@ function FormPanel({ gamesQuery, own, seasonCode }) {
 // ---- Shooting: how well each kind of shot goes in, and where the points come from ----
 
 function ShotRow({ label, made, attempted, percentage }) {
-  const pct = statNumber(percentage);
+  const pct = toNumber(percentage);
   return (
     <li className="grid grid-cols-[2.5rem_1fr_auto] items-center gap-3">
       <span className="text-sm font-bold">{label}</span>
@@ -362,7 +363,7 @@ function ShootingPanel({ own, players, personKey }) {
   const traditional = own?.traditional;
   const trueShooting = rankPlayer(players, personKey, { group: "advanced", field: "trueShootingPercentage" }, { qualifiedOnly: true });
   const effective = rankPlayer(players, personKey, { group: "advanced", field: "effectiveFieldGoalPercentage" }, { qualifiedOnly: true });
-  const sources = POINT_SOURCES.map((source) => ({ ...source, value: statNumber(own?.scoring?.[source.key]) }));
+  const sources = POINT_SOURCES.map((source) => ({ ...source, value: toNumber(own?.scoring?.[source.key]) }));
   const hasSources = sources.some((source) => source.value !== null && source.value > 0);
 
   // One panel: the shots and their efficiency on the left, where the points come from on the right (stacked below lg).
@@ -435,7 +436,7 @@ export default function PlayerOverviewSection({ leaderboardQuery, gamesQuery, pe
       <m.section variants={sectionItem} aria-label="Season line">
         {own.qualified === false ? (
           <p className="mb-3 rounded-field border border-base-300 bg-base-100 px-3 py-2 text-sm">
-            <span className="font-semibold">Not ranked yet:</span> {statNumber(own.traditional?.gamesPlayed)} games played, and the league ranks players
+            <span className="font-semibold">Not ranked yet:</span> {toNumber(own.traditional?.gamesPlayed)} games played, and the league ranks players
             from {own.minGames} games in this phase.{own.isCalculated ? " These per-game numbers are worked out from the player's season totals." : ""}
           </p>
         ) : null}

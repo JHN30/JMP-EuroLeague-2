@@ -12,7 +12,6 @@ import { displayName as fullName } from "../lib/playerName";
 import { isForfeit } from "../lib/forfeit";
 import ShortLabel from "../lib/ShortLabel";
 import { Avatar } from "../leaders/LeaderParts";
-import { statNumber } from "../leaders/leaderData";
 import { useTeamRows } from "../leaders/teamData";
 import { fetchTeamRosterStats } from "../teams/teamRosterStats";
 import { absentFromSeason, edgesBetween } from "./teamCompare";
@@ -20,6 +19,7 @@ import useClubEntities from "./useClubEntities";
 import ResultBadge from "../lib/ResultBadge";
 import Crest from "../lib/Crest";
 import { gamePath, playerPath } from "../lib/pagePaths";
+import { toNumber } from "../lib/number";
 
 const GAMES_LIMIT = 100;
 const EDGES_SHOWN = 3;
@@ -240,8 +240,8 @@ function FormPanel({ seasonCode, phaseCode, entityA, entityB, hosted }) {
 
 function topScorers(statsByPersonKey) {
   return [...statsByPersonKey.values()]
-    .filter((player) => (statNumber(player.traditional?.gamesPlayed) ?? 0) > 0)
-    .sort((a, b) => (statNumber(b.traditional?.pointsScored) ?? 0) - (statNumber(a.traditional?.pointsScored) ?? 0))
+    .filter((player) => (toNumber(player.traditional?.gamesPlayed) ?? 0) > 0)
+    .sort((a, b) => (toNumber(b.traditional?.pointsScored) ?? 0) - (toNumber(a.traditional?.pointsScored) ?? 0))
     .slice(0, 3);
 }
 

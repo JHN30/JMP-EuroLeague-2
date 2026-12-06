@@ -6,9 +6,9 @@ import { ageAtSeasonStart, formatBirthDate } from "../lib/playerAge";
 import PlayerPortrait from "../lib/PlayerPortrait";
 import { nameParts } from "../lib/playerName";
 import ShortLabel from "../lib/ShortLabel";
-import { statNumber } from "./playerOverview";
 import Crest from "../lib/Crest";
 import { teamPath } from "../lib/pagePaths";
+import { toNumber } from "../lib/number";
 
 function Fact({ label, value, sub }) {
   return (
@@ -58,12 +58,12 @@ function CompareLink({ player, seasonCode, className }) {
 export default function PlayerHero({ player, registrations, stats, seasonCode }) {
   const { last, first } = nameParts(player.name ?? player.jerseyName ?? player.personKey);
   // The season feed's age, else the age at the season's start from the birth date.
-  const age = statNumber(stats?.playerAge) ?? ageAtSeasonStart(player.birthDate, seasonCode);
+  const age = toNumber(stats?.playerAge) ?? ageAtSeasonStart(player.birthDate, seasonCode);
   const born = formatBirthDate(player.birthDate);
-  const gamesPlayed = statNumber(stats?.traditional?.gamesPlayed);
-  const gamesStarted = statNumber(stats?.traditional?.gamesStarted ?? stats?.misc?.gamesStarted);
-  const wins = statNumber(stats?.misc?.wins);
-  const losses = statNumber(stats?.misc?.losses);
+  const gamesPlayed = toNumber(stats?.traditional?.gamesPlayed);
+  const gamesStarted = toNumber(stats?.traditional?.gamesStarted ?? stats?.misc?.gamesStarted);
+  const wins = toNumber(stats?.misc?.wins);
+  const losses = toNumber(stats?.misc?.losses);
   const photoUrl = player.imageUrl ?? stats?.playerImageUrl ?? null;
   // The registrations arrive on their own request; until then the club the player is listed with stands in for them.
   const clubs =

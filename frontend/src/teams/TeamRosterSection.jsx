@@ -19,6 +19,7 @@ import { ROSTER_TABLE_LEVELS, usesPerRound } from "./rosterTableColumns";
 import { fetchTeamRosterStats, playedForOtherClubs } from "./teamRosterStats";
 import { PORTRAIT_WIDTH, sizedImageUrl } from "../lib/imageSize";
 import { playerPath } from "../lib/pagePaths";
+import { toNumber } from "../lib/number";
 
 const MotionLink = m.create(Link);
 
@@ -30,12 +31,6 @@ const VIEW_TABS = [
 const POSITION_ORDER = ["Guard", "Forward", "Center"];
 // The minutes bar is full at a full game.
 const FULL_GAME_MINUTES = 40;
-
-function statNumber(raw) {
-  if (raw === null || raw === undefined) return null;
-  const num = Number(raw);
-  return Number.isNaN(num) ? null : num;
-}
 
 function jerseyNumber(entry) {
   const number = Number.parseInt(entry.dorsal, 10);
@@ -74,8 +69,8 @@ function Fact({ label, value, sub, className = "" }) {
 }
 
 function RosterFacts({ registrations, statsByPersonKey }) {
-  const age = average(registrations.map((entry) => statNumber(statsByPersonKey.get(entry.player?.personKey)?.playerAge)));
-  const height = average(registrations.map((entry) => statNumber(entry.player?.heightCm)));
+  const age = average(registrations.map((entry) => toNumber(statsByPersonKey.get(entry.player?.personKey)?.playerAge)));
+  const height = average(registrations.map((entry) => toNumber(entry.player?.heightCm)));
   const countries = [...new Set(registrations.map((entry) => entry.player?.countryCode).filter(Boolean))].sort();
 
   return (
@@ -95,12 +90,12 @@ function RosterFacts({ registrations, statsByPersonKey }) {
 function RosterCard({ entry, stats, seasonCode }) {
   const { last, first } = nameParts(entry.player?.name);
   const traditional = stats?.traditional;
-  const played = traditional && statNumber(traditional.gamesPlayed) > 0;
-  const minutes = statNumber(traditional?.minutesPlayed);
+  const played = traditional && toNumber(traditional.gamesPlayed) > 0;
+  const minutes = toNumber(traditional?.minutesPlayed);
   const details = [
     entry.player?.countryCode,
     entry.player?.heightCm ? `${entry.player.heightCm} cm` : null,
-    statNumber(stats?.playerAge) ? `${stats.playerAge} yrs` : null,
+    toNumber(stats?.playerAge) ? `${stats.playerAge} yrs` : null,
   ].filter(Boolean);
 
   const body = (
@@ -122,13 +117,13 @@ function RosterCard({ entry, stats, seasonCode }) {
           <>
             <p className="flex flex-wrap gap-x-3 text-xs">
               <span>
-                <b className="tabular-nums">{formatPerGame(statNumber(traditional.pointsScored))}</b> <span className="muted">PTS</span>
+                <b className="tabular-nums">{formatPerGame(toNumber(traditional.pointsScored))}</b> <span className="muted">PTS</span>
               </span>
               <span>
-                <b className="tabular-nums">{formatPerGame(statNumber(traditional.totalRebounds))}</b> <span className="muted">REB</span>
+                <b className="tabular-nums">{formatPerGame(toNumber(traditional.totalRebounds))}</b> <span className="muted">REB</span>
               </span>
               <span>
-                <b className="tabular-nums">{formatPerGame(statNumber(traditional.assists))}</b> <span className="muted">AST</span>
+                <b className="tabular-nums">{formatPerGame(toNumber(traditional.assists))}</b> <span className="muted">AST</span>
               </span>
             </p>
             <div className="flex items-center gap-2" title={`${formatPerGame(minutes)} minutes a game`}>
@@ -223,7 +218,7 @@ function NotPlayedLine({ entries, seasonCode, afterCards }) {
 }
 
 function hasPlayed(stats) {
-  return statNumber(stats?.traditional?.gamesPlayed) > 0;
+  return toNumber(stats?.traditional?.gamesPlayed) > 0;
 }
 
 function RosterCards({ registrations, statsByPersonKey, coaches, seasonCode }) {

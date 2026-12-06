@@ -9,12 +9,12 @@ import Panel from "../lib/Panel";
 import { ADVANCED_STATS } from "../leaders/leaderDefs";
 import { formatAdvancedValue } from "../leaders/leaderData";
 import { fetchLeagueLeaderboard, leaderboardQueryKey } from "../players/leagueLeaderboard";
-import { statNumber } from "../players/playerOverview";
 import { formatSheetValue, leagueStanding, STAT_GROUPS, statValue } from "../players/playerStatDefs";
 import { advancedScopeForPhase, ordinal } from "../teams/teamLeague";
 import { chartNames } from "./playerLabels";
 import PlayerPairHeader from "./PlayerPairHeader";
 import { PLAYER_STAT_TIPS } from "./statTips";
+import { toNumber } from "../lib/number";
 
 // Each player's colour, as on the Overview's radar: A is the primary colour, B the accent.
 const SIDE_TEXT = { a: "text-primary", b: "text-accent" };
@@ -201,8 +201,8 @@ const percent = (value) => (value === null ? "—" : `${value.toFixed(1)}%`);
 function clubRows(rowA, rowB, standings, teamStats) {
   const standingOf = (row) => standings.find((entry) => entry.clubCode === row?.clubCode)?.basic ?? null;
   const teamOf = (row) => teamStats.find((entry) => entry.clubCode === row?.clubCode) ?? null;
-  const perGame = (row, field) => statNumber(row?.traditional?.[field]);
-  const teamPerGame = (team, field) => (team?.gamesPlayed ? statNumber(team.own?.[field]) / team.gamesPlayed : null);
+  const perGame = (row, field) => toNumber(row?.traditional?.[field]);
+  const teamPerGame = (team, field) => (team?.gamesPlayed ? toNumber(team.own?.[field]) / team.gamesPlayed : null);
   const share = (row, field, teamField) => {
     const own = perGame(row, field);
     const team = teamPerGame(teamOf(row), teamField);

@@ -1,10 +1,5 @@
 import { getLeaderStats } from "../lib/api";
-
-export function statNumber(raw) {
-  if (raw === null || raw === undefined) return null;
-  const number = Number(raw);
-  return Number.isNaN(number) ? null : number;
-}
+import { toNumber } from "../lib/number";
 
 const PAGE_LIMIT = 100;
 
@@ -36,7 +31,7 @@ export function rankRows(rows, valueOf) {
 }
 
 export function playerValue(player, stat) {
-  return statNumber(player[stat.group]?.[stat.key]);
+  return toNumber(player[stat.group]?.[stat.key]);
 }
 
 // The number as written: a percentage with a %, a count as a whole number in the accumulated view and one decimal per game.
@@ -55,8 +50,8 @@ export function formatPlayerValue(stat, value, mode) {
 export function hasVolume(player, stat, mode, rule = {}) {
   if (!stat.volume) return true;
   const { group, fields, min } = stat.volume;
-  const sum = (line) => fields.reduce((total, field) => total + (statNumber(line?.[group]?.[field]) ?? 0), 0);
-  const games = statNumber(player.traditional?.gamesPlayed) ?? 0;
+  const sum = (line) => fields.reduce((total, field) => total + (toNumber(line?.[group]?.[field]) ?? 0), 0);
+  const games = toNumber(player.traditional?.gamesPlayed) ?? 0;
   if (rule.rounds) {
     const totals = mode === "accumulated" ? player : rule.totals?.get(player.personKey);
     return (totals ? sum(totals) : sum(player) * games) >= min * rule.rounds;

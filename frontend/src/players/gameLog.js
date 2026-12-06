@@ -1,6 +1,6 @@
 // A player's game log as it is shown on the Games tab: each game from the player's side, and the averages over a set of
 // games. The log comes from the API with the box-score numbers as strings ("14.0").
-import { statNumber } from "./playerOverview";
+import { toNumber } from "../lib/number";
 
 // The stats the bar chart can show, each with how to read it from a game. `percent` is a rate (made over attempted over
 // the games, not a mean of the games' rates); `signed` goes below zero.
@@ -18,7 +18,7 @@ export const BAR_STATS = [
 // Only games the player played in. A game on the log with no minutes is not one they played.
 export function playedLog(games) {
   return games
-    .filter((game) => game.played && (statNumber(game.timePlayed) ?? 0) > 0)
+    .filter((game) => game.played && (toNumber(game.timePlayed) ?? 0) > 0)
     .sort((a, b) => new Date(a.scheduledAt) - new Date(b.scheduledAt));
 }
 
@@ -29,7 +29,7 @@ export function viewGame(game) {
   const clubScore = home ? game.localScore : game.roadScore;
   const opponentScore = home ? game.roadScore : game.localScore;
   const hasScore = clubScore != null && opponentScore != null;
-  const number = (field) => statNumber(game[field]) ?? 0;
+  const number = (field) => toNumber(game[field]) ?? 0;
   const fgm = number("fieldGoalsMade2") + number("fieldGoalsMade3");
   const fga = number("fieldGoalsAttempted2") + number("fieldGoalsAttempted3");
   return {
@@ -56,7 +56,7 @@ export function viewGame(game) {
     pf: number("foulsCommited"),
     fd: number("foulsReceived"),
     pir: number("valuation"),
-    plusMinus: statNumber(game.plusMinus),
+    plusMinus: toNumber(game.plusMinus),
     fgm,
     fga,
     fgPct: fga > 0 ? (fgm / fga) * 100 : null,

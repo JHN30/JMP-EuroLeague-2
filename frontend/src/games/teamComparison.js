@@ -1,16 +1,16 @@
 import { formatCount, formatDecimal, formatFractionPercent } from "../lib/format";
 import { benchPoints, paintPoints, shootingCell, shootingPercentage } from "./gameUtils";
 import { flowRow } from "./teamFlow";
+import { toNumber } from "../lib/number";
 
 // The Team comparison tab's model: summary chips for the values the two teams share, then groups of mirrored rows in
 // the shape ComparisonRow takes. Each row names its source (box, advanced, flow, shots), which loads on its own: a row
 // whose source is loading is marked `loading`, and once the source has loaded a row with no value on either side is
 // left out, so a game without play-by-play figures gets a shorter tab rather than rows of dashes.
 
-const num = (value) => (value === null || value === undefined || !Number.isFinite(Number(value)) ? null : Number(value));
 const pct = (value) => formatFractionPercent(value);
 const one = (value) => formatDecimal(value);
-const ratio = (count, base) => (num(count) !== null && num(base) > 0 ? num(count) / num(base) : null);
+const ratio = (count, base) => (toNumber(count) !== null && toNumber(base) > 0 ? toNumber(count) / toNumber(base) : null);
 
 export const SOURCE_LABELS = { advanced: "advanced stats", flow: "play-by-play figures", shots: "shots" };
 
@@ -20,7 +20,7 @@ function fromFlow(key, overrides = {}) {
   return { ...row, source: "flow", value: (s) => (s.flow ? value(s.flow) : null), display: (s) => display(s.flow), ...overrides };
 }
 
-const boxCount = (key, label, field, extra = {}) => ({ key, label, source: "box", direction: "higher", value: (s) => num(s.total[field]), ...extra });
+const boxCount = (key, label, field, extra = {}) => ({ key, label, source: "box", direction: "higher", value: (s) => toNumber(s.total[field]), ...extra });
 
 const shooting = (key, label, made, attempted, tip) => ({
   key,
@@ -40,7 +40,7 @@ const advancedRate = (key, label, field, tip, direction, format, allows = null) 
   tip,
   source: "advanced",
   direction,
-  value: (s) => num(s.adv?.[field]),
+  value: (s) => toNumber(s.adv?.[field]),
   display: (s) => format(s.adv[field]),
   season: { field, format, allows },
 });
@@ -79,7 +79,7 @@ const GROUPS = [
       boxCount("turnovers", "Turnovers", "turnovers", {
         direction: "lower",
         display: (s) => {
-          const team = num(s.teamLine?.turnovers);
+          const team = toNumber(s.teamLine?.turnovers);
           return team > 0 ? `${formatCount(s.total.turnovers)} (${team} team)` : formatCount(s.total.turnovers);
         },
       }),
@@ -118,7 +118,7 @@ const GROUPS = [
     rows: [
       advancedRate("efg", "eFG%", "efgPct", "Effective field goal percentage: field goal percentage with threes weighted 1.5", "higher", pct, (season) => season.oppEfgPct),
       advancedRate("tovPct", "TOV%", "tovPct", "Turnover percentage: turnovers per 100 shooting and turnover possessions", "lower", pct, (season) => season.oppTovPct),
-      advancedRate("orbPct", "ORB%", "orbPct", "Offensive rebound percentage: the share of the team's own misses it rebounded", "higher", pct, (season) => (num(season.drbPct) === null ? null : 1 - season.drbPct)),
+      advancedRate("orbPct", "ORB%", "orbPct", "Offensive rebound percentage: the share of the team's own misses it rebounded", "higher", pct, (season) => (toNumber(season.drbPct) === null ? null : 1 - season.drbPct)),
       advancedRate("ftRate", "FT rate", "ftRate", "Free throw rate: free throws made per field goal attempt", "higher", pct, (season) => season.oppFtRate),
     ],
   },
@@ -192,13 +192,13 @@ const GROUPS = [
 
 // One value per game: the same for both teams, so read from the local side.
 const STRIP = [
-  { key: "pace", label: "Pace", tip: "Possessions per 40 minutes", source: "advanced", value: (s) => num(s.adv?.pace), display: (s) => one(s.adv.pace) },
+  { key: "pace", label: "Pace", tip: "Possessions per 40 minutes", source: "advanced", value: (s) => toNumber(s.adv?.pace), display: (s) => one(s.adv.pace) },
   {
     key: "possessions",
     label: "Possessions",
     tip: "The game's possessions, estimated from the box score",
     source: "advanced",
-    value: (s) => num(s.adv?.possessions),
+    value: (s) => toNumber(s.adv?.possessions),
     display: (s) => one(s.adv.possessions),
   },
   fromFlow("leadChanges"),
@@ -212,7 +212,7 @@ export function quartersWon(periodScores, side) {
   const byPeriod = new Map();
   for (const row of periodScores ?? []) {
     const entry = byPeriod.get(row.periodNumber) ?? {};
-    entry[row.side] = num(row.score);
+    entry[row.side] = toNumber(row.score);
     byPeriod.set(row.periodNumber, entry);
   }
   const other = side === "local" ? "road" : "local";
@@ -223,7 +223,7 @@ export function quartersWon(periodScores, side) {
 
 // A team's points from twos, threes and free throws, or null without all three counts.
 export function pointsMix(total) {
-  const [made2, made3, freeThrows] = [num(total?.fieldGoalsMade2), num(total?.fieldGoalsMade3), num(total?.freeThrowsMade)];
+  const [made2, made3, freeThrows] = [toNumber(total?.fieldGoalsMade2), toNumber(total?.fieldGoalsMade3), toNumber(total?.freeThrowsMade)];
   if (made2 === null || made3 === null || freeThrows === null) return null;
   const parts = { twos: 2 * made2, threes: 3 * made3, freeThrows };
   return { ...parts, total: parts.twos + parts.threes + parts.freeThrows };
@@ -232,7 +232,7 @@ export function pointsMix(total) {
 // Shots a team earned beyond its opponent: (own offensive rebounds + turnovers forced) - (own turnovers + offensive
 // rebounds allowed). One number for the game: `side` is the team ahead (null when even), `margin` its lead.
 export function extraChances(localTotal, roadTotal) {
-  const values = [localTotal?.offensiveRebounds, localTotal?.turnovers, roadTotal?.offensiveRebounds, roadTotal?.turnovers].map(num);
+  const values = [localTotal?.offensiveRebounds, localTotal?.turnovers, roadTotal?.offensiveRebounds, roadTotal?.turnovers].map(toNumber);
   if (values.includes(null)) return null;
   const [localOrb, localTov, roadOrb, roadTov] = values;
   const local = localOrb + roadTov - (localTov + roadOrb);
@@ -246,9 +246,9 @@ function seasonOf(adv) {
 function seasonLines(row, s) {
   if (!row.season) return { marker: null, avg: null, note: null };
   const own = seasonOf(s.adv);
-  const marker = own ? num(own[row.season.field]) : null;
+  const marker = own ? toNumber(own[row.season.field]) : null;
   const opponentSeason = seasonOf(s.oppAdv);
-  const allows = opponentSeason && row.season.allows ? num(row.season.allows(opponentSeason)) : null;
+  const allows = opponentSeason && row.season.allows ? toNumber(row.season.allows(opponentSeason)) : null;
   return {
     marker,
     avg: marker === null ? null : `Season avg ${row.season.format(marker)}`,

@@ -22,14 +22,9 @@ import { absentFromSeason } from "./teamCompare";
 import useClubEntities from "./useClubEntities";
 import Crest from "../lib/Crest";
 import { playerPath } from "../lib/pagePaths";
+import { toNumber } from "../lib/number";
 
 const ROSTER_LIMIT = 100;
-
-function statNumber(raw) {
-  if (raw === null || raw === undefined) return null;
-  const num = Number(raw);
-  return Number.isNaN(num) ? null : num;
-}
 
 // One club's roster: each registered player with the season numbers, the biggest minutes first.
 function buildRows(registrations, statsByPersonKey) {
@@ -37,7 +32,7 @@ function buildRows(registrations, statsByPersonKey) {
     .map((entry) => {
       const stats = statsByPersonKey.get(entry.player?.personKey);
       const traditional = stats?.traditional;
-      const games = statNumber(traditional?.gamesPlayed) ?? 0;
+      const games = toNumber(traditional?.gamesPlayed) ?? 0;
       return {
         key: entry.player?.personKey ?? `${entry.dorsal}-${entry.player?.name}`,
         personKey: entry.player?.personKey,
@@ -45,16 +40,16 @@ function buildRows(registrations, statsByPersonKey) {
         dorsal: entry.dorsal,
         position: entry.positionName,
         country: entry.player?.countryCode,
-        heightCm: statNumber(entry.player?.heightCm),
-        weightKg: statNumber(entry.player?.weightKg),
-        age: statNumber(stats?.playerAge),
+        heightCm: toNumber(entry.player?.heightCm),
+        weightKg: toNumber(entry.player?.weightKg),
+        age: toNumber(stats?.playerAge),
         imageUrl: stats?.playerImageUrl,
         games,
-        minutes: games > 0 ? statNumber(traditional?.minutesPlayed) : null,
-        points: games > 0 ? statNumber(traditional?.pointsScored) : null,
-        rebounds: games > 0 ? statNumber(traditional?.totalRebounds) : null,
-        assists: games > 0 ? statNumber(traditional?.assists) : null,
-        pir: games > 0 ? statNumber(traditional?.pir) : null,
+        minutes: games > 0 ? toNumber(traditional?.minutesPlayed) : null,
+        points: games > 0 ? toNumber(traditional?.pointsScored) : null,
+        rebounds: games > 0 ? toNumber(traditional?.totalRebounds) : null,
+        assists: games > 0 ? toNumber(traditional?.assists) : null,
+        pir: games > 0 ? toNumber(traditional?.pir) : null,
       };
     })
     .map((row) => ({ ...row, totalMinutes: (row.minutes ?? 0) * row.games, totalPoints: (row.points ?? 0) * row.games }))

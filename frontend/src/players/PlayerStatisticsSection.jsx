@@ -13,7 +13,7 @@ import { TabPanel, TabStrip } from "../lib/TabStrip";
 import { ordinal, rankTier } from "../teams/teamLeague";
 import { fetchLeagueLeaderboard, leaderboardQueryKey } from "./leagueLeaderboard";
 import { formatSheetValue, leagueStanding, STAT_GROUPS, statValue } from "./playerStatDefs";
-import { statNumber } from "./playerOverview";
+import { toNumber } from "../lib/number";
 
 const PANEL_ID = "player-stats-panel";
 const MODES = [
@@ -192,7 +192,7 @@ export default function PlayerStatisticsSection({ seasonCode, personKey, phases,
         <PanelHeader compact kicker="STATISTICS" title={`${phaseName}, ${mode === "perGame" ? "per game" : "season totals"}, against the league average`} />
         {entry.qualified === false ? (
           <p className="mb-3 rounded-field border border-base-300 bg-base-100 px-3 py-2 text-sm">
-            <span className="font-semibold">Not ranked per game:</span> {statNumber(entry.traditional?.gamesPlayed)} games played, and the league
+            <span className="font-semibold">Not ranked per game:</span> {toNumber(entry.traditional?.gamesPlayed)} games played, and the league
             ranks players from {minGames} games in this phase.
             {entry.isCalculated && mode === "perGame" ? " These per-game numbers are worked out from the player's season totals." : ""}
           </p>

@@ -16,6 +16,7 @@ import { HomeAwayLink, NetBar, RatingsScatter } from "./advancedVisuals";
 import { AnimatedBody, AnimatedRow } from "./motionTable";
 import ScrollingTable from "./ScrollingTable";
 import { ClubCell } from "./standingsCells";
+import { toNumber } from "../lib/number";
 
 const SCOPE_LABELS = { RS: "Regular season", TS: "Top 16", all: "All games", PS: "Postseason" };
 
@@ -26,7 +27,6 @@ const signed = (key) => (entry) => formatSignedDecimal(entry[key]);
 const percent = (key) => (entry) => formatFractionPercent(entry[key]);
 const record = (games, wins) => (entry) => (entry[games] > 0 ? `${entry[wins]}-${entry[games] - entry[wins]}` : "—");
 
-const isNumber = (value) => value !== null && value !== undefined && Number.isFinite(Number(value));
 
 // A cell shaded by the club's rank in its column: green for the best, red for the worst, nothing for the middle.
 function shadeStyle(rank, total) {
@@ -40,7 +40,7 @@ function shadeStyle(rank, total) {
 // Recent form is tinted only when it is 3 or more points from the season figure, so the tint means something.
 const FORM_GAP = 3;
 function formTint(entry, key) {
-  if (!isNumber(entry[key]) || !isNumber(entry.netRating)) return undefined;
+  if (toNumber(entry[key]) === null || toNumber(entry.netRating) === null) return undefined;
   const gap = entry[key] - entry.netRating;
   if (Math.abs(gap) < FORM_GAP) return undefined;
   const colour = gap > 0 ? "var(--color-success)" : "var(--color-error)";
@@ -210,7 +210,7 @@ const VIEWS = [
             label: "Home adv",
             tip: "Home advantage: home net rating minus away net rating",
             value: (entry) =>
-              isNumber(entry.homeNetRating) && isNumber(entry.awayNetRating) ? formatSignedDecimal(entry.homeNetRating - entry.awayNetRating) : "—",
+              toNumber(entry.homeNetRating) !== null && toNumber(entry.awayNetRating) !== null ? formatSignedDecimal(entry.homeNetRating - entry.awayNetRating) : "—",
             strong: true,
           },
           {
@@ -279,8 +279,8 @@ export default function AdvancedStandingsView({ seasonCode, shortNames }) {
 
   // Figures shared by every row of the table: the Net bar scale, the home and away scale, and each club's rank in the
   // columns that are shaded by rank.
-  const context = { maxNet: Math.max(1, ...standings.map((entry) => (isNumber(entry.netRating) ? Math.abs(entry.netRating) : 0))) };
-  const homeAway = standings.flatMap((entry) => [entry.homeNetRating, entry.awayNetRating]).filter(isNumber);
+  const context = { maxNet: Math.max(1, ...standings.map((entry) => (toNumber(entry.netRating) !== null ? Math.abs(entry.netRating) : 0))) };
+  const homeAway = standings.flatMap((entry) => [entry.homeNetRating, entry.awayNetRating]).filter((value) => toNumber(value) !== null);
   context.netLow = Math.floor(Math.min(0, ...homeAway)) - 1;
   context.netHigh = Math.ceil(Math.max(0, ...homeAway)) + 1;
   const ranks = {};
@@ -288,7 +288,7 @@ export default function AdvancedStandingsView({ seasonCode, shortNames }) {
     if (!column.shade) continue;
     const { key, higherBetter } = column.shade;
     const ordered = standings
-      .filter((entry) => isNumber(entry[key]))
+      .filter((entry) => toNumber(entry[key]) !== null)
       .sort((a, b) => (higherBetter ? b[key] - a[key] : a[key] - b[key]));
     ranks[key] = new Map(ordered.map((entry, index) => [entry.clubCode, { rank: index + 1, total: ordered.length }]));
   }

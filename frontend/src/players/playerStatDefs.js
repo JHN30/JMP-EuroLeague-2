@@ -4,14 +4,14 @@
 // games are whole numbers). `direction` says how it ranks: "higher" (the default) or "lower" is better, "style" ranks
 // the most first without calling it good or bad, and "none" is not ranked or compared (games played is not a measure of
 // anything). `column` places the group from xl.
-import { statNumber } from "./playerOverview";
+import { toNumber } from "../lib/number";
 
 const feed = (group, field) => ({ group, field });
 
 const sum = (...values) => (values.every((value) => value !== null) ? values.reduce((total, value) => total + value, 0) : null);
 
-const traditional = (entry, field) => statNumber(entry.traditional?.[field]);
-const scoring = (entry, field) => statNumber(entry.scoring?.[field]);
+const traditional = (entry, field) => toNumber(entry.traditional?.[field]);
+const scoring = (entry, field) => toNumber(entry.scoring?.[field]);
 
 // Field goal % from the two shooting percentages, weighted by the share of shots that are twos and threes (exact in both
 // modes, where adding up the rounded per-game makes and attempts would not be).
@@ -27,14 +27,14 @@ function fieldGoalPercentage(entry) {
 }
 
 function winPercentage(entry) {
-  const wins = statNumber(entry.misc?.wins);
-  const losses = statNumber(entry.misc?.losses);
+  const wins = toNumber(entry.misc?.wins);
+  const losses = toNumber(entry.misc?.losses);
   return wins === null || losses === null || wins + losses === 0 ? null : (wins / (wins + losses)) * 100;
 }
 
 // The feed gives possessions per game in both modes, so the season total is worked out.
 function possessionsUsed(entry, mode) {
-  const perGame = statNumber(entry.advanced?.possessions);
+  const perGame = toNumber(entry.advanced?.possessions);
   const games = traditional(entry, "gamesPlayed");
   if (perGame === null) return null;
   return mode === "accumulated" ? (games === null ? null : perGame * games) : perGame;
@@ -194,7 +194,7 @@ export function formatSheetValue(stat, value, mode) {
 // One row's number for a player's entry (null when there is none).
 export function statValue(stat, entry, mode) {
   if (!entry) return null;
-  return stat.compute ? stat.compute(entry, mode) : statNumber(entry[stat.group]?.[stat.field]);
+  return stat.compute ? stat.compute(entry, mode) : toNumber(entry[stat.group]?.[stat.field]);
 }
 
 // A row is ranked and averaged among the players with the phase's minimum games when it is per game, a percentage or a

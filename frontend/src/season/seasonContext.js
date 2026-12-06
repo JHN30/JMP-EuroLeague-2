@@ -1,5 +1,5 @@
-import { toNumber } from "../lib/comparisonMath";
 import { seasonSlug } from "../lib/seasonSlug";
+import { toNumber } from "../lib/number";
 
 // The Overview's season-in-context figures: the league's Regular Season numbers against last season's, each club's ratings for
 // the team landscape, the clubs whose wins most beat or trail their points, and the biggest movers since last season. Every

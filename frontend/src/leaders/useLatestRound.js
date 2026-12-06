@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { getSeasonGames, getSeasonStandings } from "../lib/api";
-import { statNumber } from "./leaderData";
+import { toNumber } from "../lib/number";
 
 // A round never holds more than a handful of games; this is the API's page cap (the Games page asks the same).
 const ROUND_GAME_LIMIT = 100;
@@ -10,7 +10,7 @@ const ROUND_GAME_LIMIT = 100;
 // (the postseason) has no rounds (`round` 0). The round's games share the home page's query.
 export function useLatestRound(seasonCode, phaseCode) {
   const standingsQuery = useQuery({ queryKey: ["standings", seasonCode, phaseCode], queryFn: () => getSeasonStandings(seasonCode, phaseCode), enabled: Boolean(phaseCode) });
-  const round = standingsQuery.data?.standings?.length ? (statNumber(standingsQuery.data.round) ?? 0) : 0;
+  const round = standingsQuery.data?.standings?.length ? (toNumber(standingsQuery.data.round) ?? 0) : 0;
   const gamesQuery = useQuery({
     queryKey: ["fixtures", seasonCode, phaseCode, round],
     queryFn: () => getSeasonGames(seasonCode, { phase: phaseCode, round, limit: ROUND_GAME_LIMIT, order: "asc" }),

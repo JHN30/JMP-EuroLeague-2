@@ -4,6 +4,62 @@ import { HEIGHT, seasonSlug } from "./support/layout";
 // Home's live-data sections (the League table's form, Game of the round, Round in review and the player names), read against the API.
 const API = "http://localhost:3000/api/seasons";
 
+test("Home's smaller API responses preserve the standings and form card data", async ({ request }) => {
+  async function read(path, seasonCode = "2026") {
+    const response = await request.get(`${API}/${seasonCode}${path}`);
+    expect(response.ok()).toBe(true);
+    return response.json();
+  }
+
+  // 2013's grouped Top 16 has clubs level on wins, which Home's most-wins card separates by points difference.
+  for (const [seasonCode, phaseCode] of [["2026", "RS"], ["2013", "TS"]]) {
+    const [full, summary] = await Promise.all([
+      read(`/phases/${phaseCode}/standings`, seasonCode),
+      read(`/phases/${phaseCode}/standings?view=summary`, seasonCode),
+    ]);
+    expect(summary.round).toBe(full.round);
+    expect(summary.standings).toEqual(full.standings.map((entry) => ({
+      clubCode: entry.clubCode,
+      clubName: entry.clubName,
+      clubTvCode: entry.clubTvCode,
+      crestUrl: entry.crestUrl,
+      groupName: entry.groupName,
+      basic: entry.basic && {
+        position: entry.basic.position,
+        gamesPlayed: entry.basic.gamesPlayed,
+        gamesWon: entry.basic.gamesWon,
+        gamesLost: entry.basic.gamesLost,
+        pointsDifference: entry.basic.pointsDifference,
+        lastTenRecord: entry.basic.lastTenRecord,
+      },
+      aheadBehind: { half1Behind: entry.aheadBehind?.half1Behind ?? null },
+      margins: { pointDifference1To5: entry.margins?.pointDifference1To5 ?? null },
+      form: entry.form.slice(-5),
+    })));
+  }
+
+  const [form, highlights] = await Promise.all([
+    read("/leaders/form?phase=RS&games=5"),
+    read("/leaders/form?phase=RS&games=5&view=highlights"),
+  ]);
+
+  const eligible = form.players.filter((player) => player.recentGames >= 5);
+  expect(highlights.hasEligiblePlayers).toBe(eligible.length > 0);
+  for (const stat of ["pts", "reb", "ast", "pir"]) {
+    const best = eligible.filter((player) => player.recent[stat] != null)
+      .sort((left, right) => right.recent[stat] - left.recent[stat])[0];
+    expect(highlights.leaders[stat]).toEqual(best ? {
+      personKey: best.personKey,
+      playerName: best.playerName,
+      clubCode: best.clubCode,
+      clubName: best.clubName,
+      imageUrl: best.imageUrl,
+      recent: best.recent[stat],
+      season: best.season[stat],
+    } : null);
+  }
+});
+
 async function liveSeason(page) {
   await page.setViewportSize({ width: 1280, height: HEIGHT });
   const slug = await seasonSlug(page);

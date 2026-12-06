@@ -33,6 +33,31 @@ export type PlayerForm = {
   rank: Record<FormStat, { now: number; before: number | null }>;
 };
 
+const HOME_FORM_STATS = ["pts", "reb", "ast", "pir"] as const;
+
+export function getFormHighlights(players: PlayerForm[], games: number) {
+  const eligible = players.filter((player) => player.recentGames >= games);
+  const leaders = HOME_FORM_STATS.map((stat) => {
+    // Keep the first player when averages tie, just as the Home cards did over the full list.
+    let best: PlayerForm | null = null;
+    for (const player of eligible) {
+      const average = player.recent[stat];
+      const bestAverage = best?.recent[stat] ?? null;
+      if (average !== null && (bestAverage === null || average > bestAverage)) best = player;
+    }
+    return best && {
+      personKey: best.personKey,
+      playerName: best.playerName,
+      clubCode: best.clubCode,
+      clubName: best.clubName,
+      imageUrl: best.imageUrl,
+      recent: best.recent[stat],
+      season: best.season[stat],
+    };
+  });
+  return { hasEligiblePlayers: eligible.length > 0, leaders: Object.fromEntries(HOME_FORM_STATS.map((stat, index) => [stat, leaders[index]])) };
+}
+
 type Row = Record<string, unknown>;
 const num = (value: unknown): number | null => (value === null || value === undefined ? null : Number(value));
 

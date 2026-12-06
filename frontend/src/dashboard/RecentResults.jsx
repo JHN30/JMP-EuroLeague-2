@@ -2,7 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { m } from "motion/react";
 import { useState } from "react";
 import { Link, useParams } from "react-router";
-import { getSeasonGames, getSeasonStandings, getStandingsRace } from "../lib/api";
+import { getSeasonGames, getStandingsRace } from "../lib/api";
+import { homeStandingsOptions } from "./homeQueries";
 import { formatDateTime as formatTime } from "../lib/format";
 import { cardHover, listContainer, listItem } from "../lib/motion";
 import { isForfeit } from "../lib/forfeit";
@@ -172,10 +173,7 @@ export default function RecentResults() {
     queryKey: ["standings-race", seasonCode, "RS"],
     queryFn: () => getStandingsRace(seasonCode, "RS"),
   });
-  const standingsQuery = useQuery({
-    queryKey: ["standings", seasonCode, "RS"],
-    queryFn: () => getSeasonStandings(seasonCode, "RS"),
-  });
+  const standingsQuery = useQuery(homeStandingsOptions(seasonCode, "RS"));
   const [showAll, setShowAll] = useState(false);
   const games = query.data?.games ?? [];
   const hiddenOnMobile = Math.max(0, games.length - VISIBLE_ON_MOBILE);

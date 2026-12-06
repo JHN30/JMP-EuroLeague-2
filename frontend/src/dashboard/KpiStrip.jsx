@@ -1,10 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { useParams } from "react-router";
-import { getLeagueTeamStats, getSeasonStandings } from "../lib/api";
+import { getLeagueTeamStats } from "../lib/api";
 import CompactMetric from "../lib/CompactMetric";
 import { formatPerGame } from "../lib/format";
 import HeaderStats from "../lib/HeaderStats";
 import { useSummaryTableStage } from "../lib/useSummaryTableStage";
+import { homeStandingsOptions } from "./homeQueries";
 import { teamPath } from "../lib/pagePaths";
 import { isGroupedTable, mostWinsEntry } from "../standings/standingsGroups";
 
@@ -38,10 +39,7 @@ export default function KpiStrip() {
   const { seasonCode } = useParams();
 
   const phaseCode = useSummaryTableStage(seasonCode);
-  const standingsQuery = useQuery({
-    queryKey: ["standings", seasonCode, phaseCode],
-    queryFn: () => getSeasonStandings(seasonCode, phaseCode),
-  });
+  const standingsQuery = useQuery(homeStandingsOptions(seasonCode, phaseCode));
   const standings = standingsQuery.data?.standings ?? [];
   // Best offense and defense come from the pipeline's team totals, which count overtime. The official standings' points
   // are regulation time only, so they would pick the wrong club when overtime games differ between clubs.

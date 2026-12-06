@@ -253,6 +253,55 @@ export async function getStandingsRace(seasonCode: string, phaseCode: string): P
   return rounds;
 }
 
+const standingIdentity = {
+  clubCode: standings.clubCode,
+  clubName: standings.clubName,
+  clubTvCode: standings.clubTvCode,
+  crestUrl: standings.crestUrl,
+  groupName: standings.groupName,
+};
+
+function standingsScope(seasonCode: string, phaseCode: string, round: number) {
+  return and(
+    eq(standings.competitionCode, COMPETITION_CODE),
+    eq(standings.seasonCode, seasonCode),
+    eq(standings.phaseCode, phaseCode),
+    eq(standings.roundNumber, round),
+  );
+}
+
+const standingsOrder = [asc(standings.groupName), asc(standings.basicPosition), asc(standings.clubCode)];
+
+function standingTvCode(row: { clubCode: string; clubTvCode: string | null }) {
+  return row.clubTvCode?.trim() || row.clubCode;
+}
+
+export async function getStandingsSummary(seasonCode: string, phaseCode: string, round: number) {
+  const rows = await catalogRead(() =>
+    db.select({
+      ...standingIdentity,
+      basic: basicFields,
+      half1Behind: standings.aheadBehindHalf1Behind,
+      pointDifference1To5: standings.marginsPointDifference1To5,
+      form: standings.form,
+    })
+      .from(standings)
+      .where(standingsScope(seasonCode, phaseCode, round))
+      .orderBy(...standingsOrder),
+  );
+  return rows.map(({ basic, half1Behind, pointDifference1To5, form, ...identity }) => {
+    const { position, gamesPlayed, gamesWon, gamesLost, pointsDifference, lastTenRecord } = basic;
+    return {
+      ...identity,
+      clubTvCode: standingTvCode(identity),
+      basic: presentOrNull(basic) && { position, gamesPlayed, gamesWon, gamesLost, pointsDifference, lastTenRecord },
+      aheadBehind: { half1Behind },
+      margins: { pointDifference1To5 },
+      form: [...(form ?? [])].sort((a, b) => a.resultOrdinal - b.resultOrdinal).slice(-5),
+    };
+  });
+}
+
 export async function getStandings(
   seasonCode: string,
   phaseCode: string,
@@ -260,11 +309,7 @@ export async function getStandings(
 ): Promise<StandingEntry[]> {
   const rows = await catalogRead(() =>
     db.select({
-      clubCode: standings.clubCode,
-      clubName: standings.clubName,
-      clubTvCode: standings.clubTvCode,
-      crestUrl: standings.crestUrl,
-      groupName: standings.groupName,
+      ...standingIdentity,
       basic: basicFields,
       calendar: calendarFields,
       streaks: streaksFields,
@@ -274,20 +319,15 @@ export async function getStandings(
       form: standings.form,
     })
       .from(standings)
-      .where(and(
-        eq(standings.competitionCode, COMPETITION_CODE),
-        eq(standings.seasonCode, seasonCode),
-        eq(standings.phaseCode, phaseCode),
-        eq(standings.roundNumber, round),
-      ))
-      .orderBy(asc(standings.groupName), asc(standings.basicPosition), asc(standings.clubCode)),
+      .where(standingsScope(seasonCode, phaseCode, round))
+      .orderBy(...standingsOrder),
   );
 
   return rows.map((row) => ({
     clubCode: row.clubCode,
     clubName: row.clubName,
     // A club the source codes no TV label for (Union Olimpija in 2000-01) goes by its club code, as in the advanced standings.
-    clubTvCode: row.clubTvCode?.trim() || row.clubCode,
+    clubTvCode: standingTvCode(row),
     crestUrl: row.crestUrl,
     groupName: row.groupName,
     basic: presentOrNull(row.basic),

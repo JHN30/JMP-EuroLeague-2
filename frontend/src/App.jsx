@@ -8,7 +8,12 @@ import NotFoundPage from "./NotFoundPage";
 import { useDefaultSeasonCode } from "./season/useDefaultSeasonCode";
 import { useThemePreference } from "./lib/useThemePreference";
 
-const Dashboard = lazy(() => import("./dashboard/Dashboard"));
+const loadDashboard = () => import("./dashboard/Dashboard");
+const Dashboard = lazy(loadDashboard);
+// Start loading Home's code while the landing redirect or season layout checks the catalog.
+if (/^\/(?:E?\d{4}(?:\/home)?\/?)?$/i.test(window.location.pathname)) {
+  void loadDashboard().catch(() => {});
+}
 const LivePage = lazy(() => import("./live/LivePage"));
 const SeasonOverviewPage = lazy(() => import("./season/SeasonOverviewPage"));
 const StandingsPage = lazy(() => import("./standings/StandingsPage"));

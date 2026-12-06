@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, max, min } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, max, min } from "drizzle-orm";
 import { db } from "./client";
 import { remembered } from "./remembered";
 import { games, rounds, seasons } from "./season-schema";
@@ -70,6 +70,27 @@ export const getSeasons = remembered(async function getSeasons(): Promise<Season
       .orderBy(desc(seasons.seasonCode)),
   );
   return rows.map(toSeason);
+});
+
+export const getDefaultSeasonCode = remembered(async function getDefaultSeasonCode() {
+  const catalog = await getSeasons();
+  if (catalog.length === 0) return null;
+
+  // Each season's first fixture decides whether it has started. Match the Games list's ascending tip-off order and tie-break.
+  const firstGame = db.select({ played: games.played }).from(games)
+    .where(and(eq(games.competitionCode, COMPETITION_CODE), eq(games.seasonCode, seasons.seasonCode)))
+    .orderBy(asc(games.scheduledAt), asc(games.gameCode))
+    .limit(1)
+    .as("first_game");
+  const started = await catalogRead(() =>
+    db.select({ seasonCode: seasons.seasonCode })
+      .from(seasons)
+      .innerJoinLateral(firstGame, eq(firstGame.played, true))
+      .where(and(eq(seasons.competitionCode, COMPETITION_CODE), inArray(seasons.seasonCode, catalog.map((season) => season.seasonCode))))
+      .orderBy(desc(seasons.seasonCode))
+      .limit(1),
+  );
+  return started[0]?.seasonCode ?? catalog[0].seasonCode;
 });
 
 export const getSeason = remembered(async function getSeason(seasonCode: string): Promise<Season | null> {

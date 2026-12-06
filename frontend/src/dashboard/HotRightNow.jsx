@@ -23,16 +23,13 @@ const STATS = [
   { key: "pir", label: "PIR" },
 ];
 
-// The same request (and cache entry) as the Leaders page's Hot right now.
 function useForm(seasonCode, phaseCode, enabled = true) {
   return useQuery({
-    queryKey: ["leaders-form", seasonCode, phaseCode, FORM_GAMES],
-    queryFn: () => getLeaderForm(seasonCode, { phase: phaseCode, games: FORM_GAMES }),
+    queryKey: ["leaders-form-highlights", seasonCode, phaseCode, FORM_GAMES],
+    queryFn: () => getLeaderForm(seasonCode, { phase: phaseCode, games: FORM_GAMES, view: "highlights" }),
     enabled: Boolean(phaseCode) && enabled,
   });
 }
-
-const fullPlayers = (data) => (data?.players ?? []).filter((player) => player.recentGames >= FORM_GAMES);
 
 function HotCard({ seasonCode, stat, player }) {
   if (!player) {
@@ -45,8 +42,7 @@ function HotCard({ seasonCode, stat, player }) {
       </div>
     );
   }
-  const recent = player.recent[stat.key];
-  const season = player.season[stat.key];
+  const { recent, season } = player;
   return (
     <MotionLink to={playerPath(seasonCode, player.personKey, player.playerName)} className="kpi-chip kpi-chip-link" variants={listItem} {...cardHover}>
       <div className="kpi-chip-body">
@@ -67,7 +63,7 @@ export default function HotRightNow() {
   const { seasonCode } = useParams();
   const currentPhase = useCurrentPhaseCode(seasonCode);
   const currentQuery = useForm(seasonCode, currentPhase);
-  const fallback = currentPhase !== "RS" && currentQuery.isSuccess && fullPlayers(currentQuery.data).length === 0;
+  const fallback = currentPhase !== "RS" && currentQuery.isSuccess && !currentQuery.data.hasEligiblePlayers;
   const regularQuery = useForm(seasonCode, "RS", fallback);
   const query = fallback ? regularQuery : currentQuery;
   const phaseCode = fallback ? "RS" : currentPhase;
@@ -79,9 +75,6 @@ export default function HotRightNow() {
   });
   const live = !fallback && (nextQuery.data?.games.length ?? 0) > 0;
 
-  const players = fullPlayers(query.data);
-  const hottest = (key) =>
-    players.reduce((best, player) => (player.recent[key] != null && (best === null || player.recent[key] > best.recent[key]) ? player : best), null);
   const stageName = PHASE_NAMES[phaseCode] ?? phaseCode;
 
   return (
@@ -92,7 +85,7 @@ export default function HotRightNow() {
       isLoading={query.isLoading || currentQuery.isLoading}
       isError={query.isError}
       onRetry={() => query.refetch()}
-      isEmpty={query.isSuccess && players.length === 0}
+      isEmpty={query.isSuccess && !query.data.hasEligiblePlayers}
       emptyMessage={`Player form appears once players have ${FORM_GAMES} games in the ${stageName}.`}
       skeleton={
         <div className="leaders-row" aria-hidden="true">
@@ -101,7 +94,7 @@ export default function HotRightNow() {
       }
     >
       <m.div className="leaders-row home-chips" role="group" aria-label="Hot right now" variants={listContainer} initial="hidden" animate="show">
-        {STATS.map((stat) => <HotCard key={stat.key} seasonCode={seasonCode} stat={stat} player={hottest(stat.key)} />)}
+        {STATS.map((stat) => <HotCard key={stat.key} seasonCode={seasonCode} stat={stat} player={query.data?.leaders[stat.key]} />)}
       </m.div>
     </WidgetPanel>
   );

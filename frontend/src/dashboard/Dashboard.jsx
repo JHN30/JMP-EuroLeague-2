@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { AnimatePresence, m } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
-import { getRounds, getSeasonGames, getSeasonStandings } from "../lib/api";
+import { getRounds, getSeasonGames } from "../lib/api";
 import { hasGameStillToFinishToday } from "../live/liveWindow";
 import AsyncState from "../lib/AsyncState";
 import { formatSeasonLabel } from "../lib/format";
@@ -20,6 +20,7 @@ import RoundInReview from "./RoundInReview";
 import StandingsSnapshot from "./StandingsSnapshot";
 import { roundStatus } from "./roundStatus";
 import UpcomingGames from "./UpcomingGames";
+import { homeStandingsOptions, upcomingRoundOptions } from "./homeQueries";
 
 // `skeleton` stands in for the content while it loads (see `AsyncState`).
 export function WidgetPanel({ kicker, title, compact = false, isLoading, isError, onRetry, isEmpty, emptyMessage, skeleton = null, className = "", style, children }) {
@@ -82,10 +83,7 @@ function useNow(intervalMs) {
 export default function Dashboard() {
   useDocumentTitle("Home");
   const { seasonCode } = useParams();
-  const standingsQuery = useQuery({
-    queryKey: ["standings", seasonCode, "RS"],
-    queryFn: () => getSeasonStandings(seasonCode, "RS"),
-  });
+  const standingsQuery = useQuery(homeStandingsOptions(seasonCode, "RS"));
   const round = standingsQuery.data?.round ?? null;
   const [resultsRef, resultsHeight] = useMeasuredHeight();
 
@@ -97,11 +95,7 @@ export default function Dashboard() {
     queryFn: () => getSeasonGames(seasonCode, { status: "scheduled", order: "asc", limit: 10 }),
   });
   const nextGame = nextQuery.data?.games?.[0] ?? null;
-  const roundQuery = useQuery({
-    queryKey: ["fixtures", seasonCode, nextGame?.phaseCode, nextGame?.roundNumber],
-    queryFn: () => getSeasonGames(seasonCode, { phase: nextGame.phaseCode, round: nextGame.roundNumber, limit: 100, order: "asc" }),
-    enabled: Boolean(nextGame?.phaseCode) && nextGame?.roundNumber != null,
-  });
+  const roundQuery = useQuery(upcomingRoundOptions(seasonCode, nextGame?.phaseCode, nextGame?.roundNumber));
   const hasPlayed = (standingsQuery.data?.standings ?? []).some((entry) => (entry.basic?.gamesPlayed ?? 0) > 0);
 
   // The season's format says which stage the next round belongs to and, when no game is scheduled, whether the season finished, was

@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { m } from "motion/react";
 import { Link, useParams } from "react-router";
-import { getSeasonStandings, getStandingsRace } from "../lib/api";
+import { getStandingsRace } from "../lib/api";
+import { homeStandingsOptions } from "./homeQueries";
 import { listContainer, listItem } from "../lib/motion";
 import ShortLabel from "../lib/ShortLabel";
 import CompetitionContext from "../lib/CompetitionContext";
@@ -93,10 +94,7 @@ function StandingRow({ entry, seasonCode, line = null, labels, move = null, sinc
 export default function StandingsSnapshot({ height }) {
   const { seasonCode } = useParams();
   const phaseCode = useSummaryTableStage(seasonCode);
-  const query = useQuery({
-    queryKey: ["standings", seasonCode, phaseCode],
-    queryFn: () => getSeasonStandings(seasonCode, phaseCode),
-  });
+  const query = useQuery(homeStandingsOptions(seasonCode, phaseCode));
 
   const standings = query.data?.standings ?? [];
   // The table after every round (the Standings page's Race view request), for each club's move since the previous round.

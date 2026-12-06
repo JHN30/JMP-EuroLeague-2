@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { m } from "motion/react";
 import { useState } from "react";
 import { useParams } from "react-router";
-import { getPhaseResults, getSeasonGames, getSeasonStandings } from "../lib/api";
+import { getPhaseResults, getSeasonGames } from "../lib/api";
 import { listContainer } from "../lib/motion";
 import { seasonStatusText } from "../lib/seasonFormat";
 import { useSeasonFormat } from "../lib/useSeasonFormat";
@@ -12,6 +12,7 @@ import { gameOfTheRound, REGULAR_SEASON } from "./gameOfTheRound";
 import { MatchCard } from "./RecentResults";
 import { WidgetPanel } from "./Dashboard";
 import { UpcomingGamesSkeleton, VISIBLE_ON_MOBILE } from "./HomeSkeleton";
+import { homeStandingsOptions, upcomingRoundOptions } from "./homeQueries";
 
 const LIST_ID = "upcoming-games-list";
 
@@ -67,10 +68,7 @@ export default function UpcomingGames() {
     queryKey: ["games", seasonCode, "scheduled", "asc"],
     queryFn: () => getSeasonGames(seasonCode, { status: "scheduled", order: "asc", limit: 10 }),
   });
-  const standingsQuery = useQuery({
-    queryKey: ["standings", seasonCode, "RS"],
-    queryFn: () => getSeasonStandings(seasonCode, "RS"),
-  });
+  const standingsQuery = useQuery(homeStandingsOptions(seasonCode, REGULAR_SEASON));
   const allGames = gamesQuery.data?.games ?? [];
   const standings = standingsQuery.data?.standings ?? [];
   const standingByClubCode = new Map(standings.map((entry) => [entry.clubCode, entry]));
@@ -82,6 +80,7 @@ export default function UpcomingGames() {
   const resultsQuery = useQuery({
     queryKey: ["phase-results", seasonCode, REGULAR_SEASON],
     queryFn: () => getPhaseResults(seasonCode, REGULAR_SEASON),
+    enabled: allGames.length > 0,
   });
   const byClub = resultsByClub(resultsQuery.data);
   // The format knows better than the standings: a season can be between stages, or cancelled, with nothing scheduled.
@@ -92,12 +91,8 @@ export default function UpcomingGames() {
   // games, played or not, so it holds for the whole round; the next round gets its pick once this one is finished. It is
   // highlighted where it falls in tip-off order, or nowhere when it has already been played. Its trouble never hides the list.
   const currentRound = allGames[0]?.phaseCode === REGULAR_SEASON ? allGames[0].roundNumber : null;
-  const roundQuery = useQuery({
-    queryKey: ["games", seasonCode, REGULAR_SEASON, "round", currentRound],
-    queryFn: () => getSeasonGames(seasonCode, { phase: REGULAR_SEASON, round: currentRound, limit: 50 }),
-    enabled: currentRound != null,
-  });
-  const featured = roundQuery.data ? gameOfTheRound(roundQuery.data.games, standingByClubCode) : null;
+  const roundQuery = useQuery(upcomingRoundOptions(seasonCode, REGULAR_SEASON, currentRound));
+  const featured = roundQuery.data ? gameOfTheRound(roundQuery.data.games.slice(0, 50), standingByClubCode) : null;
   const hiddenOnMobile = Math.max(0, allGames.length - VISIBLE_ON_MOBILE);
   const emptyMessage = !format
     ? "Season status is unavailable."

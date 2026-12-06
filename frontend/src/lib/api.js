@@ -1,10 +1,22 @@
 import api from "./apiClient";
 import { seasonSlug } from "./seasonSlug";
 
-// The seasons come back with the year as their code ("2026"), the same form the site's addresses and the API accept.
+function normalizeSeasons(seasons) {
+  return seasons.map((season) => ({ ...season, seasonCode: seasonSlug(season.seasonCode) }));
+}
+
+// The catalog uses year-only codes in the UI, the same form as the site's addresses.
 export async function getSeasons() {
   const { data } = await api.get("/seasons");
-  return { ...data, seasons: data.seasons.map((season) => ({ ...season, seasonCode: seasonSlug(season.seasonCode) })) };
+  return { ...data, seasons: normalizeSeasons(data.seasons) };
+}
+
+export async function getDefaultSeason() {
+  const { data } = await api.get("/seasons/default");
+  return {
+    catalog: { seasons: normalizeSeasons(data.seasons) },
+    seasonCode: data.seasonCode === null ? null : seasonSlug(data.seasonCode),
+  };
 }
 
 // `cards: true` adds what the Games page's cards show: each side's top scorer and the overtime count.
@@ -100,9 +112,9 @@ export async function getRounds(seasonCode, phaseCode) {
   return data;
 }
 
-export async function getSeasonStandings(seasonCode, phaseCode, { round } = {}) {
+export async function getSeasonStandings(seasonCode, phaseCode, { round, view } = {}) {
   const { data } = await api.get(`/seasons/${seasonCode}/phases/${phaseCode}/standings`, {
-    params: { round },
+    params: { round, view },
   });
   return data;
 }
@@ -143,8 +155,8 @@ export async function getAdvancedLeaders(seasonCode, { metric, scope, games, lim
 
 // Every qualified player's per-game numbers over their last `games` games and over the phase, and their rank on each stat
 // now and before the latest round (hot right now, and who has moved).
-export async function getLeaderForm(seasonCode, { phase, games } = {}) {
-  const { data } = await api.get(`/seasons/${seasonCode}/leaders/form`, { params: { phase, games } });
+export async function getLeaderForm(seasonCode, { phase, games, view } = {}) {
+  const { data } = await api.get(`/seasons/${seasonCode}/leaders/form`, { params: { phase, games, view } });
   return data;
 }
 

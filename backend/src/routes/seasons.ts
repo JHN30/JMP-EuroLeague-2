@@ -1,6 +1,7 @@
 import { Router, type NextFunction, type Request, type Response } from "express";
 import {
   CatalogDatabaseError,
+  getDefaultSeasonCode,
   getPhases,
   getRounds,
   getSeason,
@@ -26,7 +27,7 @@ import {
 import { getBoxScore, getGame, getGameOfficials, getGames, getGameVenue, getHeadToHeadGames, getLeagueTeamStats, getPhaseResults, getPlayByPlay, getPlayerGameLog, getPlayerShots, getPositionShots, getPostseasonSeries, getShots, getTeamGames, getTeamShots, getTeamStatsSummary } from "../db/season-games";
 import { getSeasonFormat } from "../db/season-format";
 import { seasonScopes, seasonStageCodes } from "../db/season-format-registry";
-import { getLatestStandingsRound, getStandings, getStandingsRace } from "../db/season-standings";
+import { getLatestStandingsRound, getStandings, getStandingsRace, getStandingsSummary } from "../db/season-standings";
 import {
   getGameAdvanced,
   getGameFlow,
@@ -65,7 +66,7 @@ import {
   getTeamStatsScopes,
   getWinShareLeaders,
 } from "../db/season-advanced";
-import { getPlayerForm } from "../db/season-form";
+import { getFormHighlights, getPlayerForm } from "../db/season-form";
 import { remembered } from "../db/remembered";
 import { DEFAULT_METRIC, findRecordMetric, getRecordBook, getRecordRows, getSeasonHighs, MIN_SEASON_GAMES as RECORD_MIN_GAMES, perGameAvailable, RECORD_KINDS, RECORD_PERS, recordFormat } from "../db/season-records";
 import { getSeasonStats, SORTABLE_STATS_FIELDS, type SortableStatsField, type StatsFilters } from "../db/season-stats";
@@ -265,6 +266,11 @@ seasonRouter.get("/", allowQuery(), async (_req, res) => {
   res.json({ seasons: await getSeasons() });
 });
 
+seasonRouter.get("/default", allowQuery(), async (_req, res) => {
+  const [seasons, seasonCode] = await Promise.all([getSeasons(), getDefaultSeasonCode()]);
+  res.json({ seasons, seasonCode });
+});
+
 seasonRouter.get("/:seasonCode", allowQuery(), async (req, res) => {
   const season = await requestedSeason(req, res);
   if (season) res.json({ season });
@@ -289,7 +295,12 @@ seasonRouter.get("/:seasonCode/phases/:phaseCode/rounds", allowQuery(), async (r
   res.json({ rounds: await getRounds(season.seasonCode, phaseCode) });
 });
 
-seasonRouter.get("/:seasonCode/phases/:phaseCode/standings", allowQuery("round"), async (req, res) => {
+seasonRouter.get("/:seasonCode/phases/:phaseCode/standings", allowQuery("round", "view"), async (req, res) => {
+  const view = req.query.view;
+  if (view !== undefined && view !== "summary") {
+    sendError(res, 400, "INVALID_QUERY", "Invalid standings view");
+    return;
+  }
   const season = await requestedSeason(req, res);
   if (!season) return;
   const phaseCode = req.params.phaseCode;
@@ -318,7 +329,8 @@ seasonRouter.get("/:seasonCode/phases/:phaseCode/standings", allowQuery("round")
     }
   }
 
-  res.json({ round, standings: await getStandings(season.seasonCode, phaseCode, round) });
+  const readStandings = view === "summary" ? getStandingsSummary : getStandings;
+  res.json({ round, standings: await readStandings(season.seasonCode, phaseCode, round) });
 });
 
 // The standings race: where every club stood, and its record, after each round of the phase that has standings.
@@ -582,9 +594,21 @@ function requestedPersonKeyFilter(req: Request, res: Response): string | undefin
 
 const FORM_PHASES = STAGE_CODES;
 
+// Home's highlights and the Leaders page's full list are cached as separate answers, so the calculation they share is kept
+// once per season, phase and game window. Callers must not change the players.
+const playerForm = remembered(
+  (seasonCode: string, phase: string, games: string) => getPlayerForm(seasonCode, phase, Number(games)),
+  100,
+);
+
 // Who is hot and who has moved: every qualified player's per-game numbers over their last N games and over the phase, and
 // their rank on each stat now and before the latest round. `games` is the length of "hot right now" (default 5).
-seasonRouter.get("/:seasonCode/leaders/form", allowQuery("games", "phase"), async (req, res) => {
+seasonRouter.get("/:seasonCode/leaders/form", allowQuery("games", "phase", "view"), async (req, res) => {
+  const view = req.query.view;
+  if (view !== undefined && view !== "highlights") {
+    sendError(res, 400, "INVALID_QUERY", "Invalid form view");
+    return;
+  }
   const season = await requestedSeason(req, res);
   if (!season) return;
   const phase = req.query.phase === undefined ? "RS" : req.query.phase;
@@ -598,8 +622,8 @@ seasonRouter.get("/:seasonCode/leaders/form", allowQuery("games", "phase"), asyn
     sendError(res, 400, "INVALID_QUERY", "Invalid number of games");
     return;
   }
-  const { lastRound, players } = await getPlayerForm(season.seasonCode, phase, games);
-  res.json({ phase, games, lastRound, players });
+  const { lastRound, players } = await playerForm(season.seasonCode, phase, String(games));
+  res.json(view === "highlights" ? getFormHighlights(players, games) : { phase, games, lastRound, players });
 });
 
 seasonRouter.get("/:seasonCode/season-stats", allowQuery("club", "limit", "minGames", "mode", "offset", "order", "personKey", "phase", "qualified", "sort"), async (req, res) => {

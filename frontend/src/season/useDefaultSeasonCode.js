@@ -1,24 +1,21 @@
-import { useQuery } from "@tanstack/react-query";
-import { getSeasonGames, getSeasons } from "../lib/api";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { getDefaultSeason } from "../lib/api";
 
-async function resolveDefaultSeasonCode() {
-  const { seasons } = await getSeasons();
-  if (seasons.length === 0) return null;
-
-  for (const season of seasons) {
-    // Games are ordered by scheduledAt ascending, so the first one is this
-    // season's earliest fixture; if it has been played, the season is underway.
-    const { games } = await getSeasonGames(season.seasonCode, { limit: 1 });
-    if (games.length > 0 && games[0].played === true) return season.seasonCode;
+async function resolveDefaultSeasonCode(queryClient) {
+  const { catalog, seasonCode } = await getDefaultSeason();
+  const currentCatalog = queryClient.getQueryState(["seasons"]);
+  if (!currentCatalog || (currentCatalog.data === undefined && currentCatalog.fetchStatus === "idle")) {
+    // The landing page can reuse the catalog returned with its redirect. Open season pages keep their normal refresh.
+    queryClient.setQueryData(["seasons"], catalog);
   }
-
-  return seasons[0].seasonCode;
+  return seasonCode;
 }
 
 export function useDefaultSeasonCode(enabled = true) {
+  const queryClient = useQueryClient();
   return useQuery({
     queryKey: ["default-season"],
-    queryFn: resolveDefaultSeasonCode,
+    queryFn: () => resolveDefaultSeasonCode(queryClient),
     enabled,
   });
 }

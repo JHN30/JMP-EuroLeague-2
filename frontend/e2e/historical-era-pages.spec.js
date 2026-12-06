@@ -43,9 +43,9 @@ for (const { season, clubs, rsGames } of DIRECT_EIGHT_SEASONS) {
       await expect(page.getByText("Season finished.", { exact: true })).toBeVisible();
       await visit("overview");
       const story = page.locator(".panel", { hasText: /Phase \d/, has: page.getByRole("heading", { name: "Regular Season", exact: true }) });
-      await expect(story).toContainText(`${clubs} clubs`);
-      await expect(story).toContainText(`${rsGames} games`);
-      await expect(story).toContainText("top 8 reach the Playoffs");
+      // A finished stage's card shows its result, not how the stage works: the winner in first place and its record.
+      const [winner] = standings;
+      await expect(story).toContainText(`1st${winner.clubName}${winner.clubTvCode}${winner.basic.gamesWon}-${winner.basic.gamesLost}`);
       await expect(page.getByRole("heading", { name: "Play-In", exact: true })).toHaveCount(0);
     });
     await test.step("standings table, race and advanced data", async () => {

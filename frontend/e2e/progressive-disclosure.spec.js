@@ -136,7 +136,7 @@ test("loads a player game log once for the Overview form and the Games tab, and 
       await route.fulfill({
         json: {
           players: playerRows(offset, limit),
-          pagination: { total: 120, hasMore: offset + limit < 120 },
+          pagination: { limit, offset, total: 120, hasMore: offset + limit < 120 },
         },
       });
       return;

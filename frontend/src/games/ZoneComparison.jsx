@@ -72,7 +72,8 @@ function ZoneRow({ label, lines, teams, subtotal = false }) {
         return [
           <td key={`${team?.clubCode}-share`} className="text-right tabular-nums">{line.share}</td>,
           <td key={`${team?.clubCode}-fg`} className="text-right tabular-nums">
-            <span className={`inline-block rounded px-1 max-sm:px-0.5${isBetter ? ` font-bold ${TEAM_SHADES[teamIndex]}` : ""}`}>
+            {/* Every value has the shade's padding so the column lines up; on phones it reaches into the cell's own padding, so it adds no width. */}
+            <span className={`inline-block rounded px-1 max-sm:-mx-0.5 max-sm:px-0.5${isBetter ? ` font-bold ${TEAM_SHADES[teamIndex]}` : ""}`}>
               {line.fg}
               {isBetter ? <span className="sr-only"> (higher)</span> : null}
             </span>

@@ -183,12 +183,12 @@ export function TeamWatchBodySkeleton() {
   return (
     <div aria-hidden="true">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex-1">
+        <div className="min-w-0 flex-1">
           <HeadWithNote title="w-32" />
         </div>
         <div className="skeleton h-8 w-64 max-w-full" />
       </div>
-      <div className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-x-8 gap-y-4 sm:grid-cols-2">
         {range(2).map((side) => (
           <div key={side}>
             <div className="skeleton mb-2 h-5 w-32" />
@@ -217,7 +217,7 @@ export function TeamMatchupSkeleton() {
 // meetings from lg.
 export function TeamOverviewSkeleton() {
   return (
-    <div aria-hidden="true" className="grid gap-6 lg:grid-cols-2 lg:items-start">
+    <div aria-hidden="true" className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-2 lg:items-start">
       <div className="flex flex-col gap-6">
         <TeamMatchupSkeleton />
         <div className="panel p-4">
@@ -278,7 +278,7 @@ export function TeamStatsSkeleton() {
 // The "Most impactful players" tables while their numbers load: each club's top five.
 export function ImpactRowsSkeleton() {
   return (
-    <div aria-hidden="true" className="grid gap-4 lg:grid-cols-2">
+    <div aria-hidden="true" className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-2">
       {range(2).map((side) => (
         <div key={side} className="panel p-3">
           <div className="skeleton mb-3 h-9 w-40" />
@@ -295,7 +295,7 @@ export function RostersSkeleton() {
   return (
     <div aria-hidden="true" className="flex flex-col gap-6">
       {/* The squads (two groups of thin rows) beside the three position matchups from xl. */}
-      <div className="grid gap-6 xl:grid-cols-2">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-2">
         <div className="panel p-4">
           <div className="skeleton mb-3 h-6 w-56" />
           {[7, 4].map((rows, group) => (
@@ -331,7 +331,7 @@ export function RostersSkeleton() {
         <HeadWithNote title="w-52" />
         <ImpactRowsSkeleton />
       </div>
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-2">
         {range(2).map((side) => (
           <div key={side} className="panel p-3">
             <div className="skeleton mb-3 h-9 w-40" />

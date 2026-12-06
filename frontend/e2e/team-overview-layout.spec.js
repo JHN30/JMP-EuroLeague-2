@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { HEIGHT, seasonSlug, mockLayoutImages } from "./support/layout";
+import { HEIGHT, findPageOverflow, seasonSlug, mockLayoutImages } from "./support/layout";
 
 test.beforeEach(async ({ page }) => { await mockLayoutImages(page); });
 
@@ -86,4 +86,18 @@ test("in the quick comparison a missing value shows as unavailable without a win
   const turnovers = row("Turnover %");
   await expect(turnovers.locator(".bg-primary\\/10")).toHaveCount(1);
   await expect(turnovers.locator(".bg-primary\\/10")).toHaveClass(/text-right/);
+});
+
+// Holds every API answer but the season catalog and format, so the loading skeletons stay on screen.
+const isSeasonShape = (pathname) => pathname === "/api/seasons" || /\/(format|phases|status)$/.test(pathname);
+
+test("the team page loading skeleton fits a 320px phone", async ({ page }) => {
+  const { slug, team } = await liveTeam(page);
+  await page.setViewportSize({ width: 320, height: HEIGHT });
+  await page.route("http://localhost:3000/api/**", (route) => {
+    if (isSeasonShape(new URL(route.request().url()).pathname)) return route.continue();
+  });
+  await page.goto(`/${slug}/teams/${team.clubCode}`);
+  await expect(page.locator(".skeleton:visible").first()).toBeVisible({ timeout: 30_000 });
+  expect(await findPageOverflow(page)).toMatchObject({ offenders: [] });
 });

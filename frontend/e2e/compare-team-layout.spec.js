@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { HEIGHT, seasonSlug } from "./support/layout";
+import { HEIGHT, findPageOverflow, seasonSlug } from "./support/layout";
 
 // The Statistics, Rosters and Trends tabs of an opened team comparison: data checks only.
 const API = "http://localhost:3000/api/seasons";
@@ -101,4 +101,33 @@ test("the Rosters tab compares the squads, the positions and the continuity, wit
     await page.getByRole("button", { name: `Hide the ${hidden} who haven't played` }).click();
     await expect(table).toHaveCount(before);
   }
+});
+
+// Holds every API answer but the season catalog and format, so the loading skeletons stay on screen.
+const isSeasonShape = (pathname) => pathname === "/api/seasons" || /\/(format|phases|status)$/.test(pathname);
+
+test("the comparison Overview and Rosters loading skeletons fit a 320px phone", async ({ page }) => {
+  test.setTimeout(90_000);
+  const { slug, teams } = await liveSeason(page);
+  await page.setViewportSize({ width: 320, height: HEIGHT });
+  // "page": only the season's shape answers; "none": everything answers; "all": nothing does.
+  let hold = "page";
+  await page.route("http://localhost:3000/api/**", (route) => {
+    if (hold === "none" || (hold === "page" && isSeasonShape(new URL(route.request().url()).pathname))) return route.continue();
+  });
+  // The whole opened comparison, Overview included, while its data loads.
+  await page.goto(`/${slug}/compare?teamA=${teams[0].clubCode}&teamB=${teams[1].clubCode}`);
+  await expect(page.locator(".skeleton:visible").first()).toBeVisible({ timeout: 30_000 });
+  expect(await findPageOverflow(page), "Overview skeleton").toMatchObject({ offenders: [] });
+
+  // The Rosters tab, opened once the comparison has loaded, while its own data loads.
+  hold = "none";
+  await page.reload();
+  const rosters = page.getByRole("tab", { name: "Rosters", exact: true });
+  await rosters.waitFor({ timeout: 30_000 });
+  await expect(page.locator(".skeleton")).toHaveCount(0, { timeout: 30_000 });
+  hold = "all";
+  await rosters.click();
+  await expect(page.locator(".skeleton:visible").first()).toBeVisible({ timeout: 30_000 });
+  expect(await findPageOverflow(page), "Rosters skeleton").toMatchObject({ offenders: [] });
 });

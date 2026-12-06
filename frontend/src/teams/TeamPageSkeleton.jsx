@@ -53,7 +53,7 @@ function TeamTopSkeleton() {
 export function SnapshotSkeleton() {
   return (
     <div aria-hidden="true" className="panel p-4 sm:p-5">
-      <div className="grid gap-6 lg:grid-cols-2 lg:gap-10">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-2 lg:gap-10">
         <div>
           <div className="mb-2 flex items-end justify-between gap-3">
             <div className="flex items-baseline gap-3">

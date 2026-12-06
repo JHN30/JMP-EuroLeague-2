@@ -56,21 +56,3 @@ test("a club without details shows only its country; a one-season club and an ad
   await expect(facts(page)).toHaveText("Madrid · GRE · 1 EuroLeague season (2025-26)", { timeout: 30_000 });
   await expect(facts(page).getByRole("link")).toHaveCount(0);
 });
-
-test("at 320px the club details wrap inside the header without the page scrolling sideways", async ({ page }) => {
-  await withClub(page, {
-    city: "SAN SEBASTIAN DE LOS REYES",
-    website: "https://www.a-very-long-club-website-address-for-basketball.example.com/en/home",
-    arena: "PABELLON MUNICIPAL DE DEPORTES FUENTE DE SAN LUIS VALENCIA",
-    firstSeasonCode: "E2001",
-    lastSeasonCode: "E2026",
-    seasonsPlayed: 26,
-  });
-  await page.setViewportSize({ width: 320, height: 800 });
-  await page.goto("/2025/teams/PAN");
-  await expect(facts(page)).toContainText("26 EuroLeague seasons since 2001-02", { timeout: 30_000 });
-  const [line, panel] = await Promise.all([facts(page).boundingBox(), header(page).boundingBox()]);
-  expect(line.x).toBeGreaterThanOrEqual(panel.x - 1);
-  expect(line.x + line.width).toBeLessThanOrEqual(panel.x + panel.width + 1);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
-});

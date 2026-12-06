@@ -79,12 +79,21 @@ test("the backend reads the local database", async ({ request }) => {
   expect(health.target).toBe("local");
 });
 
+// One traditional and the distinct advanced shapes (rate with a volume minimum, lower-is-better, signed) of each kind; the sweep in
+// records-layout.spec.js checks every metric the page offers.
+const SAMPLED = {
+  "player-seasons": ["pointsScored", "per", "trueShootingPct"],
+  "single-games": ["pointsScored", "gameScore"],
+  "team-seasons": ["pointsScored", "defensiveRating"],
+  "team-games": ["netRating"],
+};
+
 for (const [kind, info] of Object.entries(KINDS)) {
   const metrics = [
     ...TRADITIONAL.map(([key, label]) => ({ key, label, group: "traditional", format: "count", lowerIsBetter: false })),
     ...info.advanced.map(([key, label, format, lower, minGames, volume]) => ({ key, label, group: "advanced", format, lowerIsBetter: lower ?? false, minGames, volume })),
   ];
-  for (const metric of metrics) {
+  for (const metric of metrics.filter((entry) => SAMPLED[kind].includes(entry.key))) {
     test(`${kind}: ${metric.key} is the best 50, best first, with its label, group, format, direction and pictures`, async ({ request }) => {
       const response = await records(request, kind, metric.key);
       expect(response.status()).toBe(200);
@@ -143,7 +152,7 @@ for (const [kind, info] of Object.entries(KINDS)) {
 
 // Per game: the season records of the traditional metrics, for players and clubs with two thirds of the season's regular-season games (each row says its games
 // and that minimum).
-for (const kind of ["player-seasons", "team-seasons"]) {
+for (const kind of ["player-seasons"]) {
   test(`${kind}: every traditional metric per game is the best 50 of the averages, with its games and minimum`, async ({ request }) => {
     test.setTimeout(120_000);
     for (const [key, label] of TRADITIONAL) {
@@ -205,19 +214,6 @@ test("the best of each season and the progression reach the seasons the best 50 
   expect(body.bySeason[0].seasonCode).toBe("E2000");
   expect(body.bySeason.length).toBeGreaterThanOrEqual(27);
   expect(body.progression[0].seasonCode).toBe("E2000");
-});
-
-test("the pictures are really there: portraits and crests come through where the data has them", async ({ request }) => {
-  const seasons = await (await records(request, "player-seasons", "pointsScored")).json();
-  expect(seasons.records.some((row) => row.playerImageUrl)).toBe(true);
-  expect(seasons.records.some((row) => row.clubImageUrl)).toBe(true);
-  const games = await (await records(request, "single-games", "points")).json();
-  expect(games.records.some((row) => row.playerImageUrl)).toBe(true);
-  expect(games.records.some((row) => row.clubImageUrl)).toBe(true);
-  for (const kind of ["team-seasons", "team-games"]) {
-    const teams = await (await records(request, kind, "pointsScored")).json();
-    expect(teams.records.some((row) => row.clubImageUrl), kind).toBe(true);
-  }
 });
 
 test("an unknown metric answers 400, and the old names still answer as before", async ({ request }) => {

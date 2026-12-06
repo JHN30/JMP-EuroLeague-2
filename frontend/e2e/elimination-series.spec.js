@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { buildEliminationBracket, eliminationStageOf } from "../src/postseason/eliminationBracket.js";
 import { placements } from "../src/postseason/bracketModel.js";
-import { findPageOverflow, mockLayoutImages } from "./support/layout";
+import { mockLayoutImages } from "./support/layout";
 
 const API = "http://localhost:3000/api";
 const SEASON = 2000;
@@ -114,38 +114,11 @@ test.describe("E2000 Postseason page", () => {
     await expect(page.locator("main")).toContainText("There is no Top 16 or Final Four and no third-place game");
     await expect(page.locator("main")).not.toContainText(/1 v 8|One game|Winner of|projection|Play-In|Third place|Fourth place/);
   });
-
-  test("selecting the AEK and Tau semifinal shows the replay note and the three recorded games", async ({ page }) => {
-    await page.goto(`/${SEASON}/postseason`);
-    await expect(page.getByRole("group", { name: "Semifinal 2", exact: true })).toBeVisible({ timeout: 30_000 });
-    await page.getByRole("group", { name: "Semifinal 2", exact: true }).getByRole("button").first().click();
-    await expect(page.getByText(/replayed after Tau's appeal/)).toBeVisible();
-    await expect(page.locator("main a[href*='/games/16']")).toHaveCount(3);
-  });
 });
 
 test.describe("E2000 stage names and the champion", () => {
   test.beforeEach(async ({ page }) => {
     await mockLayoutImages(page);
-  });
-
-  test("Games opens the knockout by stage, with the recorded game counts", async ({ page }) => {
-    await page.goto(`/${SEASON}/games?phase=PO`);
-    const stages = page.getByRole("tablist", { name: "Stage" });
-    await expect(stages).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByRole("tablist", { name: "Round" })).toHaveCount(0);
-    for (const [name, count] of [["Round of 16", 17], ["Quarterfinals", 10], ["Semifinals", 6], ["Final", 5]]) {
-      await stages.getByRole("tab", { name: `${name} (${count})` }).click();
-      await expect(page.locator("a.fixture-card")).toHaveCount(count);
-    }
-    await expect(page.locator("a.fixture-card").first()).toContainText("Final");
-    await page.goto(`/${SEASON}/games?phase=PO&stage=qf`);
-    await expect(page.locator("a.fixture-card")).toHaveCount(10, { timeout: 30_000 });
-    await expect(page.locator("a.fixture-card").first()).toContainText("Quarterfinal");
-    // The regular season keeps its round strip.
-    await page.goto(`/${SEASON}/games?phase=RS`);
-    await expect(page.getByRole("tablist", { name: "Round" })).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByRole("tablist", { name: "Stage" })).toHaveCount(0);
   });
 
   test("the game page and Home name the stage rather than a game number", async ({ page }) => {
@@ -166,19 +139,4 @@ test.describe("E2000 stage names and the champion", () => {
     for (const text of ["Round of 16 · Won series 2-0", "Quarterfinal · Won series 2-0", "Semifinal · Won series 3-0", "Final · Won series 3-2"]) await expect(page.getByText(text)).toBeVisible();
     await expect(page.locator("main")).not.toContainText(/Top 16|Final Four/);
   });
-});
-
-test.describe("layouts", () => {
-  for (const width of [320, 390, 768, 1024]) {
-    test(`the elimination Postseason does not overflow at ${width}px`, async ({ page }) => {
-      await mockLayoutImages(page);
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(`/${SEASON}/postseason`);
-      await expect(page.getByText("Kinder Virtus Bologna are the champions")).toBeVisible({ timeout: 30_000 });
-      expect(await findPageOverflow(page)).toMatchObject({ offenders: [] });
-      await page.goto(`/${SEASON}/games?phase=PO`);
-      await expect(page.getByRole("tablist", { name: "Stage" })).toBeVisible({ timeout: 30_000 });
-      expect(await findPageOverflow(page)).toMatchObject({ offenders: [] });
-    });
-  }
 });

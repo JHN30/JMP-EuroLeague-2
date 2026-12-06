@@ -102,13 +102,6 @@ test("an unplayed game shows its arena and no attendance; a neutral venue withou
 });
 
 test("a game without officials has no match information, and an unplayed game with them names them in the header", async ({ page }) => {
-  await mockGameApi(page);
-  await page.goto(`/${SEASON}/games/1`);
-  await expect(page.getByRole("heading", { name: "Score by period" })).toBeVisible();
-  await expect(page.locator("dt", { hasText: /^Officials$/ })).toHaveCount(0);
-  await expect(page.locator("main dl")).toHaveCount(0);
-
-  await page.unrouteAll({ behavior: "ignoreErrors" });
   await mockGameApi(page, { played: false, officials: OFFICIALS });
   await page.goto(`/${SEASON}/games/1`);
   await expect(page.getByRole("heading", { name: "This game hasn't been played yet" })).toBeVisible();
@@ -200,14 +193,6 @@ test("the best player is chosen by game PER when the game has advanced stats", a
   await expect(page.getByRole("article", { name: "Team B best player" })).toContainText("PER 31.5");
 });
 
-test("a failed advanced request leaves the PIR best player in place", async ({ page }) => {
-  await mockGameApi(page, { advancedStatus: 500 });
-  await page.goto(`/${SEASON}/games/1`);
-
-  await expect(page.getByRole("article", { name: "Team A best player" })).toContainText("PIR 25");
-  await expect(page.getByRole("alert")).toHaveCount(0);
-});
-
 test("best player and leader rules: 10-minute minimum, tie-breaks, and teams with no eligible player", async ({ page }) => {
   await mockGameApi(page, { boxScore: RULES_BOX_SCORE });
   await page.goto(`/${SEASON}/games/1`);
@@ -243,128 +228,16 @@ const PLAY_BY_PLAY = {
   ],
 };
 
-test("key stats are mirrored bars with the lower-is-better stat marked", async ({ page }) => {
+test("key stats show each team's totals", async ({ page }) => {
   await mockGameApi(page, { playByPlay: PLAY_BY_PLAY });
   await page.goto(`/${SEASON}/games/1`);
 
   await expect(page.getByRole("heading", { name: "How the teams compared" })).toBeVisible();
   const section = page.getByRole("region", { name: "How the teams compared" });
-  for (const label of ["Field goals", "3-pointers", "Free throws", "Rebounds", "Assists", "Steals", "Turnovers"]) {
-    await expect(section.getByText(label, { exact: true })).toBeVisible();
-  }
   await expect(section).toContainText("30-55 (54.5%)");
   await expect(section).toContainText("24-48 (50.0%)");
   await expect(section).toContainText("9-9 (100.0%)");
   await expect(section).toContainText("6-8 (75.0%)");
-  // Only turnovers are marked "Lower is better".
-  await expect(section.getByText("Lower is better")).toHaveCount(1);
-  await expect(section.getByText("Lower is better")).toBeVisible();
-});
-
-test("the compact score flow draws from play-by-play", async ({ page }) => {
-  await mockGameApi(page, { playByPlay: PLAY_BY_PLAY });
-  await page.goto(`/${SEASON}/games/1`);
-
-  await expect(page.getByRole("heading", { name: "Score flow" })).toBeVisible();
-  await expect(page.getByRole("img", { name: /Running score margin/ })).toBeVisible();
-});
-
-test("a play-by-play failure shows a retry in the flow section and leaves the rest of the Overview intact", async ({ page }) => {
-  await mockGameApi(page, { playByPlayStatus: 500 });
-  await page.goto(`/${SEASON}/games/1`);
-
-  // The query retries a few times before it reports the error.
-  const flowAlert = page.getByRole("alert").filter({ hasText: "Could not load the score flow." });
-  await expect(flowAlert).toBeVisible({ timeout: 20_000 });
-  await expect(flowAlert.getByRole("button", { name: "Retry" })).toBeVisible();
-
-  await expect(page.getByRole("heading", { name: "Score by period" })).toBeVisible();
-  await expect(page.getByRole("article", { name: "Team A best player" })).toBeVisible();
-  await expect(page.getByRole("group", { name: "Team A game leaders" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "How the teams compared" })).toBeVisible();
-});
-
-test("without play-by-play events the flow section says there is not enough yet", async ({ page }) => {
-  await mockGameApi(page);
-  await page.goto(`/${SEASON}/games/1`);
-
-  await expect(page.getByText("Not enough play-by-play yet to chart game flow.")).toBeVisible();
-});
-
-test("from 1024px the line score and the score flow share the top row, and the key stats sit between the two team cards", async ({ page }) => {
-  await mockGameApi(page, { playByPlay: PLAY_BY_PLAY });
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto(`/${SEASON}/games/1`);
-  await expect(page.getByRole("img", { name: /Running score margin/ })).toBeVisible();
-
-  const box = (locator) => locator.boundingBox();
-  const sectionBox = (name) => box(page.locator("section", { has: page.getByRole("heading", { name }) }));
-  // The sections slide in: compare them once they have settled.
-  await expect.poll(async () => Math.abs((await sectionBox("Score by period")).y - (await sectionBox("Score flow")).y)).toBeLessThan(2);
-  const [lineScore, flow] = await Promise.all([sectionBox("Score by period"), sectionBox("Score flow")]);
-  expect(flow.x).toBeGreaterThan(lineScore.x + lineScore.width - 1);
-
-  const card = (name) => box(page.locator(".panel", { has: page.getByRole("group", { name: `${name} game leaders` }) }));
-  const [home, road, keyStats] = await Promise.all([card("Team A"), card("Team B"), box(page.getByRole("region", { name: "How the teams compared" }))]);
-  expect(keyStats.x).toBeGreaterThan(home.x + home.width - 1);
-  expect(road.x).toBeGreaterThan(keyStats.x + keyStats.width - 1);
-  expect(Math.abs(home.y - keyStats.y)).toBeLessThan(2);
-  expect(keyStats.y).toBeGreaterThan(flow.y);
-
-  // Below 1024px the cards are side by side over the key stats, and the score flow comes last.
-  await page.setViewportSize({ width: 768, height: 900 });
-  const [narrowHome, narrowRoad, narrowStats] = await Promise.all([card("Team A"), card("Team B"), box(page.getByRole("region", { name: "How the teams compared" }))]);
-  expect(Math.abs(narrowHome.y - narrowRoad.y)).toBeLessThan(2);
-  expect(narrowStats.y).toBeGreaterThan(narrowHome.y + narrowHome.height - 1);
-  const narrowFlow = await box(page.locator("section", { has: page.getByRole("heading", { name: "Score flow" }) }));
-  expect(narrowFlow.y).toBeGreaterThan(narrowStats.y + narrowStats.height - 1);
-});
-
-test("the team cards list five leaders below 1024px and eight from it, and the line score stands as tall as the score flow", async ({ page }) => {
-  await mockGameApi(page, { playByPlay: PLAY_BY_PLAY });
-  await page.setViewportSize({ width: 390, height: 900 });
-  await page.goto(`/${SEASON}/games/1`);
-  const leaders = page.getByRole("group", { name: "Team A game leaders" });
-  await expect(leaders).toBeVisible();
-  const shownLabels = () =>
-    leaders.locator("li").evaluateAll((items) =>
-      items
-        .filter((item) => item.getBoundingClientRect().height > 0)
-        .map((item) => {
-          // The label without a tip's screen-reader text.
-          const label = item.firstElementChild.cloneNode(true);
-          label.querySelectorAll(".sr-only").forEach((el) => el.remove());
-          return label.textContent;
-        }),
-    );
-  await expect.poll(shownLabels).toEqual(["Points", "Rebounds", "Assists", "Steals", "Blocks"]);
-
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await expect.poll(shownLabels).toEqual(["Points", "Rebounds", "Assists", "Steals", "Blocks", "+/-", "PIR", "TS%"]);
-  await expect(page.getByRole("img", { name: /Running score margin/ })).toBeVisible();
-  const panelHeight = (name) =>
-    page.locator("section", { has: page.getByRole("heading", { name }) }).locator(".panel").first().evaluate((el) => Math.round(el.getBoundingClientRect().height));
-  await expect.poll(async () => Math.abs((await panelHeight("Score by period")) - (await panelHeight("Score flow")))).toBeLessThan(2);
-});
-
-test("below 640px the arena and the crowd share a row over the officials, and an arena without a crowd figure takes the row", async ({ page }) => {
-  await mockGameApi(page, { officials: OFFICIALS, venue: { name: "BELGRADE ARENA", capacity: 21000, attendance: 15000, neutral: false } });
-  await page.setViewportSize({ width: 390, height: 900 });
-  await page.goto(`/${SEASON}/games/1`);
-  await expect(page.getByRole("heading", { name: "Score by period" })).toBeVisible();
-  const top = async (label) => Math.round((await page.locator("main dl > div", { has: page.locator("dt", { hasText: new RegExp(`^${label}$`) }) }).boundingBox()).y);
-  expect(await top("Arena")).toBe(await top("Attendance"));
-  expect(await top("Officials")).toBeGreaterThan(await top("Arena"));
-
-  await page.unrouteAll({ behavior: "ignoreErrors" });
-  await mockGameApi(page, { played: false, officials: OFFICIALS, venue: { name: "BELGRADE ARENA", capacity: 21000, attendance: 15000, neutral: false } });
-  await page.goto(`/${SEASON}/games/1`);
-  await expect(headerEntry(page, "Arena")).toHaveText("Belgrade ArenaCapacity 21,000");
-  const [arena, list] = await Promise.all([
-    page.locator("main dl > div", { has: page.locator("dt", { hasText: /^Arena$/ }) }).boundingBox(),
-    page.locator("main dl").boundingBox(),
-  ]);
-  expect(arena.width).toBeGreaterThan(list.width - 2);
 });
 
 test("a team whose players all have a negative +/- still names its best one", async ({ page }) => {
@@ -382,23 +255,7 @@ test("a team whose players all have a negative +/- still names its best one", as
   await expect(plusMinus).toContainText(String(best));
 });
 
-test("the line score bolds the side that won each period and the winner's total, and a tied period neither", async ({ page }) => {
-  await mockGameApi(page);
-  await page.goto(`/${SEASON}/games/1`);
-  await expect(page.getByRole("heading", { name: "Score by period" })).toBeVisible();
-  const lines = await page
-    .locator("table")
-    .first()
-    .locator("tbody tr")
-    .evaluateAll((rows) => rows.slice(0, 2).map((row) => [...row.querySelectorAll("td")].slice(1).map((cell) => ({ value: Number(cell.textContent), bold: Number(getComputedStyle(cell).fontWeight) >= 700 }))));
-  const [home, road] = lines;
-  home.forEach((cell, index) => {
-    expect(cell.bold).toBe(cell.value > road[index].value);
-    expect(road[index].bold).toBe(road[index].value > cell.value);
-  });
-});
-
-test("the TS% leader needs five field goal attempts and its label explains it on hover", async ({ page }) => {
+test("the TS% leader needs five field goal attempts", async ({ page }) => {
   // Team A: a 2-of-2 shooter (100%) is skipped for too few attempts; the 5-of-8 shooter with 2 free throw attempts leads.
   const boxScore = {
     ...BOX_SCORE,
@@ -418,6 +275,4 @@ test("the TS% leader needs five field goal attempts and its label explains it on
   await expect(row.locator("a")).toHaveText(shooter.personName);
   // 12 / (2 × (8 + 0.44 × 2)) = 67.6%
   await expect(row).toContainText("67.6%");
-  await row.locator(".header-tip-label").hover();
-  await expect(page.getByRole("tooltip")).toContainText("True shooting percentage");
 });

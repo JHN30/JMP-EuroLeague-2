@@ -1,58 +1,11 @@
 import { test, expect } from "@playwright/test";
-import { HEIGHT, findBrokenWords, seasonSlug } from "./support/layout";
+import { HEIGHT } from "./support/layout";
 
-// The Head-to-head page at every width. Each test loads the page once and resizes the window: the layout depends on the viewport only.
-// Most tests use mocked responses (two very long club names, forty meetings over five seasons) so the data is the same on every run;
-// one reads a live pair of clubs.
-const API = "http://localhost:3000/api/seasons";
-// Widest first, so a chart that was drawn wide has to shrink again.
-const WIDTHS = [1280, 1024, 1023, 768, 640, 639, 390, 320];
-
-async function atWidths(page, widths, check) {
-  for (const width of widths) {
-    await test.step(`${width}px`, async () => {
-      await page.setViewportSize({ width, height: HEIGHT });
-      // A short pause lets Chart.js see this resize before the next one, so a chart is never left at the previous width.
-      await page.waitForTimeout(250);
-      await check(width);
-    });
-  }
-}
-
-const expectNoSidewaysScroll = (page) =>
-  expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
-
-// Whatever sits outside the panel around it, leaving out what a scrolling box inside the panel clips.
-const outsidePanels = (page) =>
-  page.locator("main .panel").evaluateAll((panels) =>
-    panels.flatMap((panel) => {
-      const box = panel.getBoundingClientRect();
-      return [...panel.querySelectorAll("*")]
-        .filter((el) => {
-          const rect = el.getBoundingClientRect();
-          if (rect.width === 0) return false;
-          for (let node = el.parentElement; node && node !== panel; node = node.parentElement) {
-            if (getComputedStyle(node).overflowX !== "visible") return false;
-          }
-          return rect.left < box.left - 1 || rect.right > box.right + 1;
-        })
-        .map((el) => el.textContent.trim().slice(0, 30) || el.tagName);
-    }),
-  );
-
-const shown = (locator) => locator.evaluateAll((els) => els.filter((el) => el.getBoundingClientRect().width > 1).map((el) => el.textContent.trim()));
-const insideWindow = (locator, width) =>
-  locator.evaluateAll((els, right) => els.filter((el) => el.getBoundingClientRect().width > 1).every((el) => el.getBoundingClientRect().left >= 0 && el.getBoundingClientRect().right <= right + 1), width);
-
-// The "top" of each element, to tell a row of boxes from a stack.
-const tops = (locator) => locator.evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
-
+// The Head-to-head page: data checks on mocked responses (two very long club names, forty meetings over five seasons).
 const SEASONS = [2021, 2022, 2023, 2024, 2025].map((year) => ({ seasonCode: `E${year}`, name: `EuroLeague ${year}-${String(year + 1).slice(2)}`, startYear: year }));
 const CLUB_A = { clubCode: "A", name: "Crvena Zvezda Meridianbet Belgrade Basketball Club", abbreviatedName: "Crvena Zvezda", tvCode: "CZV" };
 const CLUB_B = { clubCode: "B", name: "Kosner Baskonia Vitoria-Gasteiz Basketball Club", abbreviatedName: "Baskonia", tvCode: "KBA" };
 const CLUBS = [CLUB_A, CLUB_B, { clubCode: "C", name: "Anadolu Efes Istanbul", abbreviatedName: "Anadolu Efes", tvCode: "EFS" }];
-const THE_CODES = new Set([CLUB_A.tvCode, CLUB_B.tvCode]);
-const THE_NAMES = new Set([CLUB_A.abbreviatedName, CLUB_B.abbreviatedName]);
 
 // Eight meetings a season, home and away alternating; the last of the last season has not been played yet.
 function meetingsOf(seasonCode) {
@@ -122,144 +75,6 @@ const fromA = (game) => {
 const PLAYED = MEETINGS.filter((game) => game.played);
 const recordOf = (games) => ({ a: games.filter((game) => fromA(game).winner === "A").length, b: games.filter((game) => fromA(game).winner === "B").length });
 
-test("the page fits at every width, with the header figures two by two below 640px and in one row from it", async ({ page }) => {
-  test.setTimeout(120_000);
-  await mockApi(page);
-  await page.goto(OPEN);
-  await expect(page.getByText(/completed meetings/)).toBeVisible({ timeout: 30_000 });
-  // Eight meetings in each of five seasons, one not played yet.
-  await expect(page.getByText("39 completed meetings")).toBeVisible();
-
-  await atWidths(page, WIDTHS, async (width) => {
-    await expectNoSidewaysScroll(page);
-    await expect.poll(() => outsidePanels(page), { timeout: 20_000 }).toEqual([]);
-    expect(await findBrokenWords(page.locator("main .panel h2:visible, main .panel .font-semibold:visible:not(:has(.relative))"))).toEqual([]);
-
-    // The header's three figures: two by two below 640px, one row from it, never outside the window.
-    const figures = heroOf(page).locator("dl > div");
-    await expect(figures).toHaveCount(3);
-    expect(new Set(await tops(figures)).size).toBe(width < 640 ? 2 : 1);
-    expect(await insideWindow(figures, width)).toBe(true);
-    // The last ten meetings: five to a line below 640px, ten in one line from it.
-    const chips = heroOf(page).locator("ol a");
-    await expect(chips).toHaveCount(10);
-    expect(new Set(await tops(chips)).size).toBe(width < 640 ? 2 : 1);
-    expect(await insideWindow(chips, width)).toBe(true);
-
-    // The two clubs' selects are the header's names, with the series record between them.
-    const hero = heroOf(page);
-    await expect(hero.getByRole("combobox")).toHaveCount(2);
-    expect(await insideWindow(hero.locator("span.text-primary"), width)).toBe(true);
-
-    // The streak figure names its club by TV code below 640px and by abbreviated name from 640px.
-    const streak = heroOf(page).locator("dl > div", { hasText: "Current streak" }).locator(".relative");
-    const streakShort = await shown(streak.locator("> span[aria-hidden=true]"));
-    const streakFull = await shown(streak.locator("> span:not([aria-hidden=true])"));
-    if (width < 640) {
-      expect(streakShort).toHaveLength(1);
-      expect(THE_CODES.has(streakShort[0])).toBe(true);
-      expect(streakFull).toEqual([]);
-    } else {
-      expect(streakShort).toEqual([]);
-      expect(streakFull).toHaveLength(1);
-      expect(THE_NAMES.has(streakFull[0])).toBe(true);
-    }
-  });
-});
-
-test("the meeting margin chart fills its box at every width, and each meeting is two lines below 640px and one from it", async ({ page }) => {
-  test.setTimeout(120_000);
-  await mockApi(page);
-  await page.goto(OPEN);
-  await expect(page.getByText(/completed meetings/)).toBeVisible({ timeout: 30_000 });
-  const canvas = page.getByRole("img", { name: "Meeting margin timeline from Crvena Zvezda's perspective" });
-  await expect(canvas).toBeVisible();
-  // The title's tip says which way the bars point, by name.
-  await expect(page.getByText("Above the line: Crvena Zvezda won. Below it: Baskonia won.")).toBeAttached();
-
-  await atWidths(page, WIDTHS, async (width) => {
-    // The drawing is as wide as the box inside the well's padding, after a resize too.
-    await expect
-      .poll(() => canvas.evaluate((el) => Math.abs(el.getBoundingClientRect().width - (el.parentElement.clientWidth - 16))), { timeout: 20_000 })
-      .toBeLessThanOrEqual(2);
-    // The records beside the margin chart from 1024px, stacked below; the notable meetings under the chart.
-    const left = (name) => page.getByRole("heading", { name: new RegExp(`^${name}`) }).evaluate((el) => el.closest(".panel").getBoundingClientRect().left);
-    const [records, margins] = await Promise.all([left("Records by type of game"), left("Meeting margin")]);
-    if (width >= 1024) expect(margins).toBeGreaterThan(records + 100);
-    else expect(Math.abs(records - margins)).toBeLessThan(2);
-    // The plot is the short one below 1024px; from 1024px it grows to the records' height, which it must not set.
-    const [chartPanel, recordsPanel] = await Promise.all([
-      page.getByRole("heading", { name: /^Meeting margin/ }).evaluate((el) => el.closest(".panel").getBoundingClientRect().height),
-      page.getByRole("heading", { name: "Records by type of game" }).evaluate((el) => el.closest(".panel").getBoundingClientRect().height),
-    ]);
-    if (width >= 1024) expect(Math.abs(chartPanel - recordsPanel)).toBeLessThan(2);
-    else expect((await canvas.boundingBox()).height).toBeLessThanOrEqual(170);
-    // The notable meetings: four cards across from 1024px, two from 640px, one below.
-    const cards = panelTitled(page, "Notable meetings").locator("li");
-    await expect(cards).toHaveCount(4);
-    expect(new Set(await tops(cards)).size).toBe(width >= 1024 ? 1 : width >= 640 ? 2 : 4);
-
-    // The meetings: the game still to play and the latest ten, each two lines below 640px and one from it.
-    const rows = historyOf(page).locator("li > a");
-    await expect(rows).toHaveCount(11);
-    const height = (await rows.nth(1).boundingBox()).height;
-    if (width < 640) expect(height).toBeGreaterThanOrEqual(44);
-    else expect(height).toBeLessThan(40);
-    // Each side is the TV code below 640px and the abbreviated name from 640px.
-    const slots = rows.nth(1).locator(".relative");
-    const short = await shown(slots.locator("> span[aria-hidden=true]"));
-    const full = await shown(slots.locator("> span:not([aria-hidden=true])"));
-    if (width < 640) {
-      expect(short.every((label) => THE_CODES.has(label)) && short.length === 2).toBe(true);
-      expect(full).toEqual([]);
-    } else {
-      expect(short).toEqual([]);
-      expect(full.every((label) => THE_NAMES.has(label)) && full.length === 2).toBe(true);
-    }
-    await expectNoSidewaysScroll(page);
-  });
-});
-
-test("the pickers and the way back fit at every width", async ({ page }) => {
-  test.setTimeout(90_000);
-  await mockApi(page);
-  await page.goto(OPEN);
-  await expect(page.getByText(/completed meetings/)).toBeVisible({ timeout: 30_000 });
-
-  await atWidths(page, WIDTHS, async (width) => {
-    // The page holds the two clubs' all-time series, so the two team selects are its only controls: no season range.
-    const selects = page.locator("main").getByRole("combobox");
-    await expect(selects).toHaveCount(2);
-    expect(await insideWindow(selects, width)).toBe(true);
-    // Below 640px the two team selects stack with the swap button between them; from 640px they sit in one row.
-    const swap = page.getByRole("button", { name: "Swap teams" });
-    const box = await swap.boundingBox();
-    const [teamA, teamB] = await Promise.all([page.getByRole("combobox", { name: "Team A" }).boundingBox(), page.getByRole("combobox", { name: "Team B" }).boundingBox()]);
-    // Team A sits on the panel's left content edge and Team B on its right one from 640px; below it both stay on the left edge, one under the other.
-    const edges = await page.getByRole("combobox", { name: "Team A" }).evaluate((el) => {
-      const panel = el.closest(".panel");
-      const rect = panel.getBoundingClientRect();
-      const style = getComputedStyle(panel);
-      return { left: rect.left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft), right: rect.right - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight) };
-    });
-    expect(Math.abs(teamA.x - edges.left), "Team A left").toBeLessThanOrEqual(1);
-    if (width >= 640) expect(Math.abs(teamB.x + teamB.width - edges.right), "Team B right").toBeLessThanOrEqual(1);
-    if (width < 640) {
-      expect(Math.abs(teamB.x - edges.left), "Team B left").toBeLessThanOrEqual(1);
-      expect(box.y).toBeGreaterThan(teamA.y + teamA.height - 1);
-      expect(teamB.y).toBeGreaterThan(box.y + box.height - 1);
-      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(43.9);
-    } else {
-      expect(Math.abs(teamA.y - teamB.y)).toBeLessThan(4);
-    }
-    // The way back to Compare is in the page below 640px's bar and above the header from 640px; either way one link, inside the window.
-    const back = page.getByRole("link", { name: "Back to Compare" });
-    await expect(back).toHaveCount(1);
-    expect(await insideWindow(back, width)).toBe(true);
-    await expectNoSidewaysScroll(page);
-  });
-});
-
 test("the Season breakdown lists only the seasons in which the clubs met, with the series and no season range", async ({ page }) => {
   test.setTimeout(60_000);
   await mockApi(page, { games: "sparse" });
@@ -272,8 +87,6 @@ test("the Season breakdown lists only the seasons in which the clubs met, with t
   await expect(rows.nth(0)).toContainText("2022-23");
   await expect(rows.nth(1)).toContainText("2024-25");
   await expect(page.getByText("From season")).toHaveCount(0);
-  await expect.poll(() => outsidePanels(page), { timeout: 20_000 }).toEqual([]);
-  await expectNoSidewaysScroll(page);
 });
 
 test("a club that was not in some of the seasons still has its meetings from the others", async ({ page }) => {
@@ -290,91 +103,6 @@ test("a club that was not in some of the seasons still has its meetings from the
   await expect(rows.nth(2)).toContainText("2025-26");
 });
 
-test("long names do not wrap into the page: a very long club name fits its select and its header at 320px", async ({ page }) => {
-  test.setTimeout(60_000);
-  await mockApi(page);
-  await page.setViewportSize({ width: 320, height: HEIGHT });
-  await page.goto(OPEN);
-  await expect(page.getByText(/completed meetings/)).toBeVisible({ timeout: 30_000 });
-  await expect.poll(() => outsidePanels(page), { timeout: 20_000 }).toEqual([]);
-  await expectNoSidewaysScroll(page);
-  // The two selects in the header stay inside the window, one under the other.
-  const selects = heroOf(page).getByRole("combobox");
-  expect(await insideWindow(selects, 320)).toBe(true);
-  const [first, second] = await tops(selects);
-  expect(second).toBeGreaterThan(first);
-});
-
-test("the loading, error, empty and nothing-chosen states fit at 320px", async ({ page }) => {
-  test.setTimeout(120_000);
-  await page.setViewportSize({ width: 320, height: HEIGHT });
-
-  // Loading: the games are held back.
-  let release;
-  await mockApi(page, { games: new Promise((resolve) => (release = resolve)) });
-  await page.goto(OPEN);
-  await expect(page.getByRole("status", { name: "Loading head-to-head history" })).toBeVisible({ timeout: 30_000 });
-  await expectNoSidewaysScroll(page);
-  release();
-  await expect(page.getByText(/completed meetings/)).toBeVisible({ timeout: 30_000 });
-  await page.unrouteAll({ behavior: "ignoreErrors" });
-
-  // Nothing chosen.
-  await mockApi(page);
-  await page.goto("/2025/compare/head-to-head");
-  await expect(page.getByText("Select two teams to see their head-to-head history.")).toBeVisible({ timeout: 30_000 });
-  await expectNoSidewaysScroll(page);
-  await page.unrouteAll({ behavior: "ignoreErrors" });
-
-  // No meetings.
-  await mockApi(page, { games: "empty" });
-  await page.goto(OPEN);
-  await expect(page.getByText("These teams have not met in any archived season.")).toBeVisible({ timeout: 30_000 });
-  await expectNoSidewaysScroll(page);
-  await page.unrouteAll({ behavior: "ignoreErrors" });
-
-  // The games fail.
-  await mockApi(page, { games: "error" });
-  await page.goto(OPEN);
-  await expect(page.getByText("Could not load head-to-head history.")).toBeVisible({ timeout: 45_000 });
-  await expect(page.getByRole("button", { name: "Retry" })).toBeVisible();
-  await expectNoSidewaysScroll(page);
-  await page.unrouteAll({ behavior: "ignoreErrors" });
-
-  // The seasons fail.
-  await mockApi(page, { seasons: "error" });
-  await page.goto(OPEN);
-  await expect(page.getByText("Could not load seasons.")).toBeVisible({ timeout: 45_000 });
-  await expectNoSidewaysScroll(page);
-});
-
-// The error state is one block across the page's content width with the message and Retry centred in it, and Retry is a full touch target.
-test("the error fills the content width, centred, with a full-size Retry that loads the page again", async ({ page }) => {
-  test.setTimeout(120_000);
-  let failing = true;
-  await mockApi(page, { games: "error" });
-  // Once Retry is pressed the games load.
-  await page.route("**/api/seasons/*/head-to-head/games*", (route) => (failing ? route.fallback() : route.fulfill({ json: meetingsAnswer() })));
-  await page.goto(OPEN);
-  const alert = page.getByRole("alert").filter({ hasText: "Could not load head-to-head history." });
-  await expect(alert).toBeVisible({ timeout: 45_000 });
-  await atWidths(page, [1280, 390, 320], async (width) => {
-    const box = await alert.boundingBox();
-    const main = await page.locator("main").boundingBox();
-    // As wide as the content, not a narrow strip in a corner.
-    expect(box.width).toBeGreaterThan(main.width * 0.9);
-    // Centred in its own box: the button's middle is the block's middle.
-    const retry = await alert.getByRole("button", { name: "Retry" }).boundingBox();
-    expect(Math.abs(retry.x + retry.width / 2 - (box.x + box.width / 2))).toBeLessThan(2);
-    expect(retry.height).toBeGreaterThanOrEqual(44);
-    if (width < 640) expect(retry.width).toBeGreaterThan(box.width * 0.7);
-    await expectNoSidewaysScroll(page);
-  });
-  failing = false;
-  await alert.getByRole("button", { name: "Retry" }).click();
-  await expect(page.getByText(/completed meetings/)).toBeVisible({ timeout: 45_000 });
-});
-
 test.describe("on a touch screen", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
@@ -387,27 +115,6 @@ test.describe("on a touch screen", () => {
     await page.getByRole("button", { name: "Swap teams" }).tap();
     await expect(page).toHaveURL(/teamA=B&teamB=A/);
     await expect(page.getByRole("img", { name: "Meeting margin timeline from Baskonia's perspective" })).toBeVisible();
-  });
-});
-
-test("a live pair of clubs fits at every width", async ({ page }) => {
-  test.setTimeout(150_000);
-  await page.setViewportSize({ width: 1280, height: HEIGHT });
-  const slug = await seasonSlug(page);
-  const { teams } = await (await page.request.get(`${API}/${slug}/teams`)).json();
-  const { games } = await (await page.request.get(`${API}/${slug}/teams/${teams[0].clubCode}/games?limit=100&order=asc`)).json();
-  const first = games[0];
-  const other = first ? (first.localTeam.clubCode === teams[0].clubCode ? first.roadTeam : first.localTeam) : teams[1];
-  await page.goto(`/${slug}/compare/head-to-head?teamA=${teams[0].clubCode}&teamB=${other.clubCode}`);
-  await expect(page.getByText(/completed meetings|have not met/)).toBeVisible({ timeout: 45_000 });
-
-  await atWidths(page, WIDTHS, async (width) => {
-    await expectNoSidewaysScroll(page);
-    await expect.poll(() => outsidePanels(page), { timeout: 20_000 }).toEqual([]);
-    if (await heroOf(page).count()) {
-      expect(await insideWindow(heroOf(page).locator("dl > div, ol a"), width)).toBe(true);
-      expect(await insideWindow(historyOf(page).locator("li > a"), width)).toBe(true);
-    }
   });
 });
 

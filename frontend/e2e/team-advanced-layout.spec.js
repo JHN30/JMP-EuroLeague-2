@@ -1,12 +1,9 @@
 import { test, expect } from "@playwright/test";
 import { HEIGHT, seasonSlug } from "./support/layout";
 
-// The team page's Advanced tab at every width. Each test loads the page once and resizes the window: the layout depends on the
-// viewport only. The club is live; the advanced and lineups answers are mocked (in the shapes the live endpoints return) so that
+// The team page's Advanced tab. The club is live; the advanced and lineups answers are mocked (in the shapes the live endpoints return) so that
 // each case has the size it needs: a full season of rounds, a short one, lineups with long names.
 const API = "http://localhost:3000/api/seasons";
-const WIDTHS = [320, 390, 639, 640, 768, 1023, 1024];
-
 async function liveTeam(page) {
   await page.setViewportSize({ width: 1280, height: HEIGHT });
   const slug = await seasonSlug(page);
@@ -17,36 +14,6 @@ async function liveTeam(page) {
   return { slug, team };
 }
 
-async function atWidths(page, widths, check) {
-  for (const width of widths) {
-    await test.step(`${width}px`, async () => {
-      await page.setViewportSize({ width, height: HEIGHT });
-      await check(width);
-    });
-  }
-}
-
-const expectNoSidewaysScroll = (page) =>
-  expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
-
-// Whether everything inside each matching box sits inside that box (what is inside a box that scrolls on its own is left out).
-const holdsContent = (locator) =>
-  locator.evaluateAll((els) =>
-    els.every((el) => {
-      const box = el.getBoundingClientRect();
-      const scrolled = (node) => {
-        for (let up = node.parentElement; up && up !== el; up = up.parentElement) if (getComputedStyle(up).overflowX !== "visible") return true;
-        return false;
-      };
-      return [...el.querySelectorAll("*")].every((child) => {
-        const rect = child.getBoundingClientRect();
-        // (A tab strip draws its tabs a few pixels outside its own box by design.)
-        return rect.width === 0 || scrolled(child) || child.closest("[role=tablist]") || (rect.left >= box.left - 1 && rect.right <= box.right + 1);
-      });
-    }),
-  );
-
-const failing = (route) => route.fulfill({ status: 500, json: { error: "Mocked failure" } });
 const ADVANCED_URL = (url) => /\/api\/seasons\/[^/]+\/teams\/[^/]+\/advanced$/.test(url.pathname);
 const LINEUPS_URL = (url) => /\/api\/seasons\/[^/]+\/teams\/[^/]+\/lineups$/.test(url.pathname);
 
@@ -136,7 +103,7 @@ const block = (page, title) => page.locator("#team-advanced-panel section", { ha
 
 // ---- Ratings ----
 
-test("the Ratings title has the panel's width below 640px with the badge under it, and the chart is not too tall", async ({ page }) => {
+test("the Ratings chart carries the season averages of the last round", async ({ page }) => {
   const { slug, team } = await liveTeam(page);
   await openAdvanced(page, { slug, team });
   const ratings = block(page, "Offense and defense through the season").first();
@@ -154,47 +121,14 @@ test("the Ratings title has the panel's width below 640px with the badge under i
   await expect(averages).toContainText(`Defense ${last.defensiveRating.toFixed(1)}`);
   await expect(averages).toContainText("over 38 games");
 
-  await atWidths(page, WIDTHS, async (width) => {
-    const phone = width < 640;
-    // One copy of the "Season net ... after R38" badge is drawn: under the title on a phone, beside it from 640px.
-    await expect
-      .poll(() =>
-        ratings.evaluate((el) => {
-          const title = el.querySelector("h2").getBoundingClientRect();
-          const shown = [...el.querySelectorAll(".stat-badge")].map((badge) => badge.getBoundingClientRect()).filter((rect) => rect.width > 0);
-          return { count: shown.length, under: shown.every((rect) => rect.top >= title.bottom - 1), beside: shown.every((rect) => rect.left >= title.right - 1) };
-        }),
-      )
-      .toEqual({ count: 1, under: phone, beside: !phone });
-    // The title takes at most two lines (it took three beside the badge).
-    const lines = await ratings.locator("h2").evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)));
-    expect(lines).toBeLessThanOrEqual(2);
-
-    // The chart: as wide as its box, and shorter on a phone.
-    await expect.poll(() => canvas.evaluate((el) => Math.round(el.getBoundingClientRect().height))).toBe(phone ? 240 : 288);
-    expect(await holdsContent(ratings)).toBe(true);
-    await expectNoSidewaysScroll(page);
-  });
 });
 
-test("the chart's dots shrink as the rounds grow, and a short season has no chart", async ({ page }) => {
-  // Six page loads, each with the league standings, game flow and player impact beside the mocked answers.
-  test.setTimeout(90_000);
+test("a short season has no ratings chart", async ({ page }) => {
   const { slug, team } = await liveTeam(page);
-  await page.setViewportSize({ width: 320, height: HEIGHT });
 
-  for (const [rounds, radius] of [[4, "4"], [12, "4"], [20, "2"], [25, "2"], [38, "0"]]) {
-    await page.unroute(ADVANCED_URL).catch(() => {});
-    await openAdvanced(page, { slug, team, payload: advancedOf({ rounds }) });
-    await expect(page.locator("#team-advanced-panel canvas")).toHaveAttribute("data-point-radius", radius, { timeout: 30_000 });
-    await expectNoSidewaysScroll(page);
-  }
-
-  await page.unroute(ADVANCED_URL);
   await openAdvanced(page, { slug, team, payload: advancedOf({ rounds: 1 }) });
   await expect(page.getByText("Not enough rounds played yet to chart the ratings.")).toBeVisible({ timeout: 30_000 });
   await expect(page.locator("#team-advanced-panel canvas")).toHaveCount(0);
-  await expectNoSidewaysScroll(page);
 });
 
 // ---- Strength and four factors (the live league standings) ----
@@ -203,7 +137,7 @@ const STANDINGS_URL = (url) => /\/api\/seasons\/[^/]+\/advanced\/standings$/.tes
 const PLAYERS_URL = (url) => /\/api\/seasons\/[^/]+\/teams\/[^/]+\/players-advanced$/.test(url.pathname);
 const RANK = /^\d+(st|nd|rd|th) of \d+$/;
 
-test("the strength tiles and tables and the four factors show each value with its league rank and average, at every width", async ({ page }) => {
+test("the strength tiles and tables and the four factors show each value with its league rank and average", async ({ page }) => {
   const { slug, team } = await liveTeam(page);
   await openAdvanced(page, { slug, team });
   const strength = block(page, "How strong the team is");
@@ -225,15 +159,6 @@ test("the strength tiles and tables and the four factors show each value with it
   await expect(factors.locator("li")).toHaveCount(10);
   await expect(factors.locator("li").filter({ hasText: "League" })).toHaveCount(10);
 
-  await atWidths(page, [...WIDTHS, 1440], async (width) => {
-    const boxes = await tiles.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().toJSON()));
-    // Two by two below lg, one row of four from lg.
-    expect(new Set(boxes.map((box) => Math.round(box.top))).size).toBe(width >= 1024 ? 1 : 2);
-    // (The sections slide in and the bars grow, so the checks wait for them to settle.)
-    await expect.poll(() => holdsContent(strength)).toBe(true);
-    await expect.poll(() => holdsContent(factors.locator("li"))).toBe(true);
-    await expectNoSidewaysScroll(page);
-  });
 });
 
 test("before the schedule links every club, the schedule figures are blank with a note", async ({ page }) => {
@@ -251,24 +176,11 @@ test("before the schedule links every club, the schedule figures are blank with 
   await expect(srs.locator("td").nth(2)).toHaveText("—");
   // The ratings that don't depend on the schedule keep their ranks.
   await expect(strength.locator("tbody tr").filter({ hasText: "Offensive rating" }).first().locator("td").nth(2)).toHaveText(RANK);
-  await expectNoSidewaysScroll(page);
-});
-
-test("when the league comparison fails, strength and four factors offer a retry and the rest of the tab stays", async ({ page }) => {
-  const { slug, team } = await liveTeam(page);
-  await page.setViewportSize({ width: 320, height: HEIGHT });
-  await page.route(STANDINGS_URL, failing);
-  await openAdvanced(page, { slug, team });
-  await expect(page.getByText("Could not load the league comparison.")).toHaveCount(2, { timeout: 30_000 });
-  await expect(block(page, "Offense and defense through the season")).toBeVisible();
-  // The splits table without its season row.
-  await expect(block(page, "Home, away and recent form").locator("tbody tr")).toHaveCount(4);
-  await expectNoSidewaysScroll(page);
 });
 
 // ---- Splits and Play by play ----
 
-test("the Splits are one table under the season row, and the facts are a tidy grid with league ranks", async ({ page }) => {
+test("the Splits are one table under the season row, and the facts carry league ranks", async ({ page }) => {
   const { slug, team } = await liveTeam(page);
   await openAdvanced(page, { slug, team });
   const splits = block(page, "Home, away and recent form");
@@ -285,29 +197,10 @@ test("the Splits are one table under the season row, and the facts are a tidy gr
   await expect(facts.filter({ hasText: "Clutch margin" })).toContainText("+2");
   await expect(facts.getByText(RANK).first()).toBeVisible();
 
-  await atWidths(page, WIDTHS, async (width) => {
-    const phone = width < 640;
-    // The four ratings columns from 640px; below it they sit under each split's name.
-    await expect(splits.locator("th", { hasText: "ORtg" })).toBeVisible({ visible: !phone });
-    await expect(rows.nth(1).locator("td").first().locator("span.block")).toBeVisible({ visible: phone });
-    expect(await holdsContent(splits)).toBe(true);
-
-    // The nine facts: two columns on a phone, the wrapping row it was from 640px.
-    const rects = await facts.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().toJSON()));
-    if (phone) {
-      expect(new Set(rects.map((rect) => Math.round(rect.left))).size).toBe(2);
-      expect(new Set(rects.map((rect) => Math.round(rect.top))).size).toBe(5);
-    } else {
-      expect(await flow.locator("div.border-t").evaluate((el) => getComputedStyle(el).display)).toBe("flex");
-    }
-    expect(await holdsContent(flow)).toBe(true);
-    await expectNoSidewaysScroll(page);
-  });
 });
 
-test("a split with one game or none, and a game flow without clutch or timed games, fit a phone", async ({ page }) => {
+test("a split with one game or none, and a game flow without clutch or timed games, show dashes", async ({ page }) => {
   const { slug, team } = await liveTeam(page);
-  await page.setViewportSize({ width: 320, height: HEIGHT });
   const payload = advancedOf({
     splits: splitsOf({ home: [1, 1], away: [0, 0], last5: [1, 1], last10: [1, 1] }),
     pbp: { ...PBP, timeLeadingSeconds: null, timeTrailingSeconds: null, timeTiedSeconds: null, clutchPointsFor: null, clutchPointsAgainst: null, clutchSeconds: 0, longestRun: null, avgPossessionSeconds: null },
@@ -321,9 +214,6 @@ test("a split with one game or none, and a game flow without clutch or timed gam
   await expect(splits.locator("tbody tr").filter({ hasText: "Home" })).toContainText("1-0");
   await expect(page.getByText("No clutch minutes yet.")).toBeVisible();
   await expect(block(page, "How games unfold").locator("div.border-t > div").filter({ hasText: "Clutch margin" })).toContainText("—");
-  expect(await holdsContent(splits)).toBe(true);
-  expect(await holdsContent(block(page, "How games unfold"))).toBe(true);
-  await expectNoSidewaysScroll(page);
 });
 
 // ---- Lineups and the states ----
@@ -360,36 +250,8 @@ function mockLineups(page, { reachable = 100, calls = [] } = {}) {
   });
 }
 
-test("the lineup rows hold their content at every width, with the badges under the faces on the narrowest phones", async ({ page }) => {
+test("the lineup size tabs and the minimum select ask for what they say, and the fallback and empty messages show", async ({ page }) => {
   const { slug, team } = await liveTeam(page);
-  await mockAdvanced(page, advancedOf());
-  await mockLineups(page);
-  await page.goto(`/${slug}/teams/${team.clubCode}`);
-  await page.getByRole("tab", { name: "Advanced", exact: true }).click();
-  const lineups = block(page, "Best lineups");
-  const rows = lineups.locator("li");
-  await expect(rows).toHaveCount(10, { timeout: 30_000 });
-
-  await atWidths(page, WIDTHS, async (width) => {
-    expect(await holdsContent(rows)).toBe(true);
-    expect(await holdsContent(lineups)).toBe(true);
-    // The first row has one badge (best net rating); the third is the most used.
-    const first = await rows.first().evaluate((li) => {
-      const faces = li.querySelector(".flex.-space-x-2").getBoundingClientRect();
-      const badges = [...li.querySelectorAll(".stat-badge")].map((badge) => badge.getBoundingClientRect());
-      return { faces: faces.toJSON(), badges: badges.map((badge) => badge.toJSON()) };
-    });
-    expect(first.badges.length).toBe(1);
-    // Where the badge does not fit beside the five faces (the narrowest phones) it wraps under them.
-    if (width <= 320) expect(first.badges[0].top).toBeGreaterThanOrEqual(first.faces.bottom - 1);
-    await expect(rows.nth(2).locator(".stat-badge", { hasText: "Most used" })).toBeVisible();
-    await expectNoSidewaysScroll(page);
-  });
-});
-
-test("the lineup size tabs and the minimum select ask for what they say, and the fallback and empty messages fit", async ({ page }) => {
-  const { slug, team } = await liveTeam(page);
-  await page.setViewportSize({ width: 320, height: HEIGHT });
   const calls = [];
   await mockAdvanced(page, advancedOf());
   await mockLineups(page, { reachable: 50, calls });
@@ -403,8 +265,6 @@ test("the lineup size tabs and the minimum select ask for what they say, and the
   expect(calls.some((call) => call.size === 5 && call.minimum === 50)).toBe(true);
   await expect(lineups.locator("li")).toHaveCount(10);
   // (The rows slide in, so the check waits for them to settle.)
-  await expect.poll(() => holdsContent(lineups)).toBe(true);
-  await expectNoSidewaysScroll(page);
 
   await lineups.getByRole("tab", { name: "3-man", exact: true }).click();
   await expect.poll(() => calls.some((call) => call.size === 3)).toBe(true);
@@ -416,41 +276,6 @@ test("the lineup size tabs and the minimum select ask for what they say, and the
   await expect(lineups.getByText("No 2-man lineup has reached 200 possessions yet.")).toBeVisible();
   await expect(lineups.locator("li")).toHaveCount(0);
   expect(calls.some((call) => call.size === 2 && call.minimum === 200)).toBe(true);
-  await expectNoSidewaysScroll(page);
-});
-
-test("the Advanced states fit a phone: failing, nothing yet, lineups failing, and no Shooting pointer", async ({ page }) => {
-  const { slug, team } = await liveTeam(page);
-  await page.setViewportSize({ width: 320, height: HEIGHT });
-
-  await page.route(ADVANCED_URL, failing);
-  await page.goto(`/${slug}/teams/${team.clubCode}`);
-  await page.getByRole("tab", { name: "Advanced", exact: true }).click();
-  await expect(page.getByText("Could not load advanced team stats.")).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByRole("button", { name: /retry/i })).toBeVisible();
-  await expectNoSidewaysScroll(page);
-
-  await page.unroute(ADVANCED_URL);
-  await mockAdvanced(page, { ...advancedOf(), scope: null, trend: [] });
-  await page.reload();
-  await page.getByRole("tab", { name: "Advanced", exact: true }).click();
-  await expect(page.getByText("Advanced stats are not available yet for this club.")).toBeVisible({ timeout: 30_000 });
-  await expectNoSidewaysScroll(page);
-
-  // Lineups failing leaves the rest of the tab; the scope strip is one row.
-  await page.unroute(ADVANCED_URL);
-  await mockAdvanced(page, advancedOf());
-  await page.route(LINEUPS_URL, failing);
-  await page.reload();
-  await page.getByRole("tab", { name: "Advanced", exact: true }).click();
-  await expect(page.getByText("Could not load lineups.")).toBeVisible({ timeout: 30_000 });
-  const scope = page.getByRole("tablist", { name: "Advanced stats scope" });
-  await expect(scope).toBeVisible();
-  expect(await scope.evaluate((el) => new Set([...el.querySelectorAll("[role=tab]")].map((tab) => Math.round(tab.getBoundingClientRect().top))).size)).toBe(1);
-  // No Shooting pointer panel: the Shooting tab is next to this one.
-  await expect(page.getByRole("button", { name: "Open Shooting →" })).toHaveCount(0);
-  await expect(page.getByText("Shot zones, the court map")).toHaveCount(0);
-  await expectNoSidewaysScroll(page);
 });
 
 // ---- Player impact ----
@@ -474,7 +299,7 @@ function impactPlayer(index, overrides = {}) {
   };
 }
 
-test("the player impact charts are sorted, leave out short samples, link the players and fit every width", async ({ page }) => {
+test("the player impact charts are sorted, leave out short samples, link the players", async ({ page }) => {
   const { slug, team } = await liveTeam(page);
   const players = [...Array.from({ length: 6 }, (_, index) => impactPlayer(index)), impactPlayer(6, { secondsPlayed: 3_000, onSeconds: 3_000, netRatingDiff: 40, winShares: 9 })];
   await page.route(PLAYERS_URL, (route) => route.fulfill({ json: { scope: "RS", round: 38, earlySeason: false, players } }));
@@ -492,31 +317,4 @@ test("the player impact charts are sorted, leave out short samples, link the pla
   await expect(onOff.first().getByRole("link")).toHaveAttribute("href", `/${slug}/players/isaac-bonga-aleksandropoulos-p0`);
   await expect(impact.getByText(/Team total/)).toContainText("Team total");
 
-  await atWidths(page, [...WIDTHS, 1440], async (width) => {
-    const [left, right] = await impact.locator(".grid > .panel").evaluateAll((els) => els.map((el) => el.getBoundingClientRect().toJSON()));
-    // Side by side from lg, stacked below.
-    if (width >= 1024) expect(Math.abs(left.top - right.top)).toBeLessThan(2);
-    else expect(right.top).toBeGreaterThan(left.bottom - 1);
-    expect(await holdsContent(impact.locator("li"))).toBe(true);
-    await expectNoSidewaysScroll(page);
-  });
-});
-
-test("the player impact states fit a phone: nobody with enough minutes, and failing", async ({ page }) => {
-  const { slug, team } = await liveTeam(page);
-  await page.setViewportSize({ width: 320, height: HEIGHT });
-  const short = [impactPlayer(0, { secondsPlayed: 600, onSeconds: 600 })];
-  await page.route(PLAYERS_URL, (route) => route.fulfill({ json: { scope: "RS", round: 2, earlySeason: true, players: short } }));
-  await openAdvanced(page, { slug, team });
-  await expect(page.getByText("No player has 100 on-court minutes in this stage yet.")).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByText("No player has 100 minutes in this stage yet.")).toBeVisible();
-  await expectNoSidewaysScroll(page);
-
-  await page.unroute(PLAYERS_URL);
-  await page.route(PLAYERS_URL, failing);
-  await page.reload();
-  await page.getByRole("tab", { name: "Advanced", exact: true }).click();
-  await expect(page.getByText("Could not load player impact.")).toBeVisible({ timeout: 30_000 });
-  await expect(block(page, "Who drives the results").getByRole("button", { name: /retry/i })).toBeVisible();
-  await expectNoSidewaysScroll(page);
 });

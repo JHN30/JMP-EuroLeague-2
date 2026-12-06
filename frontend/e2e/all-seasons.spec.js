@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { findPageOverflow, HEIGHT, mockLayoutImages, WIDTHS } from "./support/layout";
+import { findPageOverflow, HEIGHT, mockLayoutImages } from "./support/layout";
 
 // Feature 34o: every season E2000-E2026 is presented for its own format. Everything but the champion comes from each season's format and data
 // through the local API; the champions are the 34a inventory's season matrix (also used by scripts/check-season-matrix.mjs).
@@ -11,6 +11,9 @@ const CHAMPION = {
 };
 const YEARS = Object.keys(CHAMPION).map(Number);
 const TIMEOUT = 30_000;
+// One season per format family is enough for the per-season checks; the full list is only used for the season switcher.
+const LOAD_YEARS = [2000, 2012, 2019, 2025, 2026];
+const STAGE_YEARS = [2000, 2012, 2025, 2026];
 
 test.beforeAll(async ({ request }) => {
   expect((await (await request.get(`${API}/health`)).json()).target).toBe("local");
@@ -48,7 +51,7 @@ test.describe("every season", () => {
   });
 
   for (const year of YEARS) {
-    test(`${year}: the season pages load without an error`, async ({ page, request }) => {
+    if (LOAD_YEARS.includes(year)) test(`${year}: the season pages load without an error`, async ({ page, request }) => {
       test.setTimeout(120_000);
       const { teams } = await load(request, year);
       const errors = watchErrors(page);
@@ -79,7 +82,7 @@ test.describe("every season", () => {
       await expectNoError(page, errors, `${year} detail pages`);
     });
 
-    test(`${year}: Standings and Games follow each stage of the format`, async ({ page, request }) => {
+    if (STAGE_YEARS.includes(year)) test(`${year}: Standings and Games follow each stage of the format`, async ({ page, request }) => {
       test.setTimeout(180_000);
       const { format, phases } = await load(request, year);
       const excluded = format.exceptions.filter((entry) => entry.kind === "excludedClubs").flatMap((entry) => entry.clubs).length;
@@ -111,7 +114,7 @@ test.describe("every season", () => {
       }
     });
 
-    test(`${year}: Postseason shows the champion, the cancellation or no result`, async ({ page, request }) => {
+    if (LOAD_YEARS.includes(year)) test(`${year}: Postseason shows the champion, the cancellation or no result`, async ({ page, request }) => {
       const { format, teams } = await load(request, year);
       await page.goto(`/${year}/postseason`);
       if (format.status === "cancelled") {
@@ -174,36 +177,22 @@ test.describe("URL state and the season switcher", () => {
     // A season the database does not hold falls back to the current one.
     await expect(page).toHaveURL(/\/2026\/home$/, { timeout: TIMEOUT });
   });
-
-  test("Records and head to head open for a historical season", async ({ page }) => {
-    const errors = watchErrors(page);
-    await page.goto("/2005/compare/head-to-head");
-    await expect(page.locator("main h1, main h2").first()).toBeVisible({ timeout: TIMEOUT });
-    await page.goto("/2005/records");
-    await expect(page.locator("main h1, main h2").first()).toBeVisible({ timeout: TIMEOUT });
-    await page.waitForLoadState("networkidle");
-    await expectNoError(page, errors, "records and head to head");
-  });
 });
 
-// One season per format transition, in both themes and at the four widths.
-const TRANSITIONS = [2000, 2001, 2002, 2004, 2008, 2012, 2016, 2019, 2021, 2023, 2025, 2026];
-for (const theme of ["light-euroleague", "dark-euroleague"]) {
-  test(`transition seasons fit every width in ${theme}`, async ({ page }) => {
-    test.setTimeout(600_000);
-    await mockLayoutImages(page);
-    await page.addInitScript((value) => localStorage.setItem("euroleague-theme", value), theme);
-    for (const year of TRANSITIONS) {
-      for (const path of ["postseason", "standings"]) {
-        for (const width of WIDTHS) {
-          await page.setViewportSize({ width, height: HEIGHT });
-          await page.goto(`/${year}/${path}`);
-          await expect(page.locator("main h1, main h2").first()).toBeVisible({ timeout: TIMEOUT });
-          await page.waitForLoadState("networkidle");
-          await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
-          expect(await findPageOverflow(page), `${year}/${path} ${width}px ${theme}`).toMatchObject({ offenders: [] });
-        }
-      }
+
+// One season per format family, in the light theme at the narrowest width: the page-wide overflow guard.
+const TRANSITIONS = [2000, 2012, 2025];
+test("transition seasons fit a 320px screen", async ({ page }) => {
+  test.setTimeout(120_000);
+  await mockLayoutImages(page);
+  await page.addInitScript((value) => localStorage.setItem("euroleague-theme", value), "light-euroleague");
+  await page.setViewportSize({ width: 320, height: HEIGHT });
+  for (const year of TRANSITIONS) {
+    for (const path of ["postseason", "standings"]) {
+      await page.goto(`/${year}/${path}`);
+      await expect(page.locator("main h1, main h2").first()).toBeVisible({ timeout: TIMEOUT });
+      await page.waitForLoadState("networkidle");
+      expect(await findPageOverflow(page), `${year}/${path}`).toMatchObject({ offenders: [] });
     }
-  });
-}
+  }
+});

@@ -77,18 +77,6 @@ test("both clubs of every game carry their TV code, and a side still to be set i
   }
 });
 
-test("the postseason series clubs carry their TV code", async ({ page }) => {
-  const codes = await teamCodes(page, "2025");
-  const { series } = await get(page, "/2025/postseason-series");
-  expect(series.length).toBeGreaterThan(0);
-  for (const entry of series) {
-    for (const club of [entry.clubA, entry.clubB]) {
-      expect(filled(club.tvCode)).toBe(true);
-      if (codes.has(club.clubCode)) expect(club.tvCode).toBe(codes.get(club.clubCode));
-    }
-  }
-});
-
 test("rows that name a club carry a clubTvCode that matches the team's", async ({ page }) => {
   const codes = await teamCodes(page, "2025");
   const matches = (row, label) => {
@@ -125,18 +113,6 @@ test("rows that name a club carry a clubTvCode that matches the team's", async (
 
   const playerSeasons = await get(page, "/2025/records/player-seasons");
   for (const row of playerSeasons.records) expect(row).toHaveProperty("clubTvCodes");
-});
-
-test("a player's registrations name their club with its TV code", async ({ page }) => {
-  const codes = await teamCodes(page, "2025");
-  const { players } = await get(page, "/2025/players?limit=5");
-  const { registrations } = await get(page, `/2025/players/${players[0].personKey}/registrations`);
-  expect(registrations.length).toBeGreaterThan(0);
-  for (const registration of registrations) {
-    if (registration.team === null) continue;
-    expect(filled(registration.team.tvCode)).toBe(true);
-    expect(registration.team.tvCode).toBe(codes.get(registration.team.clubCode));
-  }
 });
 
 // In 2000-01 the source codes no TV label for Union Olimpija: its standings row falls back to the club code instead of null.

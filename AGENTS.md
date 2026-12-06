@@ -313,7 +313,7 @@ Run each command from the repository root. Each app has its own
 - Browser tests: `cd frontend && npx playwright test <spec files>` (Playwright; starts the
   backend and frontend dev servers itself when they aren't already running). Run only the specs
   that cover what changed, by file name: the page's own specs (for example
-  `leaders.spec.js leaders-layout.spec.js`) plus `responsive.spec.js` for layout work. Run the
+  `records.spec.js records-layout.spec.js`) plus `responsive.spec.js` for layout work. Run the
   full suite (`npm run test:browser`, every page) only when the user asks, or for a change that
   reaches many pages (shared components, routing, the API client, global CSS). Before any run,
   `/api/health` must report `"target":"local"`.

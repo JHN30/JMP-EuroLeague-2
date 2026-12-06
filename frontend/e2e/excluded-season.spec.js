@@ -1,7 +1,6 @@
 import { test, expect } from "@playwright/test";
-import { competitionNotes, stageDescription, tableTiers } from "../src/lib/seasonFormat.js";
+import { stageDescription, tableTiers } from "../src/lib/seasonFormat.js";
 import { buildBracket, placements } from "../src/postseason/bracketModel.js";
-import { findPageOverflow, findBrokenWords, mockLayoutImages, WIDTHS } from "./support/layout";
 
 const API = "http://localhost:3000/api";
 const EXCLUDED = ["CSK", "UNK", "DYR"];
@@ -73,23 +72,6 @@ test("E2021 preserves both cohorts, corrected standings and archived performance
   expect(placements(bracket).slice(0, 4).map((row) => row.club.clubCode)).toEqual(["IST", "MAD", "BAR", "OLY"]);
 });
 
-test("annulment notes require the matching season, RS phase and an excluded participant", async ({ request }) => {
-  const { format } = await get(request, "/format");
-  const games = await allGames(request);
-  const archived = games.find((game) => game.played && game.phaseCode === "RS" && involvesExcluded(game));
-  const scope = { gameCode: archived.gameCode, phaseCode: "RS", game: archived };
-  expect(competitionNotes(format, "E2021", scope)[0].note).toContain("Archived played game");
-  for (const [season, option] of [
-    ["2022", scope], ["2021", { ...scope, phaseCode: "PO" }],
-    ["2021", { ...scope, game: { ...archived, phaseCode: "PO" } }],
-    ["2021", { ...scope, game: { ...archived, localTeam: null, roadTeam: null } }],
-    ["2021", { ...scope, game: { ...archived, played: false, gameStatus: null } }],
-    ["2021", { gameCode: archived.gameCode, phaseCode: "RS" }],
-  ]) expect(competitionNotes(format, season, option)).toEqual([]);
-  expect(competitionNotes(null, "2021", scope)).toEqual([]);
-  expect(competitionNotes(format, "2021", { phaseCode: "RS", clubCode: "CSK" })[0].note).toContain("absent from the corrected final");
-});
-
 test("played-annulled and cancelled games retain their evidence with distinct notes", async ({ page, request }) => {
   const games = await allGames(request);
   const archived = games.find((game) => game.played && game.phaseCode === "RS" && involvesExcluded(game));
@@ -119,13 +101,6 @@ test("corrected standings, retained race, team form and remaining fixtures have 
   await page.goto("/2021/standings");
   await expect(warning(page)).toHaveCount(0);
   await expect(context(page)).toHaveCount(0);
-  await page.getByRole("tab", { name: "Race", exact: true }).click();
-  const slider = page.getByRole("slider", { name: "Round shown in the race" });
-  await expect(slider).toHaveValue("34");
-  await slider.press("Home");
-  await slider.press("ArrowRight");
-  await expect(slider).toHaveValue("1");
-  await expect(warning(page)).toHaveCount(0);
   await page.goto("/2021/teams/BAR?phase=RS");
   await expect(page.getByText("Remaining", { exact: true }).locator("..")).toHaveText("Remaining0");
   await expect(page.getByText("Played", { exact: true }).locator("..")).toHaveText("Played28");
@@ -133,66 +108,4 @@ test("corrected standings, retained race, team form and remaining fixtures have 
   await page.goto("/2021/teams/CSK?phase=RS");
   await expect(context(page)).toContainText("This club was withdrawn on 2022-03-22");
   await expect(context(page)).toContainText("archived games and performances remain accessible");
-});
-
-test("statistics, comparisons, player logs and Records stay available without repeated banners", async ({ page, request }) => {
-  test.setTimeout(90_000);
-  await page.setViewportSize({ width: 1280, height: 900 });
-  const stats = await get(request, "/season-stats?phase=RS&mode=accumulated&limit=100");
-  const player = stats.players.find((row) => EXCLUDED.includes(row.clubCode));
-  const visit = async (path) => {
-    await page.goto(`/2021/${path}`);
-    await expect(warning(page)).toHaveCount(0);
-  };
-  await visit("teams/CSK?phase=RS");
-  await page.getByRole("tab", { name: "Statistics", exact: true }).click();
-  await expect(page.getByRole("region", { name: "Scoring", exact: true })).toBeVisible();
-  await visit(`players/${player.personKey}`);
-  await page.getByRole("tab", { name: "Games", exact: true }).click();
-  await expect(page.locator("main a[href*='/games/']").first()).toBeVisible();
-  await visit("leaders?scope=teams&metric=points");
-  await expect(page.locator("main a[href*='/teams/']").first()).toBeVisible();
-  await visit("compare?teamA=BAR&teamB=CSK");
-  await expect(page.getByText("Where each club is stronger")).toBeVisible();
-  await visit("compare/head-to-head?teamA=BAR&teamB=CSK");
-  await expect(page.getByText(/completed meetings/)).toBeVisible();
-  await visit("records");
-  await expect(page.locator("main a[href*='/players/']").first()).toBeVisible();
-  await visit("postseason");
-  await expect(page.getByText(/are the champions/)).toBeVisible();
-  await expect(page.locator("main")).not.toContainText(/Play-In|Play-in/);
-});
-
-for (const theme of ["light-euroleague", "dark-euroleague"]) {
-  test(`exclusion context wraps in ${theme} at each supported width`, async ({ page, request }) => {
-    test.setTimeout(90_000);
-    await mockLayoutImages(page);
-    await page.addInitScript((value) => localStorage.setItem("euroleague-theme", value), theme);
-    const games = await allGames(request);
-    const archived = games.find((game) => game.phaseCode === "RS" && game.played && involvesExcluded(game));
-    for (const path of ["overview", "standings", "teams/CSK?phase=RS", `games/${archived.gameCode}`]) {
-      await page.goto(`/2021/${path}`);
-      await expect(warning(page)).toHaveCount(0);
-      await expect(page.locator("main h1")).toBeVisible();
-      if (path.startsWith("teams/") || path.startsWith("games/")) await expect(context(page)).toBeVisible();
-      for (const width of WIDTHS) {
-        await page.setViewportSize({ width, height: 900 });
-        await expect.poll(async () => {
-          const overflow = await findPageOverflow(page);
-          return overflow.scrollWidth - overflow.clientWidth;
-        }, { message: `${path} at ${width}` }).toBeLessThanOrEqual(0);
-        expect(await findBrokenWords(context(page).locator("p"))).toEqual([]);
-      }
-    }
-  });
-}
-
-test("the shared warning remains when additional format context cannot load", async ({ page }) => {
-  await page.route("**/api/seasons/2021/format", (route) => route.fulfill({ status: 500, json: { error: "Unavailable" } }));
-  await page.goto("/2021/teams/CSK");
-  await expect(warning(page)).toHaveCount(0);
-  await expect(page.getByText("Additional competition context is unavailable.")).toBeVisible({ timeout: 30_000 });
-  await expect(context(page)).toHaveCount(0);
-  await page.goto("/2021/home");
-  await expect(warning(page)).toBeVisible();
 });

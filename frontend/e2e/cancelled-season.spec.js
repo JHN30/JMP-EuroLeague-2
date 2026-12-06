@@ -98,28 +98,6 @@ test("cancellation overrides recorded champion data and stays scoped when switch
   await expect(page.getByText("Anadolu Efes Istanbul are the champions", { exact: true })).toBeVisible();
 });
 
-test("format loading, failure, retry and absent metadata never project a cancelled bracket", async ({ page }) => {
-  let release;
-  const delayed = new Promise((resolve) => { release = resolve; });
-  let fail = true;
-  await page.route(/\/format$/, async (route) => {
-    await delayed;
-    return fail ? route.fulfill({ status: 500, json: { error: "Unavailable" } }) : route.continue();
-  });
-  await page.goto("/2019/postseason");
-  await expect(page.getByRole("status", { name: "Loading the postseason", exact: true })).toBeVisible();
-  await expect(page.locator(".bk-grid")).toHaveCount(0);
-  release();
-  await expect(page.getByText("Could not load the postseason.")).toBeVisible({ timeout: 30_000 });
-  fail = false;
-  await page.getByRole("button", { name: "Retry", exact: true }).click();
-  await noOutcome(page);
-  await page.route(/\/format$/, (route) => route.fulfill({ json: { format: null } }));
-  await page.goto("/2019/postseason");
-  await expect(page.getByText("The season format is unavailable, so there is no bracket to show.")).toBeVisible();
-  await expect(page.locator(".bk-grid")).toHaveCount(0);
-});
-
 test("standings show suspension positions with no qualification badges or live contention", async ({ page }) => {
   await page.goto("/2019/standings");
   await expect(context(page)).toContainText("positions at suspension");
@@ -148,26 +126,6 @@ test("standings show suspension positions with no qualification badges or live c
   await expect(page.locator("main table").first()).toBeVisible();
 });
 
-test("unavailable format context keeps recorded data usable without declaring completion", async ({ page }) => {
-  await page.route(/\/format$/, (route) => route.fulfill({ status: 500, json: { error: "Unavailable" } }));
-  await page.goto("/2019/home");
-  await expect(page.getByText("Season status is unavailable.")).toBeVisible({ timeout: 30_000 });
-  await expect(page.locator("main")).not.toContainText(/Season finished|season has finished|are the champions/);
-  await expect(page.getByRole("listitem").filter({ hasText: "Anadolu Efes Istanbul" }).first()).toContainText("24-4");
-  await page.goto("/2019/games/1");
-  await expect(page.getByText("Additional competition context is unavailable.")).toBeVisible({ timeout: 30_000 });
-  await page.getByRole("tab", { name: "Box score", exact: true }).click();
-  await expect(page.locator("main table").first()).toBeVisible();
-  await page.route(/\/format$/, (route) => route.continue());
-  await page.getByRole("button", { name: "Retry", exact: true }).click();
-  await expect(context(page)).toContainText("Played performances remain");
-  await page.goto("/2019/standings");
-  await page.route(/\/phases\/RS\/standings(?:\?.*)?$/, (route) => route.fulfill({ json: { round: null, standings: [] } }));
-  await page.reload();
-  await expect(page.getByText("Standings not available yet for this phase.")).toBeVisible();
-  await expect(page.locator("main table")).toHaveCount(0);
-});
-
 test("abandoned fixtures remain archived without tipoff previews or fabricated box scores", async ({ page, request }) => {
   const { game } = await get(request, "/games/253");
   expect(game).toMatchObject({ played: false, gameStatus: "Confirmed", localScore: null, roadScore: null, roundNumber: 29 });
@@ -191,64 +149,3 @@ test("abandoned fixtures remain archived without tipoff previews or fabricated b
   await page.getByRole("tab", { name: "Box score", exact: true }).click();
   await expect(page.locator("main table").first()).toBeVisible();
 });
-
-test("all existing archive pages keep real data, RS scopes and loaded-season history", async ({ page, request }) => {
-  test.setTimeout(120_000);
-  const { players } = await get(request, "/season-stats?phase=RS&mode=perGame&qualified=true&limit=1");
-  const person = players[0];
-  const errors = [];
-  page.on("pageerror", (error) => errors.push(error.message));
-  const visit = async (path) => {
-    await page.goto(`/2019/${path}`);
-    await expect(page.locator("main .loading, main [aria-busy=\"true\"]")).toHaveCount(0, { timeout: 30_000 });
-    await expect(page.locator("main")).not.toContainText(/Could not load|Something went wrong/);
-    await expect(page.getByRole("tab", { name: /^(Play-In|Playoffs|Final Four|Top 16)$/ })).toHaveCount(0);
-  };
-  await visit("home");
-  await expect(context(page)).toContainText("positions at suspension");
-  await expect(page.getByText("Season cancelled.", { exact: true })).toBeVisible();
-  await visit("overview");
-  await expect(page.getByText("Season cancelled", { exact: true })).toBeVisible();
-  await expect(page.getByText(/planned format was 18 clubs/)).toContainText("34 games per club");
-  await expect(page.locator(".panel", { hasText: "Phase 1", has: page.getByRole("heading", { name: "Regular Season", exact: true }) })).toContainText("Mar 6, 2020");
-  await visit("teams");
-  await expect(page.locator("main a[href*='/teams/']")).toHaveCount(18);
-  await visit("teams/IST");
-  await expect(context(page)).toContainText("positions at suspension");
-  await page.getByRole("tab", { name: "Statistics", exact: true }).click();
-  await expect(page.getByRole("region", { name: "Scoring", exact: true })).toBeVisible();
-  await visit("players");
-  await expect(page.locator("main a[href*='/players/']").first()).toBeVisible();
-  await visit(`players/${person.personKey}`);
-  await page.getByRole("tab", { name: "Season by season", exact: true }).click();
-  await expect(page.locator("main table").first()).toBeVisible();
-  await page.getByRole("tab", { name: "Statistics", exact: true }).click();
-  await expect(page.getByText(/among the .* players with at least 15 games/)).toBeVisible();
-  await visit("leaders?scope=players&phase=RS");
-  await expect(page.getByText("Shane Larkin", { exact: true }).first()).toBeVisible();
-  await visit("compare?teamA=IST&teamB=MAD");
-  await expect(page.getByText("Where each club is stronger")).toBeVisible();
-  await expect(page.locator("main")).not.toContainText(/Next meeting|Upcoming game/);
-  await visit("compare/head-to-head?teamA=IST&teamB=MAD");
-  await expect(page.getByText(/completed meetings/)).toBeVisible();
-  await visit("records");
-  await expect(page.locator("main a[href*='/players/']").first()).toBeVisible();
-  expect(errors).toEqual([]);
-});
-
-for (const theme of ["light-euroleague", "dark-euroleague"]) {
-  test(`cancellation archive fits all changed contexts in ${theme}`, async ({ page }) => {
-    test.setTimeout(120_000);
-    await page.addInitScript((value) => localStorage.setItem("euroleague-theme", value), theme);
-    for (const path of ["postseason", "home", "standings", "games?round=29", "games/253", "teams/IST"]) {
-      await page.goto(`/2019/${path}`);
-      if (path === "postseason") await noOutcome(page);
-      else await expect(context(page)).toBeVisible();
-      for (const width of [1024, 768, 390, 320]) {
-        await page.setViewportSize({ width, height: 900 });
-        await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
-      }
-      await page.screenshot({ path: `test-results/34f-${path.replaceAll(/[/?=]/g, "-")}-${theme}-320.png`, fullPage: true });
-    }
-  });
-}

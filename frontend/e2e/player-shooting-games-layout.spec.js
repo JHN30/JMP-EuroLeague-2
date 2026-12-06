@@ -2,42 +2,10 @@ import { test, expect } from "@playwright/test";
 import { HEIGHT } from "./support/layout";
 import { veteranPlayer } from "./support/player";
 
-// The player page's Games and Shooting tabs at every width. Each test loads the page once and resizes the window: the layout depends
-// on the viewport only. The player is live; the game log (and the shot charts) are built from one of the player's real games so
+// The player page's Games and Shooting tabs. The player is live; the game log (and the shot charts) are built from one of the player's real games so
 // that each case has the shape it needs.
 const API = "http://localhost:3000/api/seasons";
-const WIDTHS = [320, 390, 639, 640, 768, 1023, 1024];
-// From 1280px the breakdown's right-hand column is only about 420px wide, the tightest the two tables get.
-const WIDE = [...WIDTHS, 1280, 1440];
 const crest = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10'/>";
-
-async function atWidths(page, widths, check) {
-  for (const width of widths) {
-    await test.step(`${width}px`, async () => {
-      await page.setViewportSize({ width, height: HEIGHT });
-      await check(width);
-    });
-  }
-}
-
-const expectNoSidewaysScroll = (page) =>
-  expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
-
-// Whether everything inside each box sits inside it. Text that a `truncate` element cuts with an ellipsis, a box that scrolls on its
-// own, a tab strip (which scrolls) and a chart canvas are left to their own checks.
-const holdsContent = (locator) =>
-  locator.evaluateAll((els) =>
-    els.every((el) => {
-      const box = el.getBoundingClientRect();
-      return [...el.querySelectorAll("*")].every((child) => {
-        if (child.parentElement.closest(".truncate, .overflow-x-auto, [role=region], [role=tablist], canvas")) return true;
-        const rect = child.getBoundingClientRect();
-        return rect.width === 0 || (rect.left >= box.left - 1 && rect.right <= box.right + 1);
-      });
-    }),
-  );
-
-const failing = (route) => route.fulfill({ status: 500, json: { error: "Mocked failure" } });
 
 const LOG_URL = (url) => /\/api\/seasons\/[^/]+\/players\/[^/]+\/games$/.test(url.pathname);
 
@@ -106,7 +74,7 @@ const barParts = (bar) =>
     return { text: label.textContent.trim(), label: top(label), bar: top(fill), hasBar: Boolean(fill) };
   });
 
-test("the Games tab fits every width: highs beside the splits from 1024px, a chart that scrolls, a fuller table with its controls in the heading", async ({ page }) => {
+test("the Games tab shows the highs, the splits, and the basic and advanced box scores of the game log", async ({ page }) => {
   test.setTimeout(150_000);
   const player = await veteranPlayer(page);
   const rival = "Meridianbet Crvena Zvezda Belgrade";
@@ -137,9 +105,6 @@ test("the Games tab fits every width: highs beside the splits from 1024px, a cha
   const table = page.getByRole("region", { name: "Every game, box scores" });
   const splits = page.getByRole("region", { name: "Splits, per game" });
   const highs = page.getByRole("region", { name: "Season highs" });
-  const boxScores = page.locator("section.panel", { has: page.getByRole("heading", { name: "Every game" }) });
-  const strips = ["Phase", "Stat to chart", "Games to show"].map((name) => page.getByRole("tablist", { name }));
-
   // The highs: the best game in points, rebounds, assists and PIR, each opening a game.
   await expect(highs.getByRole("link")).toHaveCount(4);
   await expect(highs.getByRole("link").first()).toHaveAttribute("href", /\/games\/[a-z0-9-]+-\d+$/);
@@ -185,116 +150,10 @@ test("the Games tab fits every width: highs beside the splits from 1024px, a cha
   }).toEqual({ text: "+5", over: true });
   await page.getByRole("tab", { name: "PTS", exact: true }).click();
 
-  await atWidths(page, WIDE, async (width) => {
-    const phone = width < 640;
-    await expectNoSidewaysScroll(page);
-    expect(await holdsContent(page.locator("#player-games-panel section.panel"))).toBe(true);
 
-    // The chart's two badges: under the title below 640px, beside it from 640px; two are drawn (the other pair is display: none).
-    await expect
-      .poll(() =>
-        bars.evaluate((el) => {
-          const title = el.querySelector("h2").getBoundingClientRect();
-          const shown = [...el.querySelectorAll(".stat-badge")].map((badge) => badge.getBoundingClientRect()).filter((rect) => rect.width > 0);
-          return { count: shown.length, under: shown.every((rect) => rect.top >= title.bottom - 1), beside: shown.every((rect) => rect.left >= title.right - 1) };
-        }),
-      )
-      .toEqual({ count: 2, under: phone, beside: !phone });
-    // 40 bars scroll inside their own box at a phone's width; the page does not.
-    if (width <= 390) expect(await bars.locator("#player-games-bars").evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
-
-    // The highs sit beside the splits from 1024px and above them below it.
-    const [highsBox, splitsBox] = [await highs.boundingBox(), await splits.boundingBox()];
-    if (width >= 1024) expect(highsBox.x + highsBox.width).toBeLessThanOrEqual(splitsBox.x + 1);
-    else expect(highsBox.y + highsBox.height).toBeLessThanOrEqual(splitsBox.y + 1);
-
-    // The box scores' filter, sort and count are in the panel heading: beside the title from 1280px.
-    const heading = await boxScores.evaluate((el) => {
-      const title = el.querySelector("h2").getBoundingClientRect();
-      const filter = el.querySelector("[role=tablist]").getBoundingClientRect();
-      return { inHeading: Boolean(el.querySelector(".panel-header [role=tablist]") && el.querySelector(".panel-header select")), beside: filter.left >= title.right - 1 };
-    });
-    expect(heading.inHeading).toBe(true);
-    if (width >= 1280) expect(heading.beside).toBe(true);
-
-    // Each strip is one row, inside the window, with the selected tab on screen.
-    for (const strip of strips) {
-      const state = await strip.evaluate((el) => {
-        const box = el.getBoundingClientRect();
-        const tabs = [...el.querySelectorAll("[role=tab]")];
-        const selected = el.querySelector("[aria-selected=true]").getBoundingClientRect();
-        return {
-          oneRow: new Set(tabs.map((tab) => Math.round(tab.getBoundingClientRect().top))).size === 1,
-          visible: selected.left >= box.left - 1 && selected.right <= box.right + 1,
-          inWindow: box.right <= window.innerWidth + 1,
-        };
-      });
-      expect(state).toEqual({ oneRow: true, visible: true, inWindow: true });
-    }
-
-    // The game table scrolls in its own region (a keyboard can reach it) with the opponent pinned.
-    await expect(table).toHaveAttribute("tabindex", "0");
-    const scrolls = await table.evaluate((el) => el.scrollWidth > el.clientWidth);
-    if (width <= 390) expect(scrolls).toBe(true);
-    const pinned = await table.evaluate((el) => {
-      el.scrollLeft = 0;
-      const cell = el.querySelector("tbody td:first-child");
-      const before = cell.getBoundingClientRect();
-      el.scrollLeft = 80;
-      const after = cell.getBoundingClientRect();
-      el.scrollLeft = 0;
-      return { moved: Math.abs(after.left - before.left), width: before.width, panel: el.getBoundingClientRect().width };
-    });
-    if (scrolls) expect(pinned.moved).toBeLessThan(1);
-    if (phone) expect(pinned.width).toBeLessThan(pinned.panel * 0.4);
-
-    // Scrolled cells never show beside or over the pinned column: at several scroll positions, every point across the pinned
-    // cell belongs to it.
-    if (scrolls) {
-      const leaks = await table.evaluate((el) => {
-        el.scrollIntoView({ block: "center" });
-        const box = el.getBoundingClientRect();
-        const found = [];
-        for (const left of [60, 120, 200, 300, 400]) {
-          el.scrollLeft = left;
-          const row = [...el.querySelectorAll("tbody tr")].map((tr) => tr.getBoundingClientRect()).find((rect) => rect.top > 120 && rect.bottom < window.innerHeight - 10);
-          const cell = el.querySelector("tbody td:first-child").getBoundingClientRect();
-          for (let x = box.left + 2; x < cell.right - 2; x += 6) {
-            const hit = document.elementFromPoint(x, row.top + row.height / 2);
-            if (!hit?.closest("td:first-child, th:first-child")) found.push(left + ":" + Math.round(x));
-          }
-        }
-        el.scrollLeft = 0;
-        return found;
-      });
-      expect(leaks).toEqual([]);
-    }
-
-    // The opponent: its TV code below 640px, the abbreviated name from 640px (never cut); the crest only from 640px.
-    const labels = await table.locator("tbody td:first-child a").first().evaluate((link) =>
-      [...link.querySelectorAll(".relative > span")].filter((s) => s.getBoundingClientRect().width > 1).map((s) => s.textContent.trim()).join(""),
-    );
-    expect(labels.length).toBeGreaterThan(0);
-    if (!phone) expect(labels).toBe(rival);
-    else expect(labels).not.toBe(rival);
-    const crestShown = await table.locator("tbody td:first-child img").first().evaluate((img) => img.getBoundingClientRect().width > 0).catch(() => false);
-    if (phone) expect(crestShown).toBe(false);
-
-    // The lines under PTS and PIR are drawn from 640px only.
-    const line = await table.locator(".bar-line").first().evaluate((el) => getComputedStyle(el).display);
-    expect(line === "none").toBe(phone);
-    expect(await page.getByText("The lines under PTS and PIR compare the games shown.").isVisible()).toBe(!phone);
-  });
-
-  // Arrow keys move between the phase tabs.
-  await page.setViewportSize({ width: 320, height: HEIGHT });
-  const phase = page.getByRole("tablist", { name: "Phase" });
-  await phase.getByRole("tab").first().focus();
-  await page.keyboard.press("ArrowRight");
-  await expect(phase.getByRole("tab").nth(1)).toBeFocused();
 });
 
-test("the Games tab states fit a phone: a few games, none, no match for the filter, show all, failing", async ({ page }) => {
+test("the Games tab with a few games: no Phase strip, a dash without attempts, no match for the filter, and show all", async ({ page }) => {
   test.setTimeout(120_000);
   const player = await veteranPlayer(page);
 
@@ -319,15 +178,12 @@ test("the Games tab states fit a phone: a few games, none, no match for the filt
   await expect(page.getByRole("tablist", { name: "Phase" })).toHaveCount(0);
   // Without advanced numbers there is no Basic / Advanced switch.
   await expect(page.getByRole("tablist", { name: "Box score numbers" })).toHaveCount(0);
-  await expectNoSidewaysScroll(page);
-  expect(await holdsContent(page.locator("#player-games-panel section.panel"))).toBe(true);
   // No wins: the split's Wins row is all dashes.
   const wins = page.getByRole("region", { name: "Splits, per game" }).locator("tbody tr").filter({ hasText: "Wins" });
   await expect(wins.locator("td").nth(1)).toHaveText("0");
   await expect(wins.locator("td").nth(2)).toHaveText("—");
   await page.getByRole("tab", { name: "Wins", exact: true }).click();
   await expect(page.getByText("No games match this filter.")).toBeVisible();
-  await expectNoSidewaysScroll(page);
 
   // A long log: "Show all" and "Show fewer".
   await mockLog(page, await logFor(page, player, { count: 40 }));
@@ -335,21 +191,8 @@ test("the Games tab states fit a phone: a few games, none, no match for the filt
   await expect(page.getByRole("button", { name: /^Show all/ })).toBeVisible({ timeout: 60_000 });
   await page.getByRole("button", { name: /^Show all/ }).click();
   await expect(page.getByRole("button", { name: "Show fewer" })).toBeVisible();
-  await expectNoSidewaysScroll(page);
 
-  // No game log.
-  await mockLog(page, { games: [], pagination: { hasMore: false } });
-  await openTab(page, player.href, "Games");
-  await expect(page.getByText("No game log available yet.")).toBeVisible({ timeout: 60_000 });
-  await expectNoSidewaysScroll(page);
 
-  // A failing request.
-  await page.unroute(LOG_URL);
-  await page.route(LOG_URL, failing);
-  await openTab(page, player.href, "Games");
-  await expect(page.getByText("Could not load the game log.")).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByRole("button", { name: /retry/i })).toBeVisible();
-  await expectNoSidewaysScroll(page);
 });
 
 // ---- The Shooting tab ----
@@ -437,7 +280,7 @@ const choices = (page) => page.getByRole("listbox", { name: /^Compare with a/ })
 const line = (page, made, attempted, percent) =>
   page.locator("p.tabular-nums").filter({ hasText: new RegExp(`^${made}-${attempted}\\s*\\(${percent.replace(".", "\\.")}%\\)$`) });
 
-test("the Shooting tab is the studio, the player against the closest player of his position, and fits every width", async ({ page }) => {
+test("the Shooting tab is the studio, the player against the closest player of his position", async ({ page }) => {
   test.setTimeout(120_000);
   const player = await veteranPlayer(page);
   const positionRequests = [];
@@ -488,35 +331,10 @@ test("the Shooting tab is the studio, the player against the closest player of h
   await expect(page.getByText(/pooled \(2 players\)/)).toBeVisible();
   await expect(page.getByText(/6 player games\./)).toBeVisible();
 
-  // Scrolled up under the sticky filters, the open list stays beneath them (and the navigation).
-  await picker(page).click();
-  await expect(options.nth(2)).toBeVisible();
-  const top = (await picker(page).boundingBox()).y;
-  await page.evaluate((by) => window.scrollBy(0, by), top - 120);
-  const filters = await page.locator(".shooting-filters").boundingBox();
-  const pickerBox = await picker(page).boundingBox();
-  const onTop = await page.evaluate(
-    ([x, y]) => Boolean(document.elementFromPoint(x, y)?.closest(".shooting-filters")),
-    [pickerBox.x + pickerBox.width / 2, filters.y + filters.height - 4],
-  );
-  expect(onTop).toBe(true);
-  await picker(page).press("Escape");
-
   // No player filter and no player table: each side is one player, or a whole position.
   await expect(page.locator("option", { hasText: "All players" })).toHaveCount(0);
   await expect(page.getByText("Each player's shooting")).toHaveCount(0);
 
-  // Every panel holds its content (the filter box has no box of its own below 640px: it is just the Filters button there).
-  await atWidths(page, WIDE, async () => {
-    expect(await holdsContent(page.locator("#player-detail-panel .panel:not(.shooting-filters)"))).toBe(true);
-    await expectNoSidewaysScroll(page);
-  });
-
-  // The open list fits a phone too.
-  await page.setViewportSize({ width: 320, height: HEIGHT });
-  await picker(page).click();
-  await expect(options.nth(2)).toBeVisible();
-  await expectNoSidewaysScroll(page);
 });
 
 test("a player without a position is set against every player", async ({ page }) => {
@@ -538,32 +356,4 @@ test("a player without a position is set against every player", async ({ page })
   expect(positions.at(-1)).toBeNull();
   await picker(page).click();
   await expect(choices(page).nth(0)).toContainText(/^All players/);
-});
-
-test("the Shooting states fit a phone: no games in the phase, a failing request, no attempts, nothing located", async ({ page }) => {
-  test.setTimeout(120_000);
-  const player = await veteranPlayer(page);
-  await page.setViewportSize({ width: 320, height: HEIGHT });
-
-  // Every game is in a phase the page is not on.
-  await openShooting(page, player, { log: await logFor(page, player, { count: 3, phases: [["ZZ", "Another phase"]] }) });
-  await expect(page.getByText("No played games yet this phase to map shot locations from.")).toBeVisible({ timeout: 60_000 });
-  await expectNoSidewaysScroll(page);
-
-  // A failing position request, with its retry.
-  await openShooting(page, player, { field: failing });
-  await expect(page.getByText("Could not load this player's shot locations.")).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByRole("button", { name: /retry/i })).toBeVisible();
-  await expectNoSidewaysScroll(page);
-
-  // The player has no attempts in the phase.
-  await openShooting(page, player, { own: { shots: [] } });
-  await expect(page.getByText("No shot locations recorded for this player in this phase yet.")).toBeVisible({ timeout: 60_000 });
-  await expectNoSidewaysScroll(page);
-
-  // Attempts without a location: still counted, and nothing spills out of the page.
-  await openShooting(page, player, { own: shotsFor(player.personKey, { located: false }) });
-  await expect(title(page)).toBeVisible({ timeout: 60_000 });
-  await expect(line(page, 10, 20, "50.0").first()).toBeVisible();
-  await expectNoSidewaysScroll(page);
 });

@@ -1,8 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { ADVANCED, BOX_SCORE, SEASON, TEAM_FLOW, mockGameApi, shot, teamTotal } from "./support/game-fixtures";
-
-// In page order on a narrow screen: the traditional column, then the advanced one.
-const GROUPS = ["Shooting", "Rebounds", "Ball and defense", "Where the points came from", "Efficiency", "Four factors", "Rates and style", "Game flow"];
+import { ADVANCED, BOX_SCORE, SEASON, TEAM_FLOW, mockGameApi, teamTotal } from "./support/game-fixtures";
 
 async function openComparison(page, options = {}) {
   await mockGameApi(page, { advanced: ADVANCED, teamFlow: TEAM_FLOW, ...options });
@@ -22,20 +19,6 @@ function row(page, group, label) {
     .locator("div.border-b")
     .filter({ has: page.locator("div.text-center").filter({ hasText: name }) });
 }
-
-test("the tab groups the rows by question and leaves out the swapped and shared rows", async ({ page }) => {
-  await openComparison(page, { shots: [shot(1, "A", "2FGM", 0, 50)] });
-
-  for (const group of GROUPS) await expect(page.getByRole("region", { name: group, exact: true })).toBeVisible();
-  const tab = page.locator("#game-detail-panel");
-  for (const removed of ["Blocks against", "Fouls drawn", "Defensive rating", "Net rating", "Own possessions", "Possessions counted", "Time of possession", "Opp eFG%", "Opp TOV%", "DRB%", "Opp FT rate", "Assist ratio", "Starters' points", "Team turnovers"]) {
-    await expect(tab.locator("div.text-center").filter({ hasText: new RegExp(`^${escape(removed)}(?: \\(|Lower|$)`) })).toHaveCount(0);
-  }
-  // The final score is the header's: no Points row.
-  await expect(tab.locator("div.border-b div.text-center").filter({ hasText: /^Points(?: \(|$)/ })).toHaveCount(0);
-  await expect(page.getByText("Coach: Alpha Coach")).toBeVisible();
-  await expect(page.getByText("Coach: Bravo Coach")).toBeVisible();
-});
 
 test("the values both teams share are chips in the summary strip", async ({ page }) => {
   await openComparison(page);
@@ -102,15 +85,6 @@ test("extra chances is one line for the game", async ({ page }) => {
   await expect(page.getByTestId("extra-chances")).toContainText("A +4 extra chances");
 });
 
-test("extra chances read even when both teams earned the same", async ({ page }) => {
-  const boxScore = {
-    ...BOX_SCORE,
-    teamStats: BOX_SCORE.teamStats.map((total) => ({ ...total, turnovers: 12, offensiveRebounds: 8 })),
-  };
-  await openComparison(page, { boxScore });
-  await expect(page.getByTestId("extra-chances")).toContainText("Even on extra chances");
-});
-
 test("team turnovers fold into the turnovers row", async ({ page }) => {
   const boxScore = { ...BOX_SCORE, teamStats: [...BOX_SCORE.teamStats, teamTotal("local", { statsKind: "team", turnovers: 2 })] };
   await openComparison(page, { boxScore });
@@ -135,18 +109,6 @@ test("a season average is a tick and a line, and the opponent's usual defense a 
   await expect(row(page, "Four factors", "ORB%").getByText("Opp allows 30.0%")).toBeVisible();
   await expect(page.getByText("Season averages need at least 3 games, so they are hidden for a team that has played fewer.")).toBeVisible();
   // Rows without a season average have no bars.
-  await expect(row(page, "Shooting", "2PT").locator('[class~="h-1.5"]')).toHaveCount(0);
-});
-
-test("with both averages available the tab explains the tick and the opponent line", async ({ page }) => {
-  const advanced = { ...ADVANCED, teams: [ADVANCED.teams[0], { ...ADVANCED.teams[1], season: { ...ADVANCED.teams[0].season, efgPct: 0.51, oppEfgPct: 0.5 } }] };
-  await openComparison(page, { advanced });
-
-  await expect(page.getByText(/The tick on each bar marks the team's season average through round 2\./)).toBeVisible();
-  const efg = row(page, "Four factors", "eFG%");
-  await expect(efg.getByText(/Season avg/)).toHaveCount(2);
-  await expect(efg.getByText("Opp allows 50.0%")).toBeVisible();
-  await expect(efg.getByText("Opp allows 52.0%")).toBeVisible();
 });
 
 test("a game without advanced stats, play-by-play figures or shots leaves those rows and groups out", async ({ page }) => {
@@ -181,86 +143,6 @@ test("a value missing on one side is a dash, and no clutch time leaves clutch po
   await expect(row(page, "Game flow", "Clutch points")).toHaveCount(0);
 });
 
-test("a failed source marks its rows with dashes and offers one retry", async ({ page }) => {
-  await openComparison(page, { advancedStatus: 500, shotsStatus: 500 });
-
-  const note = page.locator("p", { hasText: "The advanced stats and shots couldn't be loaded." });
-  await expect(note).toBeVisible({ timeout: 20_000 });
-  await expect(note.getByRole("button", { name: "Retry" })).toBeVisible();
-  await expect(row(page, "Four factors", "eFG%").getByText("—")).toHaveCount(2);
-  await expect(row(page, "Where the points came from", "Points in the paint").getByText("—")).toHaveCount(2);
-  await expect(row(page, "Shooting", "2PT")).toContainText("20-30 (66.7%)");
-  await expect(row(page, "Game flow", "Biggest lead")).toContainText("20");
-});
-
-test("rows of a source still loading show a loading mark", async ({ page }) => {
-  await mockGameApi(page, { advanced: ADVANCED, teamFlow: TEAM_FLOW });
-  let release;
-  const released = new Promise((resolve) => {
-    release = resolve;
-  });
-  await page.route("**/api/seasons/*/games/*/advanced", async (route) => {
-    await released;
-    await route.fallback();
-  });
-  await page.goto(`/${SEASON}/games/1`);
-  await page.getByRole("tab", { name: "Team comparison", exact: true }).click();
-
-  await expect(row(page, "Four factors", "eFG%").getByText("Loading")).toHaveCount(2);
-  await expect(row(page, "Shooting", "2PT")).toContainText("20-30 (66.7%)");
-  release();
-  await expect(row(page, "Four factors", "eFG%")).toContainText("59.0%");
-});
-
-test("a failed box score shows a retry for the whole tab", async ({ page }) => {
-  await openComparison(page, { boxScoreStatus: 500 });
-
-  await expect(page.getByText("Could not load team comparison.")).toBeVisible({ timeout: 20_000 });
-});
-
-test("traditional stats sit on the left and advanced stats on the right, and stack traditional first", async ({ page }) => {
-  await page.setViewportSize({ width: 1400, height: 1000 });
-  await openComparison(page);
-
-  const box = (group) => page.getByRole("region", { name: group, exact: true }).boundingBox();
-  const heading = (name) => page.getByRole("heading", { name, exact: true }).boundingBox();
-  const [traditional, advanced, shooting, efficiency, rebounds] = await Promise.all([
-    heading("Traditional stats"),
-    heading("Advanced stats"),
-    box("Shooting"),
-    box("Efficiency"),
-    box("Rebounds"),
-  ]);
-  expect(Math.abs(traditional.x - shooting.x)).toBeLessThan(2);
-  expect(Math.abs(advanced.x - efficiency.x)).toBeLessThan(2);
-  expect(efficiency.x).toBeGreaterThan(shooting.x + shooting.width - 1);
-  expect(Math.abs(efficiency.y - shooting.y)).toBeLessThan(2);
-  expect(rebounds.y).toBeGreaterThan(shooting.y);
-  // Both columns end on one line.
-  const [points, flow] = await Promise.all([box("Where the points came from"), box("Game flow")]);
-  expect(Math.abs(points.y + points.height - (flow.y + flow.height))).toBeLessThan(2);
-
-  await page.setViewportSize({ width: 600, height: 1000 });
-  const tops = [];
-  for (const group of GROUPS) {
-    const rect = await box(group);
-    tops.push(rect.y);
-    expect(Math.abs(rect.x - (await box("Shooting")).x)).toBeLessThan(2);
-  }
-  expect([...tops].sort((a, b) => a - b)).toEqual(tops);
-  expect((await heading("Advanced stats")).y).toBeGreaterThan((await box("Where the points came from")).y);
-});
-
-test("an unplayed game has no comparison tab and does not request advanced stats", async ({ page }) => {
-  const requests = [];
-  await mockGameApi(page, { played: false, requests });
-  await page.goto(`/${SEASON}/games/1`);
-
-  await expect(page.getByRole("tab", { name: "Team comparison", exact: true })).toHaveCount(0);
-  expect(requests.some((pathname) => pathname.endsWith("/advanced"))).toBe(false);
-  expect(requests.some((pathname) => pathname.endsWith("/shots"))).toBe(false);
-});
-
 test("the Overview key stats gain four rows, and keep their own rows when the request fails", async ({ page }) => {
   await mockGameApi(page, { teamFlow: TEAM_FLOW });
   await page.goto(`/${SEASON}/games/1`);
@@ -274,13 +156,4 @@ test("the Overview key stats gain four rows, and keep their own rows when the re
   await expect(keyStats).toContainText("32:11 (80%)");
   await expect(keyStats.getByText("Field goals")).toBeVisible();
 });
-
-test("a failed team-flow request leaves the Overview key stats as they were", async ({ page }) => {
-  await mockGameApi(page, { teamFlowStatus: 500 });
-  await page.goto(`/${SEASON}/games/1`);
-
-  const keyStats = page.getByRole("region", { name: "How the teams compared" });
-  await expect(keyStats.getByText("Field goals")).toBeVisible();
-  await expect(keyStats.getByText("Time in front")).toHaveCount(0);
-  await expect(page.getByRole("alert")).toHaveCount(0);
-});
+

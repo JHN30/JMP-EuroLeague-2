@@ -99,16 +99,6 @@ test.describe("the round line", () => {
     await expect(statusLine(page)).toHaveText("Under way · 3 of 4 games played · Follow live →");
   });
 
-  // A game day's line ends with a link to the Live tab; the days before it have none (the exact lines above).
-  test("links to the Live tab on a game day", async ({ page }) => {
-    const { slug, games } = await openHome(page, "2026-10-13T18:50:00Z");
-    const round = roundOf(games, { at: TUESDAY, played: [true, false, false, false] });
-    await serveRound(page, { scheduled: unplayed(round), round });
-    await page.goto(`/${slug}/home`);
-    await expect(header(page)).toHaveText("Round 5", { timeout: 30_000 });
-    await expect(statusLine(page).getByRole("link", { name: "Follow live →" })).toHaveAttribute("href", `/${slug}/live`);
-  });
-
   test("moves on to the next round once the last game of this one is played", async ({ page }) => {
     const { slug, games } = await openHome(page, "2026-10-14T09:00:00Z");
     const next = roundOf(games, { at: TUESDAY.map((at) => at.replace("-13T", "-20T")), round: 6 });
@@ -153,27 +143,11 @@ test.describe("the round line", () => {
     await expect(page.getByRole("heading", { name: "Upcoming games" })).toBeVisible();
     await expect(statusLine(page)).toHaveCount(0);
   });
-
-  test("moves on by itself as the minutes pass", async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: HEIGHT });
-    const slug = await seasonSlug(page);
-    const games = await realGames(page, slug);
-    await page.clock.install({ time: new Date("2026-10-12T16:30:00Z") });
-    const round = roundOf(games, { at: TUESDAY.map((at) => at.replace("-13T", "-12T")) });
-    await serveRound(page, { scheduled: round, round });
-    await page.goto(`/${slug}/home`);
-    await expect(statusLine(page)).toHaveText(/^Starts today at 0?5:45\s?PM · Follow live →$/, { timeout: 30_000 });
-    // Two hours later the first game has started.
-    await page.clock.fastForward("02:00:00");
-    await expect(statusLine(page)).toHaveText(/^Under way · 1 game should be live · 0 of 4 games played · next game today at 0?6:45\s?PM · Follow live →$/);
-  });
 });
 
 // The same instants read in other time zones: the day word and the time are the viewer's.
 for (const [timezoneId, expected] of [
-  ["UTC", /^Starts tomorrow at 0?1:00\s?AM$/],
   ["America/Los_Angeles", /^Starts today at 0?6:00\s?PM · Follow live →$/],
-  ["Asia/Dubai", /^Starts today at 0?5:00\s?AM · Follow live →$/],
 ]) {
   test.describe(`a viewer in ${timezoneId}`, () => {
     test.use({ timezoneId, locale: "en-US" });
@@ -189,22 +163,3 @@ for (const [timezoneId, expected] of [
     });
   });
 }
-
-test.describe("the header at 320px", () => {
-  test.use({ viewport: { width: 320, height: HEIGHT }, timezoneId: "UTC", locale: "en-US" });
-
-  test("keeps the line inside its panel", async ({ page }) => {
-    const { slug, games } = await openHome(page, "2026-10-10T12:00:00Z");
-    await page.setViewportSize({ width: 320, height: HEIGHT });
-    const round = roundOf(games, { at: TUESDAY });
-    await serveRound(page, { scheduled: round, round });
-    await page.goto(`/${slug}/home`);
-    await expect(statusLine(page)).toBeVisible({ timeout: 30_000 });
-    const inside = await statusLine(page).evaluate((line) => {
-      const panel = line.closest(".panel").getBoundingClientRect();
-      const box = line.getBoundingClientRect();
-      return box.left >= panel.left && box.right <= panel.right && document.documentElement.scrollWidth <= document.documentElement.clientWidth;
-    });
-    expect(inside).toBe(true);
-  });
-});

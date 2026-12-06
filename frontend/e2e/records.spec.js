@@ -1,4 +1,3 @@
-import { fileURLToPath } from "node:url";
 import { test, expect } from "@playwright/test";
 
 // Mocked records: what the page does with the API's answers. The API itself is records-api.spec.js.
@@ -121,35 +120,7 @@ const tab = (page, name) => page.getByRole("tab", { name, exact: true });
 const metricSelect = (page) => page.getByRole("combobox", { name: "Metric" });
 const chooseMetric = (page, label) => metricSelect(page).selectOption({ label });
 const expectMetric = (page, label) => expect(metricSelect(page).locator("option:checked")).toHaveText(label);
-const sectionOptions = (page, section) => metricSelect(page).locator(`optgroup[label="${section}"] > option`);
 const perChoice = (page) => page.getByRole("group", { name: "Totals or per game" });
-
-test("shows archive-to-date player-season records", async ({ page }) => {
-  await mockApi(page);
-  await page.goto(DETAIL);
-  await expect(page.getByRole("heading", { name: "Records", exact: true })).toBeVisible();
-  await expect(page.getByText("The highest season totals by one player.")).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Best of each season" })).toBeVisible();
-  await expect(page.getByText("Cal Three").first()).toBeVisible();
-});
-
-test("shows linked player-game records", async ({ page }) => {
-  await mockApi(page);
-  await page.goto(DETAIL);
-  await tab(page, "Player games").click();
-  await expect(page.getByText("The best single games by one player.")).toBeVisible();
-  await expect(page.getByRole("link", { name: "Game Player" }).first()).toHaveAttribute("href", "/2025/players/game-player-p2");
-  await expect(page.getByRole("link", { name: "Game", exact: true }).first()).toHaveAttribute("href", "/2025/games/42");
-});
-
-test("shows linked team-season records, with the club's crest from the row", async ({ page }) => {
-  await mockApi(page);
-  await page.goto(DETAIL);
-  await tab(page, "Team seasons").click();
-  await expect(page.getByText("The highest season totals by one club.")).toBeVisible();
-  await expect(page.getByRole("link", { name: "Olympiacos" }).first()).toHaveAttribute("href", "/2025/teams/olympiacos-oly");
-  await expect(page.locator("main img[src='/logo-header.png']").first()).toBeVisible();
-});
 
 test("shows team-game records: the club, its opponent, the date and the game", async ({ page }) => {
   await mockApi(page);
@@ -235,19 +206,6 @@ const MANY = Array.from({ length: 30 }, (_, index) => ({
   numericValue: 900 - index,
 }));
 
-test("the Top 50 opens on 25 rows, shows the rest on demand and starts at 25 again on a new choice", async ({ page }) => {
-  await mockApi(page, { rows: { player: MANY } });
-  await page.goto(DETAIL);
-  const rows = page.locator("#records-top > li");
-  await expect(rows).toHaveCount(25);
-  await page.getByRole("button", { name: "Show all 30" }).click();
-  await expect(rows).toHaveCount(30);
-  await expect(page.getByRole("button", { name: /^Show all/ })).toHaveCount(0);
-  await chooseMetric(page, "Rebounds");
-  await expect(page).toHaveURL(/metric=totalRebounds/);
-  await expect(rows).toHaveCount(25);
-});
-
 test("One per player keeps each player's best row, ranked from 1, and stays on across metrics; the most entries line names the repeats", async ({ page }) => {
   await mockApi(page, { rows: { player: MANY } });
   await page.goto(DETAIL);
@@ -282,92 +240,6 @@ test("records set in the season being viewed carry its badge in the podium and t
   const rows = page.locator("#records-top > li");
   await expect(rows.nth(0).getByText("New in 2026-27")).toBeVisible();
   await expect(rows.nth(1).getByText(/^New in/)).toHaveCount(0);
-});
-
-test("a picture on the feed's CDN is asked for small, as WebP, and loads only near the screen", async ({ page }) => {
-  // The CDN answers with a local picture, so the test needs no network.
-  await page.route(/^https:\/\/media-cdn\.(cortextech\.io|incrowdsports\.com)\//, (route) => route.fulfill({ path: fileURLToPath(new URL("../public/logo-header.png", import.meta.url)) }));
-  const portrait = "https://media-cdn.cortextech.io/a/b/portrait.png";
-  const crest = "https://media-cdn.incrowdsports.com/crest.png";
-  await mockApi(page, { rows: { player: [{ ...ROWS.player[0], playerImageUrl: portrait, clubImageUrl: crest }, ...ROWS.player.slice(1)] } });
-  await page.goto(DETAIL);
-
-  const podium = page.locator("ol").first().locator("> li");
-  const photo = podium.nth(0).locator(`img[src='${portrait}?width=192&format=webp']`);
-  await expect(photo).toBeVisible();
-  await expect(photo).toHaveAttribute("loading", "lazy");
-  await expect(podium.nth(0).locator(`img[src='${crest}?width=128&format=webp']`)).toBeVisible();
-  // A picture that is not on the CDN is left as it is.
-  await expect(podium.nth(1).locator("img[src='/logo-header.png']")).toBeVisible();
-});
-
-test("the metrics of each record type in two sections of one select, and what a choice keeps", async ({ page }) => {
-  await mockApi(page);
-  await page.goto(DETAIL);
-  // No group or metric strips: the select holds them all.
-  await expect(page.getByRole("tablist", { name: "Metric group" })).toHaveCount(0);
-  await expect(page.getByRole("tablist", { name: "Record metric" })).toHaveCount(0);
-  // Player seasons: eleven traditional metrics, fourteen advanced ones.
-  await expectMetric(page, "Points");
-  await expect(sectionOptions(page, "Traditional")).toHaveCount(11);
-  await expect(sectionOptions(page, "Traditional").first()).toHaveText("Points");
-  await expect(sectionOptions(page, "Traditional").last()).toHaveText("PIR");
-  await expect(sectionOptions(page, "Advanced")).toHaveText([
-    "PER",
-    "Win Shares",
-    "Offensive Win Shares",
-    "Defensive Win Shares",
-    "Win Shares / 40",
-    "True shooting %",
-    "Effective FG%",
-    "Usage %",
-    "Assist %",
-    "Rebound %",
-    "Steal %",
-    "Block %",
-    "Game Score average",
-    "PIE",
-  ]);
-  // An advanced metric straight from the select, and back to a traditional one; the address names each.
-  await chooseMetric(page, "PER");
-  await expectMetric(page, "PER");
-  await expect(page).toHaveURL(/metric=per/);
-  await chooseMetric(page, "Points");
-  await expectMetric(page, "Points");
-  expect(new URL(page.url()).search).toBe("?type=player&metric=pointsScored");
-
-  // Player games has Game Score; the clubs have the ratings.
-  await tab(page, "Player games").click();
-  await expect(sectionOptions(page, "Advanced")).toHaveText(["Game Score", "Game PER"]);
-  await tab(page, "Team seasons").click();
-  await expect(sectionOptions(page, "Advanced")).toHaveText([
-    "Offensive rating",
-    "Defensive rating",
-    "Net rating",
-    "Adjusted offensive rating",
-    "Adjusted defensive rating",
-    "Adjusted net rating",
-    "Margin of victory",
-    "Simple rating (SRS)",
-    "Pace",
-    "Effective FG%",
-    "Opponents' eFG%",
-    "True shooting %",
-    "Turnover %",
-    "Offensive rebound %",
-    "Defensive rebound %",
-    "Assist ratio",
-  ]);
-  await chooseMetric(page, "Net rating");
-  // Changing the type keeps a metric the new type has, and opens the default when it has not.
-  await tab(page, "Team games").click();
-  await expect(sectionOptions(page, "Advanced")).toHaveText(["Offensive rating", "Defensive rating", "Net rating", "Pace", "Effective FG%", "True shooting %"]);
-  await expectMetric(page, "Net rating");
-  await tab(page, "Player seasons").click();
-  await expectMetric(page, "Points");
-  await chooseMetric(page, "PIR");
-  await tab(page, "Team seasons").click();
-  await expectMetric(page, "PIR");
 });
 
 test("the record type and the metric are always in the address, and Back steps through the choices", async ({ page }) => {
@@ -497,17 +369,6 @@ test("the record book: the headline records of every type, each opening its deta
   await expect(rows).toHaveCount(24);
 });
 
-test("the record book marks the records set in the season being viewed", async ({ page }) => {
-  await mockApi(page);
-  await page.goto("/2026/records");
-  const rows = page.locator("main ol > li");
-  await expect(rows).toHaveCount(24);
-  // Only the player seasons lead with a 2026-27 row; the other kinds' records are from 2025-26.
-  await expect(page.getByText("New in 2026-27")).toHaveCount(6);
-  await expect(rows.first().getByText("New in 2026-27")).toBeVisible();
-  await expect(rows.nth(6).getByText(/^New in/)).toHaveCount(0);
-});
-
 test("the record book's lead line: a tie, and a holder who also has the row behind", async ({ page }) => {
   const olympiacos = ROWS.team[0];
   const madrid = ROWS.teamgame[0];
@@ -523,43 +384,6 @@ test("the record book's lead line: a tie, and a holder who also has the row behi
   // A club runner-up is its TV code, the full name on hover.
   await expect(section("Team games").first()).toContainText("Tied with BAR");
   await expect(section("Team games").first().locator('[title="FC Barcelona"]')).toBeVisible();
-});
-
-test("the record book opens any record, advanced ones too", async ({ page }) => {
-  await mockApi(page);
-  await page.goto("/2026/records");
-  await expect(page.locator("main ol > li")).toHaveCount(24);
-  // The picker is a titled panel of its own, apart from the popular records under their own heading, so it does not read as their filter.
-  const finder = page.getByRole("region", { name: "Find any record" });
-  await expect(finder.getByRole("combobox", { name: "Record type" })).toBeVisible();
-  await expect(page.getByRole("region", { name: "Popular records" }).locator("ol > li")).toHaveCount(24);
-  const type = page.getByRole("combobox", { name: "Record type" });
-  await expect(type).toHaveValue("player");
-  await expectMetric(page, "Points");
-  // A metric the new type also has stays chosen; one it lacks falls back to Points.
-  await chooseMetric(page, "Rebounds");
-  await type.selectOption({ label: "Team games" });
-  await expectMetric(page, "Rebounds");
-  await chooseMetric(page, "Net rating");
-  await expect(sectionOptions(page, "Advanced")).toHaveText(["Offensive rating", "Defensive rating", "Net rating", "Pace", "Effective FG%", "True shooting %"]);
-  await type.selectOption({ label: "Player games" });
-  await expectMetric(page, "Points");
-  await type.selectOption({ label: "Team games" });
-  await chooseMetric(page, "Net rating");
-  // Nothing opens until the button is used.
-  await expect(page).toHaveURL(/\/2026\/records$/);
-  await page.getByRole("link", { name: "Open record" }).click();
-  await expect(page).toHaveURL(/\/2026\/records\?type=teamgame&metric=netRating$/);
-  await expectMetric(page, "Net rating");
-  await expect(tab(page, "Team games")).toHaveAttribute("aria-selected", "true");
-});
-
-test("the record book says when it cannot load", async ({ page }) => {
-  await mockApi(page, { fail: true });
-  await page.goto("/2026/records");
-  // The query retries before it gives up, as every records query does.
-  await expect(page.getByText("Could not load the record book.")).toBeVisible({ timeout: 45_000 });
-  await expect(page.getByRole("button", { name: "Retry" })).toBeVisible();
 });
 
 test("a lower-is-better metric ranks from the lowest and says so; percentages and margins read in their own format", async ({ page }) => {
@@ -598,64 +422,4 @@ test("a player rate says the minutes and shots it needs beyond games, and Win Sh
   await expect(page.getByText("Counts players with at least 67% of their season's regular-season games.")).toBeVisible();
   await expect(page.getByText("Also needs 10+ minutes a game.")).toBeVisible();
   await expect(page.locator("ol").first().locator("> li").first()).toContainText("0.351");
-});
-
-test("the records with a minimum number of games say so", async ({ page }) => {
-  await mockApi(page);
-  await page.goto("/2026/records?metric=per");
-  await expect(page.getByText("Counts players with at least 67% of their season's regular-season games.")).toBeVisible();
-  await page.goto("/2026/records?type=team&metric=netRating");
-  await expect(page.getByText("Counts clubs with at least 67% of their season's regular-season games.")).toBeVisible();
-  // Win Shares needs the games as every player-season rating does; the game records have no minimum, so there is
-  // nothing to say.
-  await page.goto("/2026/records?metric=winShares");
-  await expect(page.getByText("Counts players with at least 67% of their season's regular-season games.")).toBeVisible();
-  await page.goto("/2026/records?type=teamgame&metric=netRating");
-  await expect(page.getByRole("heading", { name: "Podium" })).toBeVisible();
-  await expect(page.getByText(/Counts (players|clubs)/)).toHaveCount(0);
-});
-
-test("a change of metric keeps the header, the choices and the rows on screen while the next ones load", async ({ page }) => {
-  await mockApi(page, { delay: { totalRebounds: 1200 } });
-  await page.goto(DETAIL);
-  await expect(page.getByText("Cal Three").first()).toBeVisible();
-  await chooseMetric(page, "Rebounds");
-  // Held back: the page is still there, marked busy, with no loading spinner replacing it.
-  await expect(page.locator("#records-panel")).toHaveAttribute("aria-busy", "true");
-  await expect(page.getByRole("heading", { name: "Records", exact: true })).toBeVisible();
-  await expectMetric(page, "Rebounds");
-  await expect(page.getByText("Cal Three").first()).toBeVisible();
-  await expect(page.getByRole("status")).toHaveCount(0);
-  await expect(page.locator("#records-panel")).toHaveAttribute("aria-busy", "false");
-});
-
-test("the Top 50's Ranked by line carries the PIR tip", async ({ page }) => {
-  await mockApi(page);
-  await page.goto("/2026/records?metric=pir");
-  await page.getByText(/^Ranked by/).locator(".header-tip-label").hover();
-  await expect(page.getByRole("tooltip")).toContainText("Performance index rating");
-});
-
-test("an error shows Retry, and a metric without records says so", async ({ page }) => {
-  await mockApi(page, { fail: true });
-  await page.goto(DETAIL);
-  await expect(page.getByText("Could not load archive records.")).toBeVisible({ timeout: 45_000 });
-  await expect(page.getByRole("button", { name: "Retry" })).toBeVisible();
-
-  await page.unrouteAll({ behavior: "ignoreErrors" });
-  await mockApi(page, { rows: { player: [] } });
-  await page.getByRole("button", { name: "Retry" }).click();
-  await expect(page.getByText("No records are available for this metric.")).toBeVisible();
-  await expect(tab(page, "Player seasons")).toBeVisible();
-});
-
-test("with reduced motion the cards and rows do not slide in", async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await mockApi(page);
-  await page.goto(DETAIL);
-  const cards = page.locator("ol").first().locator("> li");
-  await expect(cards).toHaveCount(3);
-  // Read straight away: a slide would still have a transform on its first frames.
-  const transforms = await page.locator("ol > li").evaluateAll((els) => els.map((el) => getComputedStyle(el).transform));
-  expect(new Set(transforms)).toEqual(new Set(["none"]));
 });

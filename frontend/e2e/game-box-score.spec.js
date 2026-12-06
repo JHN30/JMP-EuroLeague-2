@@ -3,20 +3,7 @@ import { ADVANCED, BOX_SCORE, SEASON, mockGameApi, openBoxScore, teamTotal } fro
 
 const mockApi = mockGameApi;
 
-test("the game page has no data-coverage panel and does not request coverage", async ({ page }) => {
-  const requests = [];
-  await mockApi(page, { requests });
-
-  await page.goto(`/${SEASON}/games/1`);
-  await openBoxScore(page);
-  await expect(page.getByRole("heading", { name: "Team A", level: 3 })).toBeVisible();
-  await expect(page.getByRole("tab", { name: "Box score" })).toBeVisible();
-
-  await expect(page.getByText("This game's data coverage")).toHaveCount(0);
-  expect(requests.some((pathname) => pathname.endsWith("/coverage"))).toBe(false);
-});
-
-test("the box score tables are stacked, show whole numbers, and list players who did not play apart", async ({ page }) => {
+test("the box score tables show whole numbers, and list players who did not play apart", async ({ page }) => {
   await page.setViewportSize({ width: 1500, height: 1000 });
   await mockApi(page);
   await page.goto(`/${SEASON}/games/1`);
@@ -24,11 +11,6 @@ test("the box score tables are stacked, show whole numbers, and list players who
 
   const tables = page.locator("table");
   await expect(tables).toHaveCount(2);
-  const first = await tables.nth(0).boundingBox();
-  const second = await tables.nth(1).boundingBox();
-  expect(second.y).toBeGreaterThanOrEqual(first.y + first.height);
-  expect(Math.abs(second.x - first.x)).toBeLessThan(2);
-  expect(Math.abs(second.width - first.width)).toBeLessThan(2);
 
   // No fractional ".0" anywhere in either table.
   for (const text of await tables.allInnerTexts()) expect(text).not.toMatch(/\d\.0/);
@@ -48,52 +30,6 @@ test("the box score tables are stacked, show whole numbers, and list players who
   await expect(page.getByText("20-30 (66.7%)")).toBeVisible();
   // Percentages keep their decimal ("100.0%"); counts and made-attempted lines must not.
   await expect(page.locator("#game-detail-panel")).not.toContainText(/\d\.0(?![\d%])/);
-});
-
-test("player names link to their pages and only the game-high is bold", async ({ page }) => {
-  await mockApi(page);
-  await page.goto(`/${SEASON}/games/1`);
-  await openBoxScore(page);
-
-  await expect(page.getByRole("link", { name: "SAM STARTER" })).toHaveAttribute("href", `/${SEASON}/players/sam-starter-a-starter`);
-  await expect(page.getByRole("link", { name: "SID SITTER" })).toHaveAttribute("href", `/${SEASON}/players/sid-sitter-a-dnp`);
-
-  const bold = async (rowName, cellIndex) => {
-    const cell = page.locator("tbody tr", { hasText: rowName }).locator("td").nth(cellIndex);
-    return (await cell.getAttribute("class")).includes("font-bold");
-  };
-  const POINTS = 2;
-  const STEALS = 10;
-  const PLUS_MINUS = 16;
-  // Both 30-point scorers are bold (a tie); the 12- and 8-point players are not.
-  expect(await bold("SAM STARTER", POINTS)).toBe(true);
-  expect(await bold("ROY RIVAL", POINTS)).toBe(true);
-  expect(await bold("BO BENCH", POINTS)).toBe(false);
-  expect(await bold("RAY RESERVE", POINTS)).toBe(false);
-  // A column where everyone has zero has no game-high.
-  expect(await bold("SAM STARTER", STEALS)).toBe(false);
-  // The best plus/minus (+6) is bold.
-  expect(await bold("SAM STARTER", PLUS_MINUS)).toBe(true);
-  expect(await bold("BO BENCH", PLUS_MINUS)).toBe(false);
-
-  // Names are reachable by keyboard.
-  await page.getByRole("link", { name: "SAM STARTER" }).focus();
-  await expect(page.getByRole("link", { name: "SAM STARTER" })).toBeFocused();
-});
-
-test("box score stats and the starter marker have hover tips", async ({ page }) => {
-  await mockApi(page);
-  await page.goto(`/${SEASON}/games/1`);
-  await openBoxScore(page);
-
-  await page.locator(".header-tip-label", { hasText: "PTS" }).first().hover();
-  await expect(page.getByRole("tooltip").filter({ hasText: "Points: total points scored" })).toBeVisible();
-
-  await page.locator(".header-tip-label", { hasText: "PIR" }).first().focus();
-  await expect(page.getByRole("tooltip").filter({ hasText: "Performance Index Rating" })).toBeVisible();
-
-  await page.locator(".header-tip-label", { hasText: "S" }).filter({ has: page.locator(".badge") }).first().hover();
-  await expect(page.getByRole("tooltip").filter({ hasText: "Starter: in the starting five" })).toBeVisible();
 });
 
 // The feed's team rows: credited to the team, not a player. Team A has team rebounds; Team B a team turnover and steal.

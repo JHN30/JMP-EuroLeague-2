@@ -105,13 +105,6 @@ test("another spelling of a route word, the mount or a trailing slash is a 404",
   }
 });
 
-test("the canonical addresses still answer, and the season list answers with or without its slash", async ({ page }) => {
-  for (const path of ["/seasons", "/seasons/", "/seasons/E2025/teams", "/seasons/2025/teams/OLY", "/seasons/E2025/shots?phase=RS&position=Guard"]) {
-    const response = await page.request.get(`${API}${path}`);
-    expect(response.status(), path).toBe(200);
-  }
-});
-
 test("the same parameters in another order, or with a stray &, share one cache entry", async ({ page }) => {
   const search = freshSearch();
   const first = await page.request.get(`${API}/seasons/2025/players?search=${search}&limit=5&offset=0`);

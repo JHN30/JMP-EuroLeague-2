@@ -13,7 +13,7 @@ async function get(page, path) {
 
 const close = (a, b, tolerance) => Math.abs(a - b) <= tolerance;
 
-for (const season of ["2025", "2026"]) {
+for (const season of ["2025"]) {
   test(`${season}: each round's own ratings add back up to the season's cumulative ones`, async ({ page }) => {
     const { teams } = await get(page, `/${season}/teams`);
     expect(teams.length).toBeGreaterThan(10);

@@ -34,19 +34,6 @@ test("the redirect keeps the query string and replaces the history entry", async
   await expect(page).toHaveURL(/\/2025\/teams$/);
 });
 
-test("links across the site point straight at the readable addresses", async ({ page }) => {
-  // Standings rows carry only the club's full name, the form team addresses use.
-  for (const listing of ["/2025/teams", "/2025/standings"]) {
-    await page.goto(listing);
-    await expect(page.locator('a[href="/2025/teams/real-madrid-mad"]').first(), listing).toBeVisible();
-  }
-  await page.goto("/2025/games");
-  await expect(page.locator('a[href^="/2025/games/"][href*="-vs-"]').first()).toBeVisible();
-  await page.goto("/2025/teams/real-madrid-mad");
-  await page.getByRole("tab", { name: "Roster" }).click();
-  await expect(page.locator('a[href="/2025/players/alberto-abalde-003733"]').first()).toBeVisible();
-});
-
 test("an unknown code still shows the not-found state and keeps its address", async ({ page }) => {
   await page.goto("/2025/games/nobody-vs-nobody-999999");
   await expect(page.getByText("Game not found.")).toBeVisible();

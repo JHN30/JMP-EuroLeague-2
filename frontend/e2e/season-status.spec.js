@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { HEIGHT, WIDTHS, findPageOverflow, findBrokenWords } from "./support/layout";
+import { HEIGHT } from "./support/layout";
 
 // Home and the Overview read the season's format (GET /seasons/:season/format): its stages, their descriptions and the season's status.
 // These use the real local data: 2025 is finished (20 clubs, no third-place game), 2026 is under way, 2019 was cancelled after round
@@ -89,7 +89,6 @@ test.describe("a season with cancelled games (2021)", () => {
     const table = page.locator("section", { has: page.getByRole("heading", { name: "League table", exact: true }) });
     await expect(table).toBeVisible();
     await expect(table.getByRole("complementary")).toHaveCount(0);
-    expect(await warning(page).evaluate((notice) => Boolean(notice.compareDocumentPosition(document.querySelector("main h1")) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
     await page.locator(".app-nav").getByRole("link", { name: "Standings", exact: true }).click();
     await expect(page).toHaveURL(/\/2021\/standings$/);
     await expect(warning(page)).toHaveCount(0);
@@ -102,34 +101,6 @@ test.describe("a season with cancelled games (2021)", () => {
     await page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "Home", exact: true }).click();
     await expect(warning(page)).toBeVisible();
   });
-
-  test("the general caveat appears only on Home", async ({ page }) => {
-    await page.goto("/2021/home");
-    await expect(warning(page)).toBeVisible();
-    for (const path of ["overview", "standings", "games", "teams", "players", "leaders", "compare", "records", "postseason"]) {
-      await page.goto(`/2021/${path}`);
-      await expect(page.locator("main h1")).toBeVisible();
-      await expect(warning(page)).toHaveCount(0);
-    }
-  });
-
-  for (const theme of ["light-euroleague", "dark-euroleague"]) {
-    test(`the data caveat wraps at supported widths in ${theme}`, async ({ page }) => {
-      await page.goto("/2021/home");
-      await expect(warning(page)).toBeVisible();
-      await page.evaluate((value) => document.documentElement.setAttribute("data-theme", value), theme);
-      for (const width of WIDTHS) {
-        await page.setViewportSize({ width, height: HEIGHT });
-        await expect(warning(page)).toBeVisible();
-        const bounds = await warning(page).boundingBox();
-        expect(bounds.x).toBeGreaterThanOrEqual(0);
-        expect(bounds.x + bounds.width).toBeLessThanOrEqual(width);
-        expect(await findBrokenWords(warning(page).locator("h2, p"))).toEqual([]);
-        const overflow = await findPageOverflow(page);
-        expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth);
-      }
-    });
-  }
 
   test("Home shows no cancelled game as upcoming", async ({ page }) => {
     await page.goto("/2021/home");

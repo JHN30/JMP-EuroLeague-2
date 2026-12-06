@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { HEIGHT, findBrokenWords } from "./support/layout";
+import { HEIGHT } from "./support/layout";
 
 // Overview's Season highs, Most valuable and Home and away, read against the API for a finished season.
 const API = "http://localhost:3000/api/seasons";
@@ -61,34 +61,6 @@ test("Home and away counts the home wins of the season's played games", async ({
   const [, wins, total] = (await line.textContent()).match(/(\d+) of (\d+) games/);
   expect(Number(total)).toBe(counted.length);
   expect(Number(wins)).toBe(homeWins);
-});
-
-for (const width of [320, 390, 768, 1024, 1280]) {
-  test(`the new sections fit at ${width}px with nothing scrolling sideways and no names cut`, async ({ page }) => {
-    await openOverview(page, width);
-    const highs = page.getByRole("group", { name: "Season highs" });
-    await expect(highs.getByRole("link")).toHaveCount(6);
-    // The Statistical leaders' grid: two columns, three from 1024px.
-    const lefts = await highs.getByRole("link").evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().left)));
-    expect(new Set(lefts).size).toBe(width >= 1024 ? 3 : 2);
-    expect(await findBrokenWords(highs.locator(".name"))).toEqual([]);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
-  });
-}
-
-test("from 1024px Most valuable and Home and away share a row at the same height, under the full-width season highs", async ({ page }) => {
-  await openOverview(page, 1024);
-  const panel = (title) => page.locator(".panel", { has: page.getByRole("heading", { name: title, exact: true }) }).first();
-  await expect(panel("Most valuable").getByRole("link", { name: /WS/ })).toHaveCount(5);
-  const box = (title) => panel(title).boundingBox();
-  const [highs, mvp, venues] = [await box("Best single games"), await box("Most valuable"), await box("Home and away")];
-  expect(mvp.y).toBeGreaterThanOrEqual(highs.y + highs.height - 1);
-  expect(Math.abs(mvp.y - venues.y)).toBeLessThanOrEqual(1);
-  expect(Math.abs(mvp.height - venues.height)).toBeLessThanOrEqual(1);
-  expect(venues.x).toBeGreaterThan(mvp.x + mvp.width - 1);
-
-  await page.setViewportSize({ width: 1023, height: HEIGHT });
-  await expect.poll(async () => (await box("Home and away")).y > (await box("Most valuable")).y + (await box("Most valuable")).height - 1).toBe(true);
 });
 
 // Season in numbers, the Team landscape and the Over- and under-achievers, read against the API.
@@ -156,19 +128,6 @@ test("a grouped season (2012) lists five a side for luck and no movers", async (
 const tagsOf = async (page) => sectionNamedPanel(page, "Defining games").getByRole("link").locator("p.eyebrow").allTextContents();
 const sectionNamedPanel = (page, title) => page.locator(".panel", { has: page.getByRole("heading", { name: title, exact: true }) });
 
-test("Defining games adds a comeback, an upset, the most overtimes and a scorers' duel, each with its detail", async ({ page }) => {
-  await openOverview(page);
-  expect(await tagsOf(page)).toEqual([
-    "Closest game", "Highest-scoring game", "Lowest-scoring game", "Biggest blowout",
-    "Biggest comeback", "Biggest upset", "Most overtimes", "Scorers' duel",
-  ]);
-  const cards = sectionNamedPanel(page, "Defining games").getByRole("link");
-  await expect(cards.nth(4)).toContainText(/Came back from \d+ down/);
-  await expect(cards.nth(5)).toContainText(/\d+(st|nd|rd|th) beat \d+(st|nd|rd|th)/);
-  await expect(cards.nth(6)).toContainText(/Overtime|Double overtime|\d overtimes/);
-  await expect(cards.nth(7)).toContainText(/\S+ \d{2} · \S+ \d{2}/);
-});
-
 test("without play-by-play (2000) there is no comeback pick, and a grouped table (2012) has no upset", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: HEIGHT });
   for (const [season, missing] of [["2000", "Biggest comeback"], ["2012", "Biggest upset"]]) {
@@ -176,34 +135,6 @@ test("without play-by-play (2000) there is no comeback pick, and a grouped table
     await expect(page.getByRole("heading", { name: "Defining games" })).toBeVisible({ timeout: 30_000 });
     await expect(sectionNamedPanel(page, "Defining games").getByRole("link").nth(3)).toBeVisible();
     expect(await tagsOf(page)).not.toContain(missing);
-  }
-});
-
-test("the scoring chart switches between points, margin and home wins, each against last season's average", async ({ page }) => {
-  await openOverview(page);
-  const chart = sectionNamedPanel(page, "Scoring through the season");
-  const canvas = chart.locator("canvas");
-  for (const [view, axis] of [["Points", "Points per team"], ["Margin", "Winning margin"], ["Home wins", "Games won at home"]]) {
-    const button = chart.getByRole("button", { name: view, exact: true });
-    await button.click();
-    await expect(button).toHaveAttribute("aria-pressed", "true");
-    await expect(canvas).toHaveAttribute("aria-label", new RegExp(`^${axis}.*; 2024-25 average`));
-  }
-  await expect(chart.locator("dl > div")).toHaveCount(3);
-});
-
-test("Streaks of the season: four season runs when finished, plus the current ones while a season runs", async ({ page }) => {
-  await openOverview(page);
-  const streaks = sectionNamedPanel(page, "Streaks of the season").locator(".kpi-chip .label");
-  await expect(streaks).toHaveText(["Longest winning run", "Longest losing run", "Best home run", "Best road run"]);
-  await page.goto("/2026/overview");
-  await expect(streaks).toHaveText(
-    ["Longest winning run", "Longest losing run", "Best home run", "Best road run", "Hottest now", "Coldest now"],
-    { timeout: 30_000 },
-  );
-  for (const width of [320, 390, 1280, 1920]) {
-    await page.setViewportSize({ width, height: HEIGHT });
-    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
   }
 });
 

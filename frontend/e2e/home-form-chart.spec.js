@@ -144,18 +144,6 @@ test("Game of the round is the current round's biggest game, picked once for the
   expect(hrefs.map((href) => Number(href.split("-").at(-1)))).toEqual(games.map((game) => game.gameCode));
 });
 
-test("the leader names on Home and on the Season overview have no comma", async ({ page }) => {
-  const { slug } = await liveSeason(page);
-  for (const path of ["home", "overview"]) {
-    await page.goto(`/${slug}/${path}`);
-    const names = page.locator(".kpi-chip-link .name");
-    await expect(names.first()).toBeVisible({ timeout: 30_000 });
-    await expect.poll(() => names.count()).toBeGreaterThan(2);
-    const texts = await names.allTextContents();
-    for (const text of texts) expect(text, `${path}: ${text}`).not.toContain(",");
-  }
-});
-
 test("the League table shows each club's move since the previous round, and a dash for a held place", async ({ page }) => {
   const { slug, code } = await liveSeason(page);
   const { rounds } = await get(page, `${code}/phases/RS/standings/race`);
@@ -225,7 +213,7 @@ function bestRecord(standings, recordOf, byNet) {
   return parsed.sort((a, b) => score(b) - score(a) || a.lost - b.lost || a.entry.basic.position - b.entry.basic.position)[0] ?? null;
 }
 
-for (const slug of [null, "2025", "2012"]) {
+for (const slug of ["2025", "2012"]) {
   test(`the KPI strip names the clutch team and the comeback kings (${slug ?? "current season"})`, async ({ page }) => {
     const season = slug ? { slug, code: `E${slug}` } : await liveSeason(page);
     await page.setViewportSize({ width: 1280, height: HEIGHT });

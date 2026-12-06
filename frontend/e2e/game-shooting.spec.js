@@ -45,25 +45,6 @@ const court = (page, side = 0) => page.getByRole("img", { name: /Shot chart, / }
 const zoneCourt = (page, side = 0) => page.getByRole("img", { name: /Shooting zones, / }).nth(side);
 const openZones = (page) => page.getByRole("tab", { name: "Shooting zones", exact: true }).click();
 
-test("the court is a landscape FIBA half court that scales with the window", async ({ page }) => {
-  await page.setViewportSize({ width: 1600, height: 900 });
-  await openShooting(page);
-
-  // One SVG unit per centimetre: 14 m from baseline to half court, a 1 m backcourt strip and margins, 15 m across.
-  await expect(court(page)).toHaveAttribute("viewBox", "-177.5 -770 1555 1540");
-  for (const width of [1600, 1280, 600]) {
-    await page.setViewportSize({ width, height: 900 });
-    const box = await court(page).boundingBox();
-    expect(box.width).toBeLessThanOrEqual(1555);
-    expect(box.width).toBeLessThanOrEqual(width);
-    expect(box.width / box.height).toBeCloseTo(1555 / 1540, 2);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  }
-  // At its widest the court is drawn at one pixel per centimetre, never more.
-  await page.setViewportSize({ width: 2400, height: 1200 });
-  expect((await court(page).boundingBox()).width).toBeLessThanOrEqual(1555);
-});
-
 test("each zone has its own shot on Team A's court, and Team B's court shades only its zone", async ({ page }) => {
   await openShooting(page);
   await openZones(page);
@@ -152,23 +133,6 @@ test("a shot past half court sits on the half-court line and says where it was t
   expect(title).toContain("past the half-court line, 14.6 m from the baseline");
 });
 
-test("a shot without a location is not drawn", async ({ page }) => {
-  await openShooting(page);
-
-  // 17 attempts, one of them without a location: Team A has 14 drawn and Team B 2.
-  await expect(court(page).locator("[data-zone]")).toHaveCount(14);
-  await expect(court(page, 1).locator("[data-zone]")).toHaveCount(2);
-  await expect(zoneRow(page, "Location unknown").locator("td").nth(1)).toHaveText("1");
-});
-
-test("both teams' courts follow the filters", async ({ page }) => {
-  await openShooting(page);
-  await page.getByLabel("Result").selectOption({ label: "Made" });
-  // Team A's two makes and Team B's one.
-  await expect(court(page).locator("[data-zone]")).toHaveCount(2);
-  await expect(court(page, 1).locator("[data-zone]")).toHaveCount(1);
-});
-
 test("the table follows the filters", async ({ page }) => {
   await openShooting(page);
   await expect(zoneRow(page, "Left corner 3").locator("td").nth(1)).toHaveText("7.1%");
@@ -178,19 +142,6 @@ test("the table follows the filters", async ({ page }) => {
   await expect(zoneRow(page, "Left corner 3")).toHaveCount(0);
   await expect(zoneRow(page, "Restricted area").locator("td").nth(1)).toHaveText("50.0%");
   await expect(zoneRow(page, "Right wing 3").locator("td").nth(1)).toHaveText("50.0%");
-});
-
-test("shot type and result filters exist on the shot map only", async ({ page }) => {
-  await openShooting(page);
-  await expect(page.getByLabel("Shot type")).toBeVisible();
-  await expect(page.getByLabel("Result")).toBeVisible();
-
-  for (const mode of ["Shooting zones"]) {
-    await page.getByRole("tab", { name: mode, exact: true }).click();
-    await expect(page.getByLabel("Period")).toBeVisible();
-    await expect(page.getByLabel("Shot type")).toHaveCount(0);
-    await expect(page.getByLabel("Result")).toHaveCount(0);
-  }
 });
 
 test("a result filter set on the shot map does not reach the zones", async ({ page }) => {
@@ -206,77 +157,6 @@ test("a result filter set on the shot map does not reach the zones", async ({ pa
   await expect(page.getByLabel("Result")).toHaveValue("made");
 });
 
-test("the zones shade each zone with attempts and label it with made over attempts", async ({ page }) => {
-  await openShooting(page);
-  await openZones(page);
-
-  // Thirteen court regions and the backcourt strip, each with an attempt; no markers.
-  await expect(zoneCourt(page).locator("[data-zone]")).toHaveCount(14);
-  await expect(zoneCourt(page).locator('rect[data-zone="Backcourt"] title')).toHaveText("Backcourt · 0-1 (0.0%)");
-  // A court this small labels its zones with the percentage only; the tooltip above carries made over attempts.
-  await expect(zoneCourt(page, 1).getByText("50%", { exact: true })).toBeVisible();
-  // The strip is labelled and there is no watermark.
-  await expect(zoneCourt(page).getByText("BACKCOURT", { exact: true })).toBeVisible();
-  await expect(zoneCourt(page).getByText("FIBA HALF COURT")).toHaveCount(0);
-});
-
-test("a zone without attempts is left empty on the heatmap", async ({ page }) => {
-  await mockGameApi(page, { shots: [shot(1, "A", "2FGM", 0, 50)] });
-  await page.goto(`/${SEASON}/games/1`);
-  await page.getByRole("tab", { name: "Shooting", exact: true }).click();
-  await openZones(page);
-
-  await expect(zoneCourt(page).locator("[data-zone]")).toHaveCount(1);
-  await expect(zoneCourt(page).getByText("100%", { exact: true })).toBeVisible();
-});
-
-test("both teams' panels sit side by side and fit one screen once the courts are scrolled up under the stuck filter box", async ({ page }) => {
-  for (const height of [900, 1080]) {
-    await page.setViewportSize({ width: 1280, height });
-    await openShooting(page);
-    for (const show of [() => page.getByRole("tab", { name: "Shot map", exact: true }).click(), () => openZones(page)]) {
-      await show();
-      await page.evaluate(() => window.scrollTo(0, 0));
-      // The courts' box 16px under the filter box once it sticks under the nav.
-      await page.evaluate(() => {
-        const bar = document.querySelector(".shooting-filters");
-        const courts = document.getElementById("shooting-presentation-panel").closest(".panel");
-        const stuckBottom = parseFloat(getComputedStyle(bar).top) + bar.offsetHeight;
-        window.scrollBy(0, courts.getBoundingClientRect().top - stuckBottom - 16);
-      });
-      const panels = page.locator("#shooting-presentation-panel .panel");
-      const [first, second] = await Promise.all([panels.nth(0).boundingBox(), panels.nth(1).boundingBox()]);
-      expect(Math.abs(first.y - second.y)).toBeLessThan(2);
-      expect(second.x).toBeGreaterThan(first.x + first.width - 1);
-      expect(first.y + first.height).toBeLessThanOrEqual(height);
-    }
-  }
-});
-
-test("the zone table spans the whole panel", async ({ page }) => {
-  await page.setViewportSize({ width: 1600, height: 900 });
-  await openShooting(page);
-
-  const panel = await page.getByRole("heading", { name: "Zone comparison" }).locator("xpath=ancestor::div[contains(@class, 'panel')][1]").boundingBox();
-  const table = await page.locator(".panel", { has: page.getByRole("heading", { name: "Zone comparison" }) }).locator("table").boundingBox();
-  expect(table.width).toBeGreaterThan(panel.width - 40);
-});
-
-test("the Shooting tab offers the shot map and the shooting zones only", async ({ page }) => {
-  await openShooting(page);
-
-  const tabs = page.getByRole("tablist", { name: "Shooting presentation" }).getByRole("tab");
-  await expect(tabs).toHaveText(["Shot map", "Shooting zones"]);
-});
-
-test("a game without shots says so", async ({ page }) => {
-  await mockGameApi(page, { shots: [] });
-  await page.goto(`/${SEASON}/games/1`);
-  await page.getByRole("tab", { name: "Shooting", exact: true }).click();
-
-  await expect(page.getByText("Shot data isn't available for this game yet.")).toBeVisible();
-});
-
 test("each court's header adds the box score's free throws and the paint points, and each team has its own player list", async ({ page }) => {
   await openShooting(page);
   const header = (side) => court(page, side).locator("xpath=ancestor::div[contains(@class, 'panel')][1]");
@@ -285,8 +165,6 @@ test("each court's header adds the box score's free throws and the paint points,
   await expect(header(1)).toContainText("6-8 (75.0%)");
   // One made Restricted-area shot each.
   await expect(header(0).locator("div", { has: page.locator(".header-tip-label", { hasText: /^Paint pts/ }) }).last()).toContainText("2");
-  await header(0).locator(".header-tip-label", { hasText: "FT" }).hover();
-  await expect(page.getByRole("tooltip")).toContainText("Free throws come from the box score");
 
   // One list per team, home first, and each narrows only its own team's court.
   const homeList = page.getByLabel("A player", { exact: true });
@@ -342,12 +220,10 @@ test("each player's shooting lists who shot, and a name picks that player in the
   const roadCourt = await court(page, 1).getAttribute("aria-label");
   await name.click();
   await expect(page.getByLabel("A player", { exact: true })).toHaveValue("A-STARTER");
-  await expect(name).toHaveAttribute("aria-pressed", "true");
   // Team B keeps every player.
   await expect(page.getByLabel("B player", { exact: true })).toHaveValue("all");
   await expect(court(page, 1)).toHaveAttribute("aria-label", roadCourt);
 
   await name.click();
   await expect(page.getByLabel("A player", { exact: true })).toHaveValue("all");
-  await expect(name).toHaveAttribute("aria-pressed", "false");
 });

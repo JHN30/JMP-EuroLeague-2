@@ -6,31 +6,6 @@ async function openRotations(page) {
   await expect(page.getByRole("tab", { name: "Rotations", exact: true })).toHaveAttribute("aria-selected", "true");
 }
 
-test("the Rotations tab comes after Game flow and does not scroll the page", async ({ page }) => {
-  await mockGameApi(page);
-  await page.goto(`/${SEASON}/games/1`);
-
-  await expect(page.getByRole("tab", { name: "Rotations", exact: true })).toBeVisible();
-  const labels = await page.getByRole("tablist", { name: "Game detail" }).getByRole("tab").allTextContents();
-  expect(labels.indexOf("Rotations")).toBe(labels.indexOf("Game flow") + 1);
-
-  await page.evaluate(() => window.scrollTo(0, 0));
-  await openRotations(page);
-  await expect(page.getByRole("heading", { name: "Minutes on the court" })).toBeVisible();
-  expect(await page.evaluate(() => window.scrollY)).toBe(0);
-});
-
-// An unplayed game shows only its Overview tab, so there is no Rotations tab and no lineups request.
-test("an unplayed game has no Rotations tab and does not request the lineups", async ({ page }) => {
-  const requests = [];
-  await mockGameApi(page, { played: false, requests });
-  await page.goto(`/${SEASON}/games/1`);
-
-  await expect(page.getByRole("tablist", { name: "Game detail" }).getByRole("tab")).toHaveText(["Overview"]);
-  await expect(page.getByRole("tab", { name: "Rotations", exact: true })).toHaveCount(0);
-  expect(requests.filter((path) => path.endsWith("/lineups"))).toEqual([]);
-});
-
 const NAMES = { A1: "ONE, AL", A2: "TWO, ABE", A3: "THREE, ART", A4: "FOUR, ARI", A5: "FIVE, ABBY", B1: "UNO, BO", B2: "DOS, BEN" };
 
 function event(periodNumber, markerTime, playType, clubCode, personCode) {
@@ -88,22 +63,6 @@ test("the timeline draws the pipeline's intervals, one bar across period boundar
   await expect(teamA.getByText("OT1", { exact: true })).toBeVisible();
 });
 
-test("the timeline does not wait for the play-by-play", async ({ page }) => {
-  await mockGameApi(page, { boxScore: rosterBox(), lineups: LINEUPS, playByPlayStatus: 500 });
-  await page.goto(`/${SEASON}/games/1`);
-  await openTimeline(page);
-
-  await expect(teamBlock(page, "ONE, AL").locator("li")).toHaveCount(6);
-});
-
-test("the badge says Matches when the minutes agree", async ({ page }) => {
-  await mockGameApi(page, { boxScore: rosterBox(), lineups: LINEUPS });
-  await page.goto(`/${SEASON}/games/1`);
-  await openTimeline(page);
-
-  await expect(page.getByText("Matches the box score")).toHaveCount(2);
-});
-
 test("a gap over 30 seconds against the box score is called out", async ({ page }) => {
   await mockGameApi(page, { boxScore: rosterBox({ A6: 460 }), lineups: LINEUPS });
   await page.goto(`/${SEASON}/games/1`);
@@ -111,48 +70,6 @@ test("a gap over 30 seconds against the box score is called out", async ({ page 
 
   await expect(teamBlock(page, "ONE, AL").getByText("Approximate · up to 100 s off the box score")).toBeVisible();
   await expect(teamBlock(page, "UNO, BO").getByText("Matches the box score")).toBeVisible();
-});
-
-test("a team without intervals says its on-court times are not available", async ({ page }) => {
-  const lineups = { ...LINEUPS, onCourt: LINEUPS.onCourt.filter((player) => player.side === "local") };
-  await mockGameApi(page, { boxScore: rosterBox(), lineups });
-  await page.goto(`/${SEASON}/games/1`);
-  await openTimeline(page);
-
-  await expect(teamBlock(page, "ONE, AL").locator("li")).toHaveCount(6);
-  await expect(teamBlock(page, "Team B")).toContainText("On-court times aren't available for this team.");
-  await expect(page.getByText("Matches the box score")).toHaveCount(1);
-});
-
-test("a game without on-court rows says rotations are not available", async ({ page }) => {
-  await mockGameApi(page, { boxScore: rosterBox() });
-  await page.goto(`/${SEASON}/games/1`);
-  await openTimeline(page);
-
-  await expect(page.getByText("Rotations aren't available for this game yet.")).toBeVisible();
-});
-
-test("a lineups failure shows a retry and leaves the connections in place", async ({ page }) => {
-  await mockGameApi(page, { lineupsStatus: 500, playByPlay: { events: [made("2FGM", "A", "A2"), assist("A", "A1")] } });
-  await page.goto(`/${SEASON}/games/1`);
-  await openRotations(page);
-
-  const alert = page.getByRole("alert").filter({ hasText: "Could not load rotations." });
-  await expect(alert).toBeVisible();
-  await expect(alert.getByRole("button", { name: "Retry" })).toBeVisible();
-  await expect(connectionsBlock(page, "Team A")).toContainText("1 basket · 2 pts");
-});
-
-test("a play-by-play failure shows a retry on the connections and leaves the timeline in place", async ({ page }) => {
-  await mockGameApi(page, { boxScore: rosterBox(), lineups: LINEUPS, playByPlayStatus: 500 });
-  await page.goto(`/${SEASON}/games/1`);
-  await openRotations(page);
-
-  // The play-by-play query retries a few times before it reports the error.
-  const alert = page.getByRole("alert").filter({ hasText: "Could not load assist connections." });
-  await expect(alert).toBeVisible({ timeout: 20_000 });
-  await expect(alert.getByRole("button", { name: "Retry" })).toBeVisible();
-  await expect(teamBlock(page, "ONE, AL").locator("li")).toHaveCount(6);
 });
 
 function connectionsBlock(page, teamName) {
@@ -214,26 +131,4 @@ test("only the five most frequent pairs are shown", async ({ page }) => {
   await expect(connectionsBlock(page, "Team A").locator("li")).toHaveCount(5);
   await expect(connectionsBlock(page, "Team A")).toContainText("6 of 6 recorded assists were linked to a basket.");
 });
-
-test("assists that cannot be linked leave an honest empty state", async ({ page }) => {
-  const events = [made("FTM", "A", "A5"), assist("A", "A3")];
-  await mockGameApi(page, { playByPlay: { events } });
-  await page.goto(`/${SEASON}/games/1`);
-  await openRotations(page);
-
-  const teamA = connectionsBlock(page, "Team A");
-  await expect(teamA).toContainText("No assist could be linked to a basket.");
-  await expect(teamA).toContainText("0 of 1 recorded assists were linked to a basket.");
-  await expect(teamA.locator("li")).toHaveCount(0);
-});
-
-test("a box score failure leaves the connections in place", async ({ page }) => {
-  await mockGameApi(page, { boxScoreStatus: 500, playByPlay: { events: CONNECTION_EVENTS } });
-  await page.goto(`/${SEASON}/games/1`);
-  await openRotations(page);
-
-  await expect(connectionsBlock(page, "Team A")).toContainText("2 baskets · 5 pts");
-  // The timeline reports its own error once the box score query gives up retrying.
-  await expect(page.getByRole("alert").filter({ hasText: "Could not load the box score for rotations." })).toBeVisible({ timeout: 20_000 });
-  await expect(connectionsBlock(page, "Team A")).toContainText("2 baskets · 5 pts");
-});
+

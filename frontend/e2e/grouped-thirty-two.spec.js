@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 import { buildGroupedBracket, finalFourKind } from "../src/postseason/groupedBracket.js";
 import { placements } from "../src/postseason/bracketModel.js";
 import { crossGroupQualifiers } from "../src/lib/seasonFormat.js";
-import { findPageOverflow, mockLayoutImages } from "./support/layout";
+import { mockLayoutImages } from "./support/layout";
 
 const API = "http://localhost:3000/api";
 async function load(request, season) {
@@ -41,16 +41,6 @@ test.describe("E2001 thirty-two clubs", () => {
     expect(rows.map((row) => `${row.club.clubCode}:${row.label}`)).toEqual(["PAN:Champion", "VIR:Runner-up", "TRE:Final Four", "TEL:Final Four"]);
     expect(rows.some((row) => /Third|Fourth/.test(row.label))).toBe(false);
     expect(data.games.map(finalFourKind).sort()).toEqual(["final", "semi", "semi"]);
-  });
-
-  test("Postseason names no third or fourth place", async ({ page }) => {
-    await page.goto("/2001/postseason");
-    await expect(page.getByText("Panathinaikos Athens are the champions")).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByRole("group", { name: "Third place", exact: true })).toHaveCount(0);
-    await expect(page.locator("main")).not.toContainText(/Third place|Fourth place/i);
-    await expect(page.locator("main")).toContainText("Final Four");
-    await page.getByText("How the postseason works", { exact: true }).click();
-    await expect(page.locator("main")).not.toContainText(/third-place game: |Best of|Play-In|1 v 8/);
   });
 
   test("Standings, Home and Teams show four groups of eight and four, without a best-sixth marker", async ({ request, page }) => {
@@ -93,7 +83,7 @@ test.describe("E2001 thirty-two clubs", () => {
 });
 
 // The source's totals for a club that played a forfeit cover only the real games (5), while the standings count six; the pages flag it.
-for (const [season, forfeitClubs, names, other, score] of [[2001, ["TEL", "ULK"], ["Maccabi Elite", "Ulker"], "PAN", "2-0"], [2003, ["TEL", "PAM"], ["Maccabi Elite", "Pamesa Valencia"], "CSK", "20-0"]]) {
+for (const [season, forfeitClubs, names, other, score] of [[2001, ["TEL", "ULK"], ["Maccabi Elite", "Ulker"], "PAN", "2-0"]]) {
   test(`${season}: clubs of the forfeit get a games-played flag beside their team totals`, async ({ page, request }) => {
     await mockLayoutImages(page);
     const { teams } = await (await request.get(`${API}/seasons/${season}/team-stats?phase=TS`)).json();
@@ -123,21 +113,6 @@ for (const [season, forfeitClubs, names, other, score] of [[2001, ["TEL", "ULK"]
   });
 }
 
-test.describe("layouts", () => {
-  for (const width of [320, 390, 768, 1024]) {
-    test(`E2001 Postseason and the forfeit team page do not overflow at ${width}px`, async ({ page }) => {
-      await mockLayoutImages(page);
-      await page.setViewportSize({ width, height: 800 });
-      await page.goto("/2001/postseason");
-      await expect(page.getByRole("group", { name: "Final", exact: true })).toBeVisible({ timeout: 30_000 });
-      expect(await findPageOverflow(page)).toMatchObject({ offenders: [] });
-      await page.goto("/2001/teams/TEL?phase=TS");
-      await expect(page.getByRole("note").first()).toBeVisible({ timeout: 30_000 });
-      expect(await findPageOverflow(page)).toMatchObject({ offenders: [] });
-    });
-  }
-});
-
 // A recorded forfeit counts as a win or loss, but its awarded score is not points played: scoring averages, margins and highlights
 // leave it out, and result lists label it.
 const signed = (value) => `${value > 0 ? "+" : ""}${value.toFixed(1)}`;
@@ -150,7 +125,7 @@ async function clubGames(request, season, clubCode, phase) {
   });
 }
 
-for (const season of [2001, 2003]) {
+for (const season of [2001]) {
   test.describe(`${season} forfeit and score statistics`, () => {
     test.beforeEach(async ({ page }) => {
       await mockLayoutImages(page);

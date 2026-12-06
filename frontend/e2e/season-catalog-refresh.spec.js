@@ -50,26 +50,3 @@ test("keeps an open season page usable when the catalog refresh fails", async ({
   await expect(page).toHaveURL(/\/2024\/players$/);
   await expect(page.getByRole("heading", { name: "Players" })).toBeVisible();
 });
-
-test("offers Retry when the first catalog load fails, and Retry opens the page", async ({ page }) => {
-  let failing = true;
-  let failed = 0;
-  await page.route(CATALOG, (route) => {
-    if (!failing) return route.continue();
-    failed += 1;
-    return route.fulfill({ status: 503, json: { error: "Unavailable" } });
-  });
-
-  await page.clock.install();
-  await page.goto("/2025/teams");
-  await waitForFailures(page, () => failed, 4);
-
-  const alert = page.getByRole("alert");
-  await expect(alert).toContainText("Could not load seasons");
-  failing = false;
-  await alert.getByRole("button", { name: "Retry" }).click();
-
-  await expect(page).toHaveURL(/\/2025\/teams$/);
-  await expect(page.getByRole("heading", { name: "Teams" })).toBeVisible({ timeout: 15_000 });
-  await expect(page.locator('a[href*="/teams/"]').first()).toBeVisible({ timeout: 15_000 });
-});

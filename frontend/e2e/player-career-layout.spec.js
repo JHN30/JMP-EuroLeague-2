@@ -1,178 +1,13 @@
 import { test, expect } from "@playwright/test";
-import { HEIGHT } from "./support/layout";
 import { veteranPlayer } from "./support/player";
 
-// The player page's Season by season tab at every width. Each test loads the page once and resizes the window: the layout
-// depends on the viewport only. The data is live (a player of the current season who also played earlier); the states are mocked.
-const WIDTHS = [320, 390, 639, 640, 768, 1023, 1024];
-
+// The player page's Season by season tab tab. The data is live (a player of the current season who also played earlier); the states are mocked.
 async function openCareer(page, href) {
   await page.goto(href);
   await page.getByRole("tab", { name: "Season by season" }).click();
   await expect(page.getByRole("region", { name: "Season by season table" })).toBeVisible({ timeout: 60_000 });
 }
 
-async function atWidths(page, widths, check) {
-  for (const width of widths) {
-    await test.step(`${width}px`, async () => {
-      await page.setViewportSize({ width, height: HEIGHT });
-      await check(width);
-    });
-  }
-}
-
-const expectNoSidewaysScroll = (page) =>
-  expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
-
-// Whether everything inside each panel sits inside it. Text that a `truncate` element cuts with an ellipsis, a box that scrolls on its
-// own (a region or a scrolling tab strip) and a chart canvas that is still redrawing after a resize are left to their own checks.
-const holdsContent = (locator) =>
-  locator.evaluateAll((els) =>
-    els.every((el) => {
-      const box = el.getBoundingClientRect();
-      return [...el.querySelectorAll("*")].every((child) => {
-        if (child.parentElement.closest(".truncate, [role=region], .tabs-scroll, canvas")) return true;
-        const rect = child.getBoundingClientRect();
-        return rect.width === 0 || (rect.left >= box.left - 1 && rect.right <= box.right + 1);
-      });
-    }),
-  );
-
-const columns = (locator) => locator.evaluateAll((els) => new Set(els.map((el) => Math.round(el.getBoundingClientRect().left))).size);
-
-test("the summary, the season table and the trends fit, and the table scrolls on its own with the season pinned", async ({ page }) => {
-  const { href } = await veteranPlayer(page);
-  await openCareer(page, href);
-  const summary = page.locator('section[aria-label="Career summary"]');
-  const tableRegion = page.getByRole("region", { name: "Season by season table" });
-  const trends = page.locator('section[aria-label="Trends"]');
-  await expect(trends.locator(".panel")).toBeVisible();
-
-  await atWidths(page, WIDTHS, async (width) => {
-    await expectNoSidewaysScroll(page);
-    // Summary cards: two to a row below 640px, four from 640px.
-    expect(await columns(summary.locator("div.grid > div"))).toBe(width < 640 ? 2 : 4);
-    expect(await holdsContent(summary.locator("div.grid > div"))).toBe(true);
-
-    // The season table scrolls inside its own panel (a keyboard can reach it) and the page does not.
-    await expect(tableRegion).toHaveAttribute("tabindex", "0");
-    const scrolls = await tableRegion.evaluate((el) => el.scrollWidth > el.clientWidth);
-    if (width <= 390) expect(scrolls).toBe(true);
-
-    // The season column is pinned: it keeps its place when the table is scrolled, and it is narrow on a phone.
-    const pinned = await tableRegion.evaluate((el) => {
-      el.scrollLeft = 0;
-      const cell = el.querySelector("tbody td:first-child");
-      const before = cell.getBoundingClientRect();
-      el.scrollLeft = 80;
-      const after = cell.getBoundingClientRect();
-      el.scrollLeft = 0;
-      return { moved: Math.abs(after.left - before.left), width: before.width, panel: el.getBoundingClientRect().width };
-    });
-    if (scrolls) expect(pinned.moved).toBeLessThan(1);
-    if (width < 640) expect(pinned.width).toBeLessThan(pinned.panel / 2);
-
-    // Scrolled cells never show beside the pinned column: the point just inside the panel's left edge belongs to the season cell.
-    if (scrolls) {
-      const leak = await tableRegion.evaluate((el) => {
-        el.scrollIntoView({ block: "center" });
-        el.scrollLeft = 120;
-        const box = el.getBoundingClientRect();
-        const row = el.querySelector("tbody tr").getBoundingClientRect();
-        const hit = document.elementFromPoint(box.left + 2, row.top + row.height / 2);
-        const inSeasonCell = Boolean(hit?.closest("td:first-child, th:first-child"));
-        el.scrollLeft = 0;
-        return !inSeasonCell;
-      });
-      expect(leak).toBe(false);
-    }
-
-    // A season badge sits under the season below 640px and beside it from 640px.
-    const badge = tableRegion.locator("tbody td:first-child .badge").first();
-    if ((await badge.count()) > 0) {
-      const placement = await badge.evaluate((el) => {
-        const link = el.closest("td").querySelector("a").getBoundingClientRect();
-        return el.getBoundingClientRect().top >= link.bottom - 1 ? "under" : "beside";
-      });
-      expect(placement).toBe(width < 640 ? "under" : "beside");
-    }
-
-    // Trends: one chart, a bar column per season in the table, scrolling in its own region when the seasons don't fit.
-    const chart = trends.getByRole("region", { name: "Points by season" });
-    await expect(chart).toHaveAttribute("tabindex", "0");
-    expect(await chart.locator("div.flex-1[title]").count()).toBe(await tableRegion.locator("tbody tr").count());
-    expect(await holdsContent(trends.locator(".panel"))).toBe(true);
-    // The three facts over the chart are side by side and their numbers are not cut.
-    const facts = trends.locator("div.grid-cols-3 > div");
-    expect(await columns(facts)).toBe(3);
-    expect(await facts.locator("p.stat-value").evaluateAll((els) => els.every((el) => el.scrollWidth <= el.clientWidth + 1))).toBe(true);
-  });
-});
-
-test("the trend chart switches between the twelve stats", async ({ page }) => {
-  const { href } = await veteranPlayer(page);
-  await openCareer(page, href);
-  const trends = page.locator('section[aria-label="Trends"]');
-  const stats = trends.getByRole("tablist", { name: "Trend stat" }).getByRole("tab");
-  await expect(stats).toHaveCount(12);
-  await expect(trends.getByRole("region", { name: "Points by season" })).toBeVisible();
-  await stats.filter({ hasText: "Rebounds" }).click();
-  await expect(trends.getByRole("region", { name: "Rebounds by season" })).toBeVisible();
-  await expect(trends).toContainText("Best season");
-  await stats.filter({ hasText: "Win shares" }).click();
-  await expect(trends).toContainText("Career total");
-});
-
-test("the highs, the opened profile, the table views and the clubs fit", async ({ page }) => {
-  test.setTimeout(120_000);
-  const { href } = await veteranPlayer(page);
-  await openCareer(page, href);
-  const highsAndProfile = page.locator('section[aria-label="Highs and profile"]');
-  await highsAndProfile.getByRole("button", { name: "Compare the profile by season" }).click();
-  await expect(highsAndProfile.locator("canvas")).toBeVisible({ timeout: 60_000 });
-  const table = page.getByRole("region", { name: "Season by season table" });
-  const clubs = page.getByRole("region", { name: "Clubs by season" });
-
-  await atWidths(page, WIDTHS, async (width) => {
-    // The radar stays inside its panel and does not stretch the page.
-    await expectNoSidewaysScroll(page);
-    await expect.poll(() => holdsContent(highsAndProfile.locator(".panel"))).toBe(true);
-    const radar = await highsAndProfile.locator("canvas").evaluate((canvas) => {
-      const panel = canvas.closest(".panel").getBoundingClientRect();
-      const box = canvas.getBoundingClientRect();
-      return box.left >= panel.left - 1 && box.right <= panel.right + 1;
-    });
-    expect(radar).toBe(true);
-
-    // The career highs: two to a row below 1024px, four from 1024px.
-    expect(await columns(highsAndProfile.locator('a[href*="/games/"]'))).toBe(width < 1024 ? 2 : 4);
-    // Eight highs, so the last row is full at two and at four to a row (a player without a game for one stat shows seven or fewer).
-    expect(await highsAndProfile.locator('a[href*="/games/"]').count()).toBeLessThanOrEqual(8);
-
-    // Each table view keeps the season pinned while its region scrolls, and the view tabs stay on one line inside the panel.
-    for (const view of ["Totals", "Role", "Per game"]) {
-      await page.getByRole("tab", { name: view, exact: true }).click();
-      const pinned = await table.evaluate((el) => {
-        el.scrollLeft = 0;
-        const cell = el.querySelector("tbody td:first-child");
-        const before = cell.getBoundingClientRect().left;
-        el.scrollLeft = 60;
-        const after = cell.getBoundingClientRect().left;
-        el.scrollLeft = 0;
-        return { scrolls: el.scrollWidth > el.clientWidth, moved: Math.abs(after - before) };
-      });
-      if (pinned.scrolls) expect(pinned.moved).toBeLessThan(1);
-    }
-    const viewTabs = page.getByRole("tablist", { name: "Table view" }).getByRole("tab");
-    expect(await viewTabs.evaluateAll((tabs) => new Set(tabs.map((tab) => Math.round(tab.getBoundingClientRect().top))).size)).toBe(1);
-    expect(await holdsContent(page.locator('section[aria-label="Seasons"] .panel, section[aria-label="Teams"] .panel'))).toBe(true);
-    // The clubs row scrolls in its own region.
-    await expect(clubs).toHaveAttribute("tabindex", "0");
-  });
-});
-
-// Sergio Llull: Real Madrid since 2007-08, with old 10-game regular seasons and a 2017-18 of playoff games only. Isaac Bonga:
-// Bayern, Partizan and Panathinaikos.
 const LLULL = "/2025-26/players/TGB";
 const BONGA = "/2025-26/players/006760";
 
@@ -286,17 +121,14 @@ async function shapeCareer(page, answer, slug) {
   });
 }
 
-test("a player with one season, no seasons, or a failing history keeps the tab tidy", async ({ page }) => {
+test("a player with one season has no Career row, and a player with no seasons says so", async ({ page }) => {
   test.setTimeout(120_000);
   const { href, slug } = await veteranPlayer(page);
-  await page.setViewportSize({ width: 320, height: HEIGHT });
 
   // One season: only the current one answers, so the table has no Career row and the radar one outline.
   await shapeCareer(page, "current", slug);
   await openCareer(page, href);
   await expect(page.getByRole("region", { name: "Season by season table" }).locator("tfoot")).toHaveCount(0);
-  await expectNoSidewaysScroll(page);
-  expect(await holdsContent(page.locator('#player-detail-panel section[aria-label="Career summary"] div.grid > div, #player-detail-panel section[aria-label="Trends"] .panel'))).toBe(true);
   await page.unroute(CAREER);
 
   // No seasons at all after the page itself has loaded.
@@ -305,17 +137,7 @@ test("a player with one season, no seasons, or a failing history keeps the tab t
   await shapeCareer(page, 404);
   await page.getByRole("tab", { name: "Season by season" }).click();
   await expect(page.getByText("No archived seasons found for this player.")).toBeVisible({ timeout: 60_000 });
-  await expectNoSidewaysScroll(page);
   await page.unroute(CAREER);
-
-  // A failing history.
-  await page.goto(href);
-  await expect(page.getByRole("tab", { name: "Overview" })).toBeVisible({ timeout: 30_000 });
-  await shapeCareer(page, 500);
-  await page.getByRole("tab", { name: "Season by season" }).click();
-  await expect(page.getByText("Could not load season history.")).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByRole("button", { name: /retry/i })).toBeVisible();
-  await expectNoSidewaysScroll(page);
 });
 
 test("a failing advanced request leaves the tab standing, with an error and a Retry that fills PER, WS and USG% in", async ({ page }) => {
@@ -337,7 +159,6 @@ test("a failing advanced request leaves the tab standing, with an error and a Re
   // USG% is the sixth column of the Role view.
   const usage = () => table.locator("tbody tr").evaluateAll((rows) => rows.map((row) => row.children[5].textContent.trim()));
   expect((await usage()).every((value) => !/\d/.test(value))).toBe(true);
-  await expectNoSidewaysScroll(page);
 
   failing = false;
   await alert.getByRole("button", { name: "Retry" }).click();

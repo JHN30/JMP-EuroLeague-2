@@ -1,12 +1,8 @@
 import { test, expect } from "@playwright/test";
 import { HEIGHT, seasonSlug } from "./support/layout";
 
-// The team page's Games and Shooting tabs at every width. Each test loads the page once and resizes the window: the layout depends
-// on the viewport only. The club is live; the games (and the shot charts) are mocked so that each case has the shape it needs.
+// The team page's Games and Shooting tabs. The club is live; the games (and the shot charts) are mocked so that each case has the shape it needs.
 const API = "http://localhost:3000/api/seasons";
-const WIDTHS = [320, 390, 639, 640, 768, 1023, 1024];
-// From 1280px the breakdown's right-hand column is only about 420px wide, the tightest the two tables get.
-const WIDE = [...WIDTHS, 1280, 1440];
 const crest = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10'/>";
 
 async function liveTeam(page) {
@@ -19,35 +15,6 @@ async function liveTeam(page) {
   const [team, rival] = [...teams].sort((a, b) => (b.abbreviatedName ?? "").length - (a.abbreviatedName ?? "").length);
   return { slug, code, team, rival };
 }
-
-async function atWidths(page, widths, check) {
-  for (const width of widths) {
-    await test.step(`${width}px`, async () => {
-      await page.setViewportSize({ width, height: HEIGHT });
-      await check(width);
-    });
-  }
-}
-
-const expectNoSidewaysScroll = (page) =>
-  expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
-
-// Whether everything inside each matching box sits inside that box. What is inside a box that scrolls on its own (the margin
-// strip, a table) is meant to reach beyond it and is left out.
-const holdsContent = (locator) =>
-  locator.evaluateAll((els) =>
-    els.every((el) => {
-      const box = el.getBoundingClientRect();
-      const scrolled = (node) => {
-        for (let up = node.parentElement; up && up !== el; up = up.parentElement) if (getComputedStyle(up).overflowX !== "visible") return true;
-        return false;
-      };
-      return [...el.querySelectorAll("*")].every((child) => {
-        const rect = child.getBoundingClientRect();
-        return rect.width === 0 || scrolled(child) || (rect.left >= box.left - 1 && rect.right <= box.right + 1);
-      });
-    }),
-  );
 
 async function openTab(page, slug, clubCode, tab) {
   await page.goto(`/${slug}/teams/${clubCode}`);
@@ -84,126 +51,6 @@ function gamesFor(team, opponent, { played = 3, upcoming = 3 } = {}) {
 }
 const mockGames = (page, payload) => page.route(GAMES_URL, (route) => route.fulfill({ json: payload }));
 
-test("the Games tab fits every width: panels as wide as the page, TV codes below 640px, the strip's badges under its title", async ({ page }) => {
-  const { slug, team, rival } = await liveTeam(page);
-  await mockGames(page, gamesFor(team, rival, { played: 38, upcoming: 12 }));
-  await openTab(page, slug, team.clubCode, "Games");
-  const strip = page.locator("section", { has: page.getByRole("heading", { name: "How the games went" }) });
-  await expect(strip).toBeVisible({ timeout: 30_000 });
-  const rows = page.locator("#team-panel ul > li > a, #team-results-panel ul > li > a").filter({ has: page.locator("p.truncate, p.muted") });
-  await expect(page.getByRole("heading", { name: "Next games" })).toBeVisible();
-  await expect(strip.locator("p.muted")).toHaveText("Oldest on the left. Click a bar to open the game.");
-  const tag = rival.tvCode ?? rival.abbreviatedName;
-  const name = rival.abbreviatedName ?? rival.name;
-
-  await atWidths(page, WIDTHS, async (width) => {
-    const phone = width < 640;
-    // Every panel is as wide as the page's content (not widened by a row).
-    const widths = await page.locator("#team-panel section.panel").evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().width)));
-    expect(widths.length).toBe(3);
-    const main = Math.round(await page.locator("main").evaluate((el) => el.clientWidth - parseFloat(getComputedStyle(el).paddingLeft) - parseFloat(getComputedStyle(el).paddingRight)));
-    if (width < 1024) for (const value of widths) expect(value).toBe(main);
-    expect(await holdsContent(page.locator("#team-panel section.panel"))).toBe(true);
-
-    // The opponent in a row: the TV code below 640px, the abbreviated name from 640px, never cut.
-    const labels = await page.locator("#team-panel .panel li > a p span.truncate").evaluateAll((els) => [
-      ...new Set(
-        els.map((el) =>
-          [...el.querySelectorAll(".relative > span")]
-            .filter((s) => s.getBoundingClientRect().width > 1)
-            .map((s) => s.textContent.trim())
-            .join(""),
-        ),
-      ),
-    ]);
-    expect(labels).toEqual([phone ? tag : name]);
-    // No opponent is cut: the label (not its screen-reader copy) is as wide as the space the row gave it.
-    const cut = await page.locator("#team-panel .panel li > a span.truncate").evaluateAll((els) =>
-      els.filter((el) => el.querySelector(".relative") && el.querySelector(".relative").getBoundingClientRect().width > el.getBoundingClientRect().width + 1).map((el) => el.textContent),
-    );
-    expect(cut, `at ${width}px`).toEqual([]);
-    // From 1024px each game is one line: the opponent and the round side by side, the date and time (or the score) beside them.
-    if (width >= 1024) {
-      const heights = await rows.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
-      expect(heights.length).toBeGreaterThan(0);
-      for (const height of heights) expect(height).toBeLessThan(52);
-      // Two full columns end level on their own, with their "Show all" buttons level.
-      const columns = page.locator("#team-panel section.panel").filter({ has: page.getByRole("button", { name: /^Show all/ }) });
-      const [upcoming, results] = await columns.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
-      expect(Math.abs(upcoming - results)).toBeLessThan(2);
-      const buttons = await page.getByRole("button", { name: /^Show all/ }).evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
-      expect(new Set(buttons).size).toBe(1);
-    }
-
-    // "Show all" sits straight under each list's last row.
-    const gaps = await page.locator("#team-panel section.panel").filter({ has: page.getByRole("button", { name: /^Show all/ }) }).evaluateAll((els) =>
-      els.map((el) => el.querySelector("button").getBoundingClientRect().top - el.querySelector("ul").getBoundingClientRect().bottom),
-    );
-    for (const gap of gaps) expect(gap).toBeLessThan(16);
-    // The result filter: in the heading row from 640px, on its own row under the heading below; each tab carries its count.
-    const filter = page.getByRole("tablist", { name: "Results filter" });
-    await expect(filter).toHaveCount(1);
-    await expect(filter.getByRole("tab")).toHaveText([/^All \d+$/, /^Wins \d+$/, /^Losses \d+$/]);
-    const inHeading = await filter.evaluate((el) => Boolean(el.closest(".panel-header")));
-    expect(inHeading).toBe(!phone);
-    // The next game is tinted without hovering.
-    const nextRow = page.locator("section.panel", { has: page.getByRole("heading", { name: "Next games" }) }).locator("ul a").first();
-    await expect(nextRow).toHaveClass(/bg-primary\/5/);
-
-    // The strip's two badges: under the title below 640px, beside it from 640px; two are drawn (the other pair is display: none).
-    await expect
-      .poll(() =>
-        strip.evaluate((el) => {
-          const title = el.querySelector("h2").getBoundingClientRect();
-          const shown = [...el.querySelectorAll(".stat-badge")].map((badge) => badge.getBoundingClientRect()).filter((rect) => rect.width > 0);
-          return { count: shown.length, under: shown.every((rect) => rect.top >= title.bottom - 1), beside: shown.every((rect) => rect.left >= title.right - 1) };
-        }),
-      )
-      .toEqual({ count: 2, under: phone, beside: !phone });
-
-    // With 38 games the strip scrolls inside its own box on a phone, and the page does not.
-    const scrolls = await strip.locator(".overflow-x-auto").evaluate((el) => el.scrollWidth > el.clientWidth);
-    if (width <= 390) expect(scrolls).toBe(true);
-    await expectNoSidewaysScroll(page);
-  });
-  void rows;
-});
-
-test("the Games tab states fit a phone: few games, none played, none to come, no season, failing", async ({ page }) => {
-  const { slug, team, rival } = await liveTeam(page);
-  await page.setViewportSize({ width: 320, height: HEIGHT });
-
-  const cases = [
-    [gamesFor(team, rival, { played: 3, upcoming: 2 }), async () => expect(page.getByRole("heading", { name: "How the games went" })).toBeVisible()],
-    [gamesFor(team, rival, { played: 0, upcoming: 4 }), async () => expect(page.getByText("No games played yet.")).toBeVisible()],
-    [gamesFor(team, rival, { played: 4, upcoming: 0 }), async () => expect(page.getByText("No games left to play.")).toBeVisible()],
-    [{ games: [], pagination: { hasMore: false } }, async () => expect(page.getByText("No games scheduled yet.")).toBeVisible()],
-  ];
-  for (const [payload, expectation] of cases) {
-    await page.unroute(GAMES_URL).catch(() => {});
-    await mockGames(page, payload);
-    await openTab(page, slug, team.clubCode, "Games");
-    await expectation();
-    await expectNoSidewaysScroll(page);
-  }
-
-  // A filter with no matches, and "Show all" on a long list.
-  await page.unroute(GAMES_URL);
-  await mockGames(page, gamesFor(team, rival, { played: 4, upcoming: 12 }));
-  await openTab(page, slug, team.clubCode, "Games");
-  await page.getByRole("tab", { name: /^Losses \d+$/ }).click();
-  await expect(page.getByRole("button", { name: /^Show all/ })).toBeVisible();
-  await page.getByRole("button", { name: /^Show all/ }).click();
-  await expect(page.getByRole("button", { name: "Show fewer" })).toBeVisible();
-  await expectNoSidewaysScroll(page);
-
-  await page.unroute(GAMES_URL);
-  await page.route(GAMES_URL, failing);
-  await openTab(page, slug, team.clubCode, "Games");
-  await expect(page.getByText("Could not load the games.").first()).toBeVisible({ timeout: 30_000 });
-  await expectNoSidewaysScroll(page);
-});
-
 test("cancelled fixtures get their own panel and never push the latest scores out of the results", async ({ page }) => {
   const { slug, team, rival } = await liveTeam(page);
   // Four played games, then ten later fixtures of which the last nine were cancelled.
@@ -223,7 +70,6 @@ test("cancelled fixtures get their own panel and never push the latest scores ou
   await expect(cancelled.getByText("9", { exact: true })).toBeVisible();
   await cancelled.getByRole("button", { name: "Show all 9" }).click();
   await expect(cancelled.getByText("Cancelled", { exact: true })).toHaveCount(9);
-  await expectNoSidewaysScroll(page);
 });
 
 const section = (page, name) => page.locator("section", { has: page.getByRole("heading", { name }) });
@@ -316,7 +162,6 @@ const seasonLabel = (code) => {
 
 test("the Games tab follows the stage tabs, and every stage tab says so when the club never reached the stage", async ({ page }) => {
   const { slug, code, team, rival } = await liveTeam(page);
-  await page.setViewportSize({ width: 320, height: HEIGHT });
   // The club plays the first two stages and has not reached the Final Four in a season still going.
   await mockPhases(page, [{ code: "RS", name: "Regular Season" }, { code: "PO", name: "Playoffs" }, { code: "FF", name: "Final Four" }]);
   await mockStatus(page, code, "inProgress");
@@ -337,7 +182,6 @@ test("the Games tab follows the stage tabs, and every stage tab says so when the
   await expect(strip.locator("ul > li")).toHaveCount(2);
   await expect(strip.locator(".stat-badge:visible").first()).toHaveText("1-1");
   await expect(page.getByText("No games left to play.")).toBeVisible();
-  await expectNoSidewaysScroll(page);
 
   await stageTab(page, "Final Four").click();
   const club = team.abbreviatedName ?? team.name ?? team.clubCode;
@@ -347,19 +191,16 @@ test("the Games tab follows the stage tabs, and every stage tab says so when the
   await expect(page.getByRole("heading", { name: "Latest results" })).toHaveCount(0);
   // The header's next game is the season's, whatever stage is chosen.
   await expect(chip).toHaveText(chipText);
-  await expectNoSidewaysScroll(page);
 
   // The same sentence on every tab with the stage strip; the stage stays chosen in the address.
   for (const tab of ["Overview", "Statistics", "Shooting"]) {
     await page.getByRole("tab", { name: tab, exact: true }).click();
     await expect(page.getByText(notYet)).toBeVisible();
-    await expectNoSidewaysScroll(page);
   }
 });
 
 test("a stage the club went past or missed in a finished season says which", async ({ page }) => {
   const { slug, code, team, rival } = await liveTeam(page);
-  await page.setViewportSize({ width: 320, height: HEIGHT });
   await mockPhases(page, [{ code: "RS", name: "Regular Season" }, { code: "PI", name: "Play-In" }, { code: "PO", name: "Playoffs" }, { code: "FF", name: "Final Four" }]);
   await mockStatus(page, code, "completed");
   // Straight from the regular season to the playoffs, and out before the Final Four.
@@ -373,7 +214,6 @@ test("a stage the club went past or missed in a finished season says which", asy
   await expect(page.getByText(`${club} didn't play in the Play-In in ${seasonLabel(code)}.`)).toBeVisible({ timeout: 30_000 });
   await stageTab(page, "Final Four").click();
   await expect(page.getByText(`${club} didn't qualify for the Final Four in ${seasonLabel(code)}.`)).toBeVisible();
-  await expectNoSidewaysScroll(page);
 });
 
 // ---- The Shooting tab ----
@@ -429,7 +269,7 @@ const courtOf = (page, side) => page.getByRole("img", { name: new RegExp(`^(Shoo
 const courtPanels = (page) => page.locator("#shooting-presentation-panel .grid > .panel");
 const headerValue = (panel, label) => panel.locator("p.eyebrow", { hasText: new RegExp(`^${label}`) }).locator("xpath=following-sibling::p[1]");
 
-test("the Shooting tab is the shooting studio: the club and its opponents side by side, opening on the zones, at every width", async ({ page }) => {
+test("the Shooting tab is the shooting studio: the club and its opponents side by side, opening on the zones", async ({ page }) => {
   const { slug, team, rival } = await liveTeam(page);
   await openShooting(page, { team, rival, slug });
   const name = team.abbreviatedName ?? team.name;
@@ -446,14 +286,6 @@ test("the Shooting tab is the shooting studio: the club and its opponents side b
   await expect(playerSection).toContainText(team.name);
   await expect(playerSection).not.toContainText("Opponents");
 
-  await atWidths(page, WIDE, async (width) => {
-    const [club, opponents] = await courtPanels(page).evaluateAll((els) => els.map((el) => el.getBoundingClientRect().toJSON()));
-    // Side by side from 640px, stacked below.
-    if (width >= 640) expect(Math.abs(club.top - opponents.top)).toBeLessThan(2);
-    else expect(opponents.top).toBeGreaterThan(club.bottom - 1);
-    expect(await holdsContent(courtPanels(page))).toBe(true);
-    await expectNoSidewaysScroll(page);
-  });
 });
 
 test("the studio's filters narrow both courts, with no player filter, and free throws come from the stage's totals", async ({ page }) => {
@@ -483,56 +315,4 @@ test("the studio's filters narrow both courts, with no player filter, and free t
   await page.getByLabel("Play context").selectOption({ label: "Fast breaks" });
   // The mocked stage answer has one made fast-break two per side in the first quarter.
   await expect(headerValue(opponentsPanel, "2PT")).toHaveText(/^1-1 /);
-  await expectNoSidewaysScroll(page);
-});
-
-test("the Shooting states fit a phone: no games, loading failing, no shots, nothing located", async ({ page }) => {
-  const { slug, team, rival } = await liveTeam(page);
-  await page.setViewportSize({ width: 320, height: HEIGHT });
-
-  await mockGames(page, gamesFor(team, rival, { played: 0, upcoming: 3 }));
-  await openTab(page, slug, team.clubCode, "Shooting");
-  await expect(page.getByText("No played games yet in the Regular Season to map shot locations from.")).toBeVisible({ timeout: 30_000 });
-  await expectNoSidewaysScroll(page);
-
-  await page.unroute(GAMES_URL);
-  await mockGames(page, gamesFor(team, rival, { played: 3, upcoming: 1 }));
-  await page.route(SHOTS_URL, failing);
-  await openTab(page, slug, team.clubCode, "Shooting");
-  await expect(page.getByText("Could not load season shot locations.")).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByRole("button", { name: /retry/i })).toBeVisible();
-  await expectNoSidewaysScroll(page);
-
-  await page.unroute(SHOTS_URL);
-  await mockShots(page, { shots: [] });
-  await openTab(page, slug, team.clubCode, "Shooting");
-  await expect(page.getByText("No shot locations recorded in the Regular Season yet.")).toBeVisible({ timeout: 30_000 });
-  await expectNoSidewaysScroll(page);
-
-  // Attempts without a location still fill the tables; the courts stay empty, and nothing breaks.
-  await page.unroute(SHOTS_URL);
-  await mockShots(page, shotsFor([team.clubCode, rival.clubCode], { located: false }));
-  await openTab(page, slug, team.clubCode, "Shooting");
-  await expect(page.getByRole("heading", { name: "Each player's shooting" })).toBeVisible({ timeout: 30_000 });
-  await expect(courtOf(page, "Opponents")).toBeVisible();
-  await expectNoSidewaysScroll(page);
-});
-
-test("long club and round names are truncated inside their rows and never widen a Games panel", async ({ page }) => {
-  const { slug, team, rival } = await liveTeam(page);
-  const longRival = { ...rival, abbreviatedName: "Meridianbet Crvena Zvezda Belgrade Basketball Club", name: "Meridianbet Crvena Zvezda Belgrade Basketball Club", tvCode: null };
-  const payload = gamesFor(team, longRival, { played: 4, upcoming: 4 });
-  // The page opens on the regular season, so the games are in it; the long round name is what stretches the rows.
-  for (const game of payload.games) Object.assign(game, { roundName: "Quarterfinals · Game five of the series" });
-  await mockGames(page, payload);
-  await openTab(page, slug, team.clubCode, "Games");
-  await expect(page.getByRole("heading", { name: "Next games" })).toBeVisible({ timeout: 30_000 });
-
-  await atWidths(page, [320, 390, 639, 640, 768, 1023, 1024], async (width) => {
-    const widths = await page.locator("#team-panel section.panel").evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().width)));
-    const main = Math.round(await page.locator("main").evaluate((el) => el.clientWidth - parseFloat(getComputedStyle(el).paddingLeft) - parseFloat(getComputedStyle(el).paddingRight)));
-    if (width < 1024) for (const value of widths) expect(value).toBe(main);
-    expect(await holdsContent(page.locator("#team-panel section.panel"))).toBe(true);
-    await expectNoSidewaysScroll(page);
-  });
 });

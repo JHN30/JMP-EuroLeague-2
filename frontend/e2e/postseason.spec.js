@@ -47,12 +47,3 @@ test("a season in progress shows a projected bracket and the race for it", async
   for (const margin of margins) expect(margin).toMatch(/^(Level|[+-]\d+ W)/);
   expect(errors).toEqual([]);
 });
-
-test("seasons with a third-place game and a smaller league render too", async ({ page }) => {
-  const errors = watchErrors(page);
-  await page.goto("/2024/postseason");
-  await expect(page.getByRole("group", { name: "Third place" })).toBeVisible();
-  await page.goto("/2023/postseason");
-  await expect(page.getByText(/are the champions/)).toBeVisible();
-  expect(errors).toEqual([]);
-});

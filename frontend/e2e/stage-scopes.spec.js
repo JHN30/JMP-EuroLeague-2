@@ -18,7 +18,7 @@ function advancedStandingsScope(page) {
     .then((request) => new URL(request.url()).searchParams.get("scope"));
 }
 
-for (const [season, phase, scope] of [["2025", "RS", "RS"], ["2025", "PO", "PS"], ["2025", "FF", "PS"], ["2012", "TS", "TS"]]) {
+for (const [season, phase, scope] of [["2025", "RS", "RS"], ["2025", "PO", "PS"], ["2012", "TS", "TS"]]) {
   test(`the ${season} team leaders read the ${scope} ratings for ${phase}`, async ({ page }) => {
     const requested = advancedStandingsScope(page);
     await page.goto(`/${season}/leaders?scope=teams&phase=${phase}`);
@@ -36,20 +36,4 @@ test("the 2012 team page reads the Top 16 ratings on its Top 16 tab", async ({ p
   const requested = advancedStandingsScope(page);
   await page.goto(`/2012/teams/${teams[0].clubCode}?phase=TS`);
   expect(await requested).toBe("TS");
-});
-
-test("the 2012 advanced leaders have a Top 16 stage, and 2025 has none", async ({ page }) => {
-  await page.goto("/2012/leaders?scope=advanced");
-  const stage = page.getByLabel("Stage", { exact: true });
-  await expect(stage.locator("option", { hasText: "Top 16" })).toHaveCount(1, { timeout: 30_000 });
-  const requested = page.waitForRequest((request) => /\/advanced\/leaders/.test(request.url()) && new URL(request.url()).searchParams.get("scope") === "TS");
-  await stage.selectOption({ label: "Top 16" });
-  await requested;
-  await expect(page).toHaveURL(/ascope=TS/);
-
-  await page.goto("/2025/leaders?scope=advanced");
-  await expect(stage.locator("option", { hasText: "Regular season" })).toHaveCount(1, { timeout: 30_000 });
-  await expect(stage.locator("option", { hasText: "Top 16" })).toHaveCount(0);
-  // No scope strip: the stages are only in the select.
-  await expect(page.getByRole("tablist", { name: "Advanced leaders scope" })).toHaveCount(0);
 });

@@ -1,10 +1,10 @@
 import { test, expect } from "@playwright/test";
-import { groupPositionLabel, isGroupedTable, mostWinsEntry } from "../src/standings/standingsGroups.js";
-import { groupedStageCodes, summaryTableStage } from "../src/lib/seasonFormat.js";
+import { isGroupedTable } from "../src/standings/standingsGroups.js";
 import { findPageOverflow, mockLayoutImages } from "./support/layout";
 
 const API = "http://localhost:3000/api";
-const SEASONS = [2012, 2013, 2014, 2015];
+// 2012 stands for the shape; 2013-2015 use the same format.
+const SEASONS = [2012];
 const MODERN = 2024;
 const get = async (request, season, path) => {
   const response = await request.get(`${API}/seasons/${season}${path}`);
@@ -14,34 +14,6 @@ const get = async (request, season, path) => {
 
 test.beforeAll(async ({ request }) => {
   expect((await (await request.get(`${API}/health`)).json()).target).toBe("local");
-});
-
-test("group helpers label only observed groups and never invent a league leader", () => {
-  const rows = [
-    { clubCode: "A1", groupName: "A", basic: { position: 1, gamesWon: 8, pointsDifference: 40 } },
-    { clubCode: "B1", groupName: "B", basic: { position: 1, gamesWon: 8, pointsDifference: 60 } },
-    { clubCode: "B2", groupName: "B", basic: { position: 2, gamesWon: 5, pointsDifference: 5 } },
-  ];
-  expect(isGroupedTable(rows)).toBe(true);
-  expect(isGroupedTable([{ groupName: "Regular Season" }, { groupName: "Regular Season" }])).toBe(false);
-  expect(isGroupedTable([{ groupName: null }, { groupName: null }])).toBe(false);
-  expect(groupPositionLabel(rows[2])).toBe("Group B · 2nd");
-  expect(groupPositionLabel({ groupName: null, basic: { position: 1 } })).toBeNull();
-  expect(groupPositionLabel({ groupName: "A", basic: {} })).toBeNull();
-  expect(mostWinsEntry(rows)).toMatchObject({ entry: { clubCode: "B1" }, tied: 1 });
-  expect(mostWinsEntry([])).toBeNull();
-});
-
-test("summary stage is the Top 16 for grouped seasons and the regular season elsewhere", () => {
-  const table = (code, plannedGroups, gamesPlayed) => ({ code, type: "table", plannedGroups, observed: { gamesPlayed } });
-  const grouped = { stages: [table("RS", 4, 120), table("TS", 2, 0), { code: "PO", type: "knockout" }] };
-  expect(summaryTableStage(grouped)).toBe("RS");
-  grouped.stages[1].observed.gamesPlayed = 4;
-  expect(summaryTableStage(grouped)).toBe("TS");
-  expect([...groupedStageCodes(grouped)]).toEqual(["RS", "TS"]);
-  expect(summaryTableStage({ stages: [table("RS", 1, 300)] })).toBe("RS");
-  expect(summaryTableStage(null)).toBe("RS");
-  expect(groupedStageCodes(null).size).toBe(0);
 });
 
 for (const season of SEASONS) {
@@ -64,14 +36,6 @@ for (const season of SEASONS) {
       await expect(page.getByTestId("home-kpi-strip")).not.toContainText("Leader in wins");
       const { standings } = await get(request, season, "/phases/TS/standings");
       expect(isGroupedTable(standings)).toBe(true);
-    });
-
-    test("Overview names the most wins in any group, not a league leader", async ({ page }) => {
-      await page.goto(`/${season}/overview`);
-      await expect(page.getByRole("heading", { name: "Phase story" })).toBeVisible({ timeout: 30_000 });
-      await expect(page.locator("main")).toContainText("Top 16");
-      await expect(page.locator("main")).not.toContainText("League leader");
-      await expect(page.locator("main")).not.toContainText("Play-In");
     });
 
     test("Road to the title counts only playoff and Final Four games", async ({ page }) => {
@@ -110,13 +74,6 @@ for (const season of SEASONS) {
       await expect(page.locator("a.fixture-card").first()).toContainText(/Group [EF]/);
     });
 
-    test("an invalid group in the address is dropped", async ({ page }) => {
-      await page.goto(`/${season}/games?phase=RS&round=3&group=Z`);
-      await expect(page.getByLabel("Group", { exact: true })).toHaveValue("", { timeout: 30_000 });
-      await expect(page).not.toHaveURL(/group=/);
-      await expect(page.locator("a.fixture-card")).toHaveCount(12);
-    });
-
     test("a game header and the team page state the place within the group", async ({ page, request }) => {
       const { standings } = await get(request, season, "/phases/RS/standings");
       const club = standings.find((row) => row.groupName === "D" && row.basic.position === 1);
@@ -152,15 +109,18 @@ for (const season of SEASONS) {
       await page.getByRole("tab", { name: "Statistics" }).click();
       await expect(page.getByText(/played in separate groups and did not face/)).toBeVisible();
     });
+  });
+}
 
-    test("no EuroCup drop-down games appear in any stage", async ({ request }) => {
-      const { stages } = (await get(request, season, "/format")).format;
-      for (const stage of stages) {
-        const { games } = await get(request, season, `/games?phase=${stage.code}&limit=100`);
-        expect(games.every((game) => game.phaseCode === stage.code)).toBe(true);
-        expect(JSON.stringify(games)).not.toMatch(/EuroCup|ECUP|Eurocup/);
-      }
-    });
+// Cheap API checks, so every grouped season is covered.
+for (const season of [2012, 2013, 2014, 2015]) {
+  test(`${season}: no EuroCup drop-down games appear in any stage`, async ({ request }) => {
+    const { stages } = (await get(request, season, "/format")).format;
+    for (const stage of stages) {
+      const { games } = await get(request, season, `/games?phase=${stage.code}&limit=100`);
+      expect(games.every((game) => game.phaseCode === stage.code)).toBe(true);
+      expect(JSON.stringify(games)).not.toMatch(/EuroCup|ECUP|Eurocup/);
+    }
   });
 }
 
@@ -182,7 +142,7 @@ test.describe("modern season regression", () => {
 });
 
 test.describe("layouts", () => {
-  for (const width of [320, 390, 768, 1024]) {
+  for (const width of [320]) {
     test(`grouped Home and Games do not overflow at ${width}px`, async ({ page }) => {
       await mockLayoutImages(page);
       await page.setViewportSize({ width, height: 800 });

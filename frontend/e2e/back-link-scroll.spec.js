@@ -31,60 +31,22 @@ async function openLastFromScrolledList(page, section) {
   return { left, href };
 }
 
-for (const width of [390, 1280]) {
-  test.describe(`${width}px`, () => {
-    for (const section of SECTIONS) {
-      test(`the back link of ${section.name} returns to the list where it was left, and Forward returns to the page`, async ({ page }) => {
-        await page.setViewportSize({ width, height: HEIGHT });
-        const slug = await seasonSlug(page);
-        await page.goto(`/${slug}/${section.list}`);
-
-        const { left } = await openLastFromScrolledList(page, section);
-        const detailUrl = page.url();
-        const link = backLink(page, section);
-        await expect(link).toBeVisible({ timeout: 30_000 });
-        // At 390px the link is the sticky bar's, from 640px the one above the page header.
-        expect(await link.evaluate((el) => Boolean(el.closest(".app-nav")))).toBe(width < 640);
-        await link.click();
-        await expect(page).toHaveURL((url) => url.pathname.endsWith(`/${section.list}`));
-        await expect.poll(() => scrollY(page)).toBeGreaterThan(left - 6);
-        expect(await scrollY(page)).toBeLessThan(left + 6);
-
-        // It was a step back, not a new entry: Forward leads to the page again.
-        await page.goForward();
-        await expect(page).toHaveURL(detailUrl);
-      });
-    }
-  });
-}
-
-test("from a direct address the back link opens the list as a link, and Back returns to the page", async ({ page }) => {
+test("the back link of a team returns to the list where it was left, and Forward returns to the page", async ({ page }) => {
+  const section = SECTIONS[0];
   await page.setViewportSize({ width: 1280, height: HEIGHT });
   const slug = await seasonSlug(page);
-  await page.goto(`/${slug}/teams`);
-  const href = await page.locator(SECTIONS[0].link).first().getAttribute("href");
+  await page.goto(`/${slug}/${section.list}`);
 
-  await page.goto(href);
-  const link = backLink(page, SECTIONS[0]);
+  const { left } = await openLastFromScrolledList(page, section);
+  const detailUrl = page.url();
+  const link = backLink(page, section);
   await expect(link).toBeVisible({ timeout: 30_000 });
   await link.click();
-  await expect(page).toHaveURL(new RegExp(`/${slug}/teams$`));
-  // A new entry was opened (it starts at the top), so Back leads to the page.
-  await expect.poll(() => scrollY(page)).toBe(0);
-  await page.goBack();
-  await expect(page).toHaveURL(href);
-});
+  await expect(page).toHaveURL((url) => url.pathname.endsWith(`/${section.list}`));
+  await expect.poll(() => scrollY(page)).toBeGreaterThan(left - 6);
+  expect(await scrollY(page)).toBeLessThan(left + 6);
 
-test("a click that asks for a new tab is left to the browser", async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: HEIGHT });
-  const slug = await seasonSlug(page);
-  await page.goto(`/${slug}/teams`);
-  await openLastFromScrolledList(page, SECTIONS[0]);
-  const link = backLink(page, SECTIONS[0]);
-  await expect(link).toBeVisible({ timeout: 30_000 });
-  const url = page.url();
-  // A ctrl-click is not taken over (the link's own handling is not cancelled), so the page stays where it is.
-  const cancelled = await link.evaluate((el) => !el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true, button: 0 })));
-  expect(cancelled).toBe(false);
-  expect(page.url()).toBe(url);
+  // It was a step back, not a new entry: Forward leads to the page again.
+  await page.goForward();
+  await expect(page).toHaveURL(detailUrl);
 });

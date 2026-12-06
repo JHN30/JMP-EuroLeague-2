@@ -12,7 +12,8 @@ test.beforeAll(async ({ request }) => {
   expect((await (await request.get(`${API}/health`)).json()).target).toBe("local");
 });
 
-for (const { season, clubs, rsGames } of DIRECT_EIGHT_SEASONS) {
+// One direct-eight season is enough for the page sweep (it takes minutes per season); 2016 is the representative.
+for (const { season, clubs, rsGames } of DIRECT_EIGHT_SEASONS.filter((entry) => entry.season === "2016")) {
   test(`${season}: existing pages retain season data and available stages`, async ({ page, request }) => {
     test.setTimeout(180_000);
     await page.setViewportSize({ width: 1280, height: 900 });

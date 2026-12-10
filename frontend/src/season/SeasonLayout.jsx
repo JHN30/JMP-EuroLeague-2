@@ -55,6 +55,7 @@ function pageSkeleton(pathname) {
 import { BackTargetContext } from "../lib/backTarget";
 import { isPlainClick, useBackLinkClick } from "../lib/historyTrail";
 import RouteErrorBoundary from "../ErrorBoundary";
+import SiteFooter from "../lib/SiteFooter";
 import { THEMES } from "../lib/useThemePreference";
 import { useDefaultSeasonCode } from "./useDefaultSeasonCode";
 import SeasonSelector from "./SeasonSelector";
@@ -156,7 +157,7 @@ export default function SeasonLayout({ themePreference }) {
 
   return (
     <BackTargetContext.Provider value={setBackTarget}>
-      <div className="min-h-screen">
+      <div className="flex min-h-screen flex-col">
         <a href="#main-content" className="skip-link">
           Skip to main content
         </a>
@@ -201,7 +202,7 @@ export default function SeasonLayout({ themePreference }) {
           </div>
           <NavBar />
         </header>
-        <main id="main-content" tabIndex={-1} className="p-3 outline-none sm:p-5 lg:p-8">
+        <main id="main-content" tabIndex={-1} className="min-w-0 flex-1 p-3 outline-none sm:p-5 lg:p-8">
           {seasonSlug(seasonCode) === "2021" && location.pathname.split("/")[2] === "home" && (
             <aside aria-labelledby="season-data-caveat" className="panel mb-6 border-t-2 border-t-primary p-4 text-sm sm:p-5">
               <h2 id="season-data-caveat" className="subhead mb-2">2021-22 season: data caveat</h2>
@@ -221,6 +222,7 @@ export default function SeasonLayout({ themePreference }) {
             </Suspense>
           </RouteErrorBoundary>
         </main>
+        <SiteFooter />
       </div>
     </BackTargetContext.Provider>
   );

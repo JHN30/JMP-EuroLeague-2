@@ -870,6 +870,23 @@ button {
   scroll-margin-top: calc(var(--app-nav-height) + 1rem);
 }
 
+.site-footer {
+  border-top: 1px solid var(--color-base-300);
+}
+
+/* Sticky rather than fixed: it stays at the bottom of the window while the page scrolls, and at the end of the page it takes
+   its own space, so it never hides the last of the content or the footer. Above page content (up to 20), below the header (30)
+   whose layer holds the phone menu. */
+.cookie-banner {
+  position: sticky;
+  bottom: 0;
+  z-index: 25;
+  padding-bottom: env(safe-area-inset-bottom);
+  background: var(--color-base-100);
+  border-top: 1px solid var(--color-base-300);
+  box-shadow: 0 -4px 16px -8px color-mix(in srgb, var(--color-base-content) 30%, transparent);
+}
+
 .brand-mark {
   width: 1.6rem;
   height: 1.6rem;

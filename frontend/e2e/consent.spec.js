@@ -1,0 +1,121 @@
+import { test, expect } from "@playwright/test";
+
+// The default storage carries a "rejected" answer (playwright.config.js); these specs start from a first visit.
+test.use({ storageState: { cookies: [], origins: [] } });
+
+// Google is never contacted: the tag request is counted and answered with an empty script.
+async function trackAnalytics(page) {
+  const requests = [];
+  await page.route(/googletagmanager\.com|google-analytics\.com/, (route) => {
+    requests.push(route.request().url());
+    return route.fulfill({ status: 200, contentType: "text/javascript", body: "" });
+  });
+  return requests;
+}
+
+const banner = (page) => page.getByRole("region", { name: "Cookie consent" });
+
+test("loads no analytics before a choice, and none after Reject", async ({ page }) => {
+  const analytics = await trackAnalytics(page);
+  await page.goto("/2025/standings");
+  await expect(banner(page)).toBeVisible();
+  expect(analytics).toHaveLength(0);
+
+  await banner(page).getByRole("button", { name: "Reject" }).click();
+  await expect(banner(page)).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole("contentinfo")).toBeVisible();
+  await expect(banner(page)).toHaveCount(0);
+  expect(analytics).toHaveLength(0);
+});
+
+test("loads the Google tag once after Accept and again on the next visit", async ({ page }) => {
+  const analytics = await trackAnalytics(page);
+  await page.goto("/2025/standings");
+  await banner(page).getByRole("button", { name: "Accept" }).click();
+  await expect(banner(page)).toHaveCount(0);
+  await expect.poll(() => analytics.length).toBe(1);
+  expect(analytics[0]).toContain("gtag/js?id=G-Q1XY6JTPWF");
+
+  await page.reload();
+  await expect(page.getByRole("contentinfo")).toBeVisible();
+  await expect(banner(page)).toHaveCount(0);
+  await expect.poll(() => analytics.length).toBe(2);
+});
+
+test("Cookie settings reopens the banner, and Reject after Accept deletes the GA cookies", async ({ page, context }) => {
+  const analytics = await trackAnalytics(page);
+  await page.goto("/2025/standings");
+  await banner(page).getByRole("button", { name: "Accept" }).click();
+  await expect.poll(() => analytics.length).toBe(1);
+  // The stubbed tag sets no cookies, so the ones GA would have set are added by hand.
+  await context.addCookies([
+    { name: "_ga", value: "GA1.1.1.1", domain: "localhost", path: "/" },
+    { name: "_ga_Q1XY6JTPWF", value: "GS1.1.1", domain: "localhost", path: "/" },
+  ]);
+
+  await page.getByRole("contentinfo").getByRole("button", { name: "Cookie settings" }).click();
+  await expect(banner(page)).toContainText("You currently allow analytics cookies.");
+  await expect(banner(page)).toBeFocused();
+  analytics.length = 0;
+  const reloaded = page.waitForEvent("load");
+  await banner(page).getByRole("button", { name: "Reject" }).click();
+  await reloaded;
+
+  await expect(page.getByRole("contentinfo")).toBeVisible();
+  await expect(banner(page)).toHaveCount(0);
+  expect((await context.cookies()).filter((cookie) => cookie.name.startsWith("_ga"))).toEqual([]);
+  expect(analytics).toHaveLength(0);
+});
+
+test("asks again, without loading analytics, when the stored answer is over a year old", async ({ page }) => {
+  const analytics = await trackAnalytics(page);
+  await page.goto("/privacy");
+  await page.evaluate(() => {
+    const at = new Date(Date.now() - 400 * 24 * 60 * 60 * 1000).toISOString();
+    window.localStorage.setItem("analytics-consent", JSON.stringify({ choice: "accepted", at }));
+  });
+  await page.reload();
+  await expect(banner(page)).toBeVisible();
+  await expect(banner(page)).not.toBeFocused();
+  expect(analytics).toHaveLength(0);
+});
+
+test("clears GA cookies left from before consent was asked, and Reject clears them without GA loaded", async ({ page, context }) => {
+  await trackAnalytics(page);
+  const gaCookies = async () => (await context.cookies()).filter((cookie) => cookie.name.startsWith("_ga"));
+  const seedGaCookies = () =>
+    context.addCookies([
+      { name: "_ga", value: "GA1.1.1.1", domain: "localhost", path: "/" },
+      { name: "_ga_Q1XY6JTPWF", value: "GS1.1.1", domain: "localhost", path: "/" },
+    ]);
+
+  // Cookies the old always-on tag set, on a visitor who has not answered yet: gone once the page loads.
+  await seedGaCookies();
+  await page.goto("/2025/standings");
+  await expect(banner(page)).toBeVisible();
+  expect(await gaCookies()).toEqual([]);
+
+  await seedGaCookies();
+  await banner(page).getByRole("button", { name: "Reject" }).click();
+  await expect(banner(page)).toHaveCount(0);
+  expect(await gaCookies()).toEqual([]);
+});
+
+test("the privacy page keeps its address and shows the footer, as do season pages and the 404 page", async ({ page }) => {
+  await trackAnalytics(page);
+  await page.goto("/2025/standings");
+  const footer = page.getByRole("contentinfo");
+  await expect(footer).toContainText("not affiliated with or endorsed by Euroleague Basketball");
+  await expect(footer.getByRole("link", { name: "Contact" })).toHaveAttribute("href", "mailto:contact@jmpeuroleague.com");
+
+  await footer.getByRole("link", { name: "Privacy" }).click();
+  await expect(page).toHaveURL(/\/privacy$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Privacy" })).toBeVisible();
+  await expect(page).toHaveTitle("Privacy | JMP EuroLeague");
+  await expect(page.getByRole("contentinfo")).toBeVisible();
+
+  await page.goto("/2025/no-such-page/extra/parts");
+  await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
+  await expect(page.getByRole("contentinfo")).toBeVisible();
+});

@@ -7,6 +7,17 @@ export default defineConfig({
   use: {
     baseURL: "http://localhost:5173",
     trace: "on-first-retry",
+    // A stored "rejected" answer keeps the cookie banner off the pages the specs click and Google Analytics unloaded.
+    // consent.spec.js starts from empty storage instead.
+    storageState: {
+      cookies: [],
+      origins: [
+        {
+          origin: "http://localhost:5173",
+          localStorage: [{ name: "analytics-consent", value: JSON.stringify({ choice: "rejected", at: new Date().toISOString() }) }],
+        },
+      ],
+    },
   },
   projects: [
     { name: "chromium", use: { ...devices["Desktop Chrome"] } },

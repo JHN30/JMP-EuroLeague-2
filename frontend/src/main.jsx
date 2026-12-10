@@ -11,6 +11,9 @@ import "@fontsource/barlow-condensed/700.css";
 import "./index.css";
 import App from "./App.jsx";
 import LazyMotionFeatures from "./lib/LazyMotionFeatures";
+import { applyStoredConsent } from "./lib/analyticsConsent";
+
+applyStoredConsent();
 
 // A deploy replaces the script files, so a tab opened before it can ask for a page's old file and get a 404. Reloading fetches
 // the current index.html with the new names. The time of the last such reload is kept so a file that is still missing right

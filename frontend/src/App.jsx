@@ -1,8 +1,9 @@
-import { lazy } from "react";
+import { lazy, Suspense } from "react";
 import { MotionConfig } from "motion/react";
 import { Navigate, Route, Routes, useLocation } from "react-router";
 import SeasonLayout from "./season/SeasonLayout";
 import AsyncState from "./lib/AsyncState";
+import CookieBanner from "./lib/CookieBanner";
 import ScrollToTop from "./lib/ScrollToTop";
 import NotFoundPage from "./NotFoundPage";
 import { useDefaultSeasonCode } from "./season/useDefaultSeasonCode";
@@ -28,6 +29,7 @@ const ComparisonsPage = lazy(() => import("./comparisons/ComparisonsPage"));
 const HeadToHeadPage = lazy(() => import("./comparisons/HeadToHeadPage"));
 const RecordsPage = lazy(() => import("./records/RecordsPage"));
 const PostseasonPage = lazy(() => import("./postseason/PostseasonPage"));
+const PrivacyPage = lazy(() => import("./PrivacyPage"));
 
 // An old address sent on to the page's current one, keeping the query string (a shared comparison or leaderboard link) and the hash.
 function RedirectTo({ to, relative = "path" }) {
@@ -65,6 +67,15 @@ function App() {
         <ScrollToTop />
         <Routes>
           <Route path="/" element={<DefaultSeasonRedirect />} />
+          {/* Before the season routes, so "privacy" isn't read as a season and redirected. */}
+          <Route
+            path="/privacy"
+            element={
+              <Suspense fallback={<AsyncState status="loading" label="Loading page" fullScreen />}>
+                <PrivacyPage />
+              </Suspense>
+            }
+          />
           <Route path="/:seasonCode" element={<SeasonLayout themePreference={themePreference} />}>
             <Route index element={<RedirectTo to="home" relative="route" />} />
             <Route path="home" element={<Dashboard />} />
@@ -89,6 +100,7 @@ function App() {
           </Route>
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
+        <CookieBanner />
       </div>
     </MotionConfig>
   );

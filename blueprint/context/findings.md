@@ -78,3 +78,27 @@
 **Why it matters:** The shared component moves focus to a `tabpanel` but does not give it an accessible name or reference the active tab. Screen-reader users can lose the context of the panel they just opened.
 **Suggested fix:** Use panel-scoped tab IDs and label each shared panel from its active tab.
 **Resolution:**
+
+### F-23 [P3] open - Withdrawing consent in one tab leaves Google Analytics running in other open tabs
+
+**File:** frontend/src/lib/analyticsConsent.js:88
+**Found:** 2026-12-10 by /audit independent (scope: current; lenses: quality, security, performance, tests)
+**Why it matters:** The consent state is read from `localStorage` once per page load and nothing listens for changes. A visitor who accepted, has a second tab open with gtag.js loaded, and clicks Reject in the first tab gets the cookies deleted and that tab reloaded, but the second tab keeps sending page views to Google on every in-app navigation and writes the `_ga` cookies back. The privacy page (PrivacyPage.jsx:82) says withdrawal "stops Google Analytics and deletes its cookies". It needs several open tabs, so P3.
+**Suggested fix:** Add a `storage` event listener in the consent module: when `analytics-consent` changes away from "accepted" in another tab and GA is loaded here, set `ga-disable-<id>`, delete the cookies, and reload (or update the state so the banner shows the current answer). No current requirement lost.
+**Resolution:**
+
+### F-24 [P3] open - Answering the banner drops keyboard focus to the start of the document
+
+**File:** frontend/src/lib/CookieBanner.jsx:20
+**Found:** 2026-12-10 by /audit independent (scope: current; lenses: quality, security, performance, tests)
+**Why it matters:** Accept and Reject unmount the banner while the clicked button has focus, so focus falls back to `<body>`. A keyboard or screen-reader user who opened Cookie settings from the footer, or tabbed to the first-visit banner, then has to start again from the top of the page. The focused banner region also has `outline-none`, so a sighted keyboard user gets no visible cue where focus went when Cookie settings opens it.
+**Suggested fix:** Remember the element that had focus when `openCookieSettings` ran and return focus to it on close (fall back to `#main-content` for the first-visit banner when focus was inside it). Show a focus outline on the region, or focus its first button instead. No current requirement lost.
+**Resolution:**
+
+### F-25 [P3] open - The privacy page's list of what the browser stores without consent leaves out session storage
+
+**File:** frontend/src/PrivacyPage.jsx:101
+**Found:** 2026-12-10 by /audit independent (scope: current; lenses: quality, security, performance, tests)
+**Why it matters:** The section "What your browser stores without consent" names only the theme and the consent answer in local storage. The site also writes `chunk-reload-at` (frontend/src/main.jsx:29) and `motion-features-reload` (frontend/src/lib/LazyMotionFeatures.jsx:19) to session storage. Both are strictly necessary, so no consent is needed, but the section reads as a complete list and the user asked for wording that matches what the code does.
+**Suggested fix:** Add one sentence, for example: "While a tab is open, the site also keeps a technical note in session storage so it can recover after an update; it is deleted when you close the tab." Wording is the user's decision.
+**Resolution:**

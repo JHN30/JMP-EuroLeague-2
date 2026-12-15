@@ -68,6 +68,45 @@ test("Cookie settings reopens the banner, and Reject after Accept deletes the GA
   expect(analytics).toHaveLength(0);
 });
 
+test("Reject in one tab reloads another open tab without analytics", async ({ page, context }) => {
+  const analyticsA = await trackAnalytics(page);
+  await page.goto("/2025/standings");
+  await banner(page).getByRole("button", { name: "Accept" }).click();
+  await expect.poll(() => analyticsA.length).toBe(1);
+
+  const other = await context.newPage();
+  const analyticsB = await trackAnalytics(other);
+  await other.goto("/2025/standings");
+  await expect.poll(() => analyticsB.length).toBe(1);
+
+  analyticsB.length = 0;
+  const otherReloaded = other.waitForEvent("load");
+  await page.getByRole("contentinfo").getByRole("button", { name: "Cookie settings" }).click();
+  await banner(page).getByRole("button", { name: "Reject" }).click();
+  await otherReloaded;
+  await expect(other.getByRole("contentinfo")).toBeVisible();
+  await expect(banner(other)).toHaveCount(0);
+  expect(analyticsB).toHaveLength(0);
+});
+
+test("answering from the keyboard sends focus back: to Cookie settings, or to the page from the first-visit banner", async ({ page }) => {
+  await trackAnalytics(page);
+  await page.goto("/2025/standings");
+  await banner(page).getByRole("button", { name: "Reject" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(banner(page)).toHaveCount(0);
+  await expect(page.locator("#main-content")).toBeFocused();
+
+  const settings = page.getByRole("contentinfo").getByRole("button", { name: "Cookie settings" });
+  await settings.focus();
+  await page.keyboard.press("Enter");
+  await expect(banner(page)).toBeFocused();
+  await banner(page).getByRole("button", { name: "Reject" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(banner(page)).toHaveCount(0);
+  await expect(settings).toBeFocused();
+});
+
 test("asks again, without loading analytics, when the stored answer is over a year old", async ({ page }) => {
   const analytics = await trackAnalytics(page);
   await page.goto("/privacy");

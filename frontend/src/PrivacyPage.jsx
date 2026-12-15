@@ -13,12 +13,6 @@ function Section({ title, children }) {
   );
 }
 
-const contactLink = (
-  <a href={`mailto:${CONTACT_EMAIL}`} className="link">
-    {CONTACT_EMAIL}
-  </a>
-);
-
 export default function PrivacyPage() {
   useDocumentTitle("Privacy");
   return (
@@ -29,86 +23,61 @@ export default function PrivacyPage() {
           <span className="eyebrow">EuroLeague</span>
         </Link>
       </header>
-      <main id="main-content" className="flex-1 p-3 sm:p-5 lg:p-8">
+      <main id="main-content" tabIndex={-1} className="flex-1 p-3 outline-none sm:p-5 lg:p-8">
         <Panel as="article" className="mx-auto max-w-3xl space-y-6 p-4 text-sm leading-relaxed sm:p-6">
           <header>
             <h1 className="page-title mb-1">Privacy</h1>
-            <p className="muted">Last updated 10 December 2026</p>
+            <p className="muted">Last updated 15 December 2026</p>
           </header>
 
-          <Section title="Who runs this site">
-            <p>
-              {SITE_NAME} is an independent, non-commercial fan project. It is not affiliated with Euroleague Basketball. For
-              any question about your data, write to {contactLink}.
-            </p>
-          </Section>
-
           <Section title="The short version">
-            <ul className="list-disc space-y-1 pl-5">
-              <li>There are no accounts, no ads, and no data is sold or shared for marketing.</li>
-              <li>Google Analytics runs only if you click Accept. If you reject or don't answer, it is never loaded.</li>
-              <li>You can change your answer at any time under Cookie settings at the bottom of every page.</li>
-            </ul>
+            <p>
+              {SITE_NAME} is an independent fan site. There are no accounts, no ads, and nothing is sold. The only thing the
+              site collects is Google Analytics data, and only if you click Accept.
+            </p>
           </Section>
 
-          <Section title="Google Analytics">
+          <Section title="What Google Analytics collects">
             <p>
-              With your consent, the site uses Google Analytics 4 to count visits and see which pages are used, so it can be
-              improved. Google Analytics records the pages you view, the site that sent you, your device type, browser and
-              screen size, and your approximate location (country and city). Google uses your IP address to estimate that
-              location and then discards it; Google Analytics 4 does not store IP addresses.
+              Which pages you visit, how you found the site, your device and browser type, and your rough location (country
+              and city). It helps us see which pages people use.
             </p>
             <p>
-              It sets two cookies, <code>_ga</code> and <code>_ga_Q1XY6JTPWF</code>, which hold a random identifier so repeat
-              visits can be counted. They last up to 2 years. Analytics data is kept for 2 months and then deleted.
-            </p>
-            <p>
-              Google Ireland Limited processes this data for the site. Some of it may be transferred to the United States
-              under the EU-US Data Privacy Framework. See{" "}
+              Its cookies last up to 2 years, and Google keeps the data for 2 months. Google Analytics is run by Google, which
+              may process the data in the United States. See{" "}
               <a href="https://policies.google.com/privacy" className="link" rel="noreferrer" target="_blank">
                 Google's privacy policy
-              </a>{" "}
-              and{" "}
-              <a href="https://policies.google.com/technologies/partner-sites" className="link" rel="noreferrer" target="_blank">
-                how Google uses data from sites that use its services
               </a>
               .
             </p>
+          </Section>
+
+          <Section title="Your choice">
             <p>
-              The legal basis is your consent. Withdrawing it under{" "}
+              Choose Accept or Reject on the banner. You can change your mind at any time with{" "}
               <button type="button" className="link" onClick={openCookieSettings}>
                 Cookie settings
               </button>{" "}
-              stops Google Analytics and deletes its cookies from your browser.
+              at the bottom of every page. Rejecting stops Google Analytics and deletes its cookies.
             </p>
           </Section>
 
-          <Section title="Hosting and delivery">
+          <Section title="Nothing else">
             <p>
-              Like any website, the servers that deliver this site see your IP address with each request. Cloudflare, which
-              delivers and protects the site, uses it to send you the pages and to block abusive traffic. The site itself
-              does not record IP addresses.
-            </p>
-            <p>
-              Club logos and player photos are loaded from the image servers used by the EuroLeague data feed (
-              <code>media-cdn.cortextech.io</code> and <code>media-cdn.incrowdsports.com</code>). Like any web server, they
-              see your IP address and browser when your browser fetches an image.
+              Like any website, this site is delivered through a hosting service (Cloudflare), and club logos and player
+              photos come from the image servers of the EuroLeague data feed, so these see your IP address when your browser
+              loads a page or picture. This site doesn't store it or use it to follow you. Your browser also remembers your
+              theme and your cookie choice on your device.
             </p>
           </Section>
 
-          <Section title="What your browser stores without consent">
+          <Section title="Questions">
             <p>
-              Two settings are kept in your browser's local storage, because you chose them and the site needs them to
-              remember your choice: your light or dark theme, and your answer to the cookie question (kept for 12 months,
-              after which you are asked again). Neither is sent anywhere.
-            </p>
-          </Section>
-
-          <Section title="Your rights">
-            <p>
-              You can ask for access to, correction of or deletion of data about you, object to its use, or withdraw your
-              consent at any time. Write to {contactLink}. You can also complain to the data protection authority in your
-              country.
+              To ask what data exists about you or to have it deleted, write to{" "}
+              <a href={`mailto:${CONTACT_EMAIL}`} className="link">
+                {CONTACT_EMAIL}
+              </a>
+              . You can also contact the data protection authority in your country.
             </p>
           </Section>
         </Panel>

@@ -77,6 +77,28 @@ function subscribe(listener) {
 export function applyStoredConsent() {
   if (state.choice === "accepted") loadAnalytics();
   else deleteAnalyticsCookies();
+  window.addEventListener("storage", applyOtherTabAnswer);
+}
+
+// A loaded gtag.js can't be removed, so it is switched off and the page reloads without it.
+function stopLoadedAnalytics() {
+  window[`ga-disable-${GA_ID}`] = true;
+  window.location.reload();
+}
+
+// The storage event fires only in the other tabs, so an answer given in one tab reaches every tab already open. A null key
+// means the whole storage was cleared.
+function applyOtherTabAnswer(event) {
+  if (event.key !== CONSENT_KEY && event.key !== null) return;
+  const choice = readStoredChoice();
+  if (choice === "accepted") {
+    setState({ choice, bannerOpen: false, reopened: false });
+    loadAnalytics();
+    return;
+  }
+  deleteAnalyticsCookies();
+  if (analyticsLoaded) stopLoadedAnalytics();
+  else setState({ choice, bannerOpen: choice === null, reopened: false });
 }
 
 export function acceptAnalytics() {
@@ -89,10 +111,7 @@ export function rejectAnalytics() {
   storeChoice("rejected");
   setState({ choice: "rejected", bannerOpen: false, reopened: false });
   deleteAnalyticsCookies();
-  if (!analyticsLoaded) return;
-  // A loaded gtag.js can't be removed, so it is switched off and the page reloads without it.
-  window[`ga-disable-${GA_ID}`] = true;
-  window.location.reload();
+  if (analyticsLoaded) stopLoadedAnalytics();
 }
 
 export function openCookieSettings() {

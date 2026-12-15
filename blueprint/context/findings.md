@@ -78,11 +78,3 @@
 **Why it matters:** The shared component moves focus to a `tabpanel` but does not give it an accessible name or reference the active tab. Screen-reader users can lose the context of the panel they just opened.
 **Suggested fix:** Use panel-scoped tab IDs and label each shared panel from its active tab.
 **Resolution:**
-
-### F-26 [P3] open - The other-tab Accept and cleared-answer branches of the storage listener have no browser test
-
-**File:** frontend/src/lib/analyticsConsent.js:94
-**Found:** 2026-12-15 by /audit independent (scope: current; lenses: quality, security, performance, tests)
-**Why it matters:** `applyOtherTabAnswer` has three branches, and consent.spec.js covers only Reject while GA is loaded. The Accept branch loads Google Analytics in a tab where the visitor clicked nothing, relying on `readStoredChoice` to accept only a valid, unexpired stored answer. A regression there, such as loading on any key change or on an expired answer, would load GA without valid consent, and no test would catch it. The branch where the stored answer is removed, which should reopen the banner without a reload, is also untested.
-**Suggested fix:** Add one case to consent.spec.js: open two tabs on a first visit, Accept in tab A, and expect tab B's banner to close and exactly one tag request in tab B. Optionally remove the key in tab A with `page.evaluate` and expect tab B to show the banner again without reloading. No product change; no current requirement lost.
-**Resolution:**

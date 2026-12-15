@@ -66,8 +66,8 @@ export default function PrivacyPage() {
             <p>
               Like any website, this site is delivered through a hosting service (Cloudflare), and club logos and player
               photos come from the image servers of the EuroLeague data feed, so these see your IP address when your browser
-              loads a page or picture. This site doesn't store it or use it to follow you. Your browser also remembers your
-              theme and your cookie choice on your device.
+              loads a page or picture. We don't use it to identify or follow you. Your browser also remembers your theme
+              and your cookie choice on your device.
             </p>
           </Section>
 

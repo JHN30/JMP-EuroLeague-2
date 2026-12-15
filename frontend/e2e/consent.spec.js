@@ -46,6 +46,8 @@ test("loads the Google tag once after Accept and again on the next visit", async
 test("Cookie settings reopens the banner, and Reject after Accept deletes the GA cookies", async ({ page, context }) => {
   const analytics = await trackAnalytics(page);
   await page.goto("/2025/standings");
+  // The Standings tab panel takes focus when its rows arrive; let that happen before the focus checks below.
+  await expect(page.locator("tbody tr").first()).toBeVisible({ timeout: 15_000 });
   await banner(page).getByRole("button", { name: "Accept" }).click();
   await expect.poll(() => analytics.length).toBe(1);
   // The stubbed tag sets no cookies, so the ones GA would have set are added by hand.
@@ -91,7 +93,10 @@ test("Reject in one tab reloads another open tab without analytics", async ({ pa
 
 test("answering from the keyboard sends focus back: to Cookie settings, or to the page from the first-visit banner", async ({ page }) => {
   await trackAnalytics(page);
-  await page.goto("/2025/standings");
+  // Not a season page: the Standings tab panel takes focus itself when its data arrives, which would race this check.
+  await page.goto("/privacy");
+  // The page is lazy-loaded; answer once its main content exists.
+  await expect(page.getByRole("heading", { level: 1, name: "Privacy" })).toBeVisible();
   await banner(page).getByRole("button", { name: "Reject" }).focus();
   await page.keyboard.press("Enter");
   await expect(banner(page)).toHaveCount(0);
@@ -105,6 +110,38 @@ test("answering from the keyboard sends focus back: to Cookie settings, or to th
   await page.keyboard.press("Enter");
   await expect(banner(page)).toHaveCount(0);
   await expect(settings).toBeFocused();
+});
+
+// Opens two tabs on a first visit; both show the banner.
+async function openTwoTabs(page, context) {
+  await trackAnalytics(page);
+  await page.goto("/2025/standings");
+  const other = await context.newPage();
+  const analytics = await trackAnalytics(other);
+  await other.goto("/2025/standings");
+  await expect(banner(other)).toBeVisible();
+  return { other, analytics };
+}
+
+test("Accept in one tab closes the banner and loads analytics once in another open tab", async ({ page, context }) => {
+  const { other, analytics } = await openTwoTabs(page, context);
+  await banner(page).getByRole("button", { name: "Accept" }).click();
+  await expect(banner(other)).toHaveCount(0);
+  await expect.poll(() => analytics.length).toBe(1);
+  expect(analytics[0]).toContain("gtag/js?id=G-Q1XY6JTPWF");
+});
+
+test("without analytics loaded, another tab's Reject closes the banner and a removed answer brings it back, without reloading", async ({ page, context }) => {
+  const { other, analytics } = await openTwoTabs(page, context);
+  // A reload would clear this marker, so its survival shows both updates happened in place.
+  await other.evaluate(() => (window.__noReload = true));
+
+  await banner(page).getByRole("button", { name: "Reject" }).click();
+  await expect(banner(other)).toHaveCount(0);
+  await page.evaluate(() => window.localStorage.removeItem("analytics-consent"));
+  await expect(banner(other)).toBeVisible();
+  expect(await other.evaluate(() => window.__noReload)).toBe(true);
+  expect(analytics).toHaveLength(0);
 });
 
 test("asks again, without loading analytics, when the stored answer is over a year old", async ({ page }) => {

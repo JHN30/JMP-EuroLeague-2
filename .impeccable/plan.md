@@ -44,7 +44,7 @@ Work through these in order. The decisions for F19 and F2 below supersede the al
 - [x] **F9 · Shareable analysis tabs** - Preserve the selected Game or Compare tab in the URL across reloads and shared links.
 
   `$impeccable harden F9 (Shareable analysis tabs) from .impeccable/plan.md`
-- [ ] **F14 · Back labels** - Name the actual destination, such as “Choose teams”, “Choose players” or “Back to game”.
+- [x] **F14 · Back labels** - Name the actual destination, such as “Choose teams”, “Choose players” or “Back to game”.
 
   `$impeccable clarify F14 (Back labels) from .impeccable/plan.md`
 - [ ] **F16 · Invalid player links** - Explain which player failed to load, keep the valid selection visible and offer replacement or retry.

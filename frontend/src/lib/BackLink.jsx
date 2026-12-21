@@ -7,7 +7,7 @@ import { isPlainClick, useBackLinkClick } from "./historyTrail";
 // "Back to Games". Below sm the sticky bar carries the link, so this one is hidden there. A page whose way back is a change of its
 // own state, not another address, passes `onBack`: a plain click runs it instead of following `to` (which stays the link's address
 // for a new tab), here and in the sticky bar.
-export default function BackLink({ to, label, onBack }) {
+export default function BackLink({ to, label, action, onBack }) {
   const setBackTarget = useContext(BackTargetContext);
   const goBack = useBackLinkClick(to);
   const onBackRef = useRef(onBack);
@@ -16,9 +16,9 @@ export default function BackLink({ to, label, onBack }) {
   });
   const hasOnBack = Boolean(onBack);
   useEffect(() => {
-    setBackTarget({ to, label, onBack: hasOnBack ? () => onBackRef.current() : undefined });
+    setBackTarget({ to, label, action, onBack: hasOnBack ? () => onBackRef.current() : undefined });
     return () => setBackTarget(null);
-  }, [setBackTarget, to, label, hasOnBack]);
+  }, [setBackTarget, to, label, action, hasOnBack]);
 
   return (
     <Link
@@ -32,8 +32,8 @@ export default function BackLink({ to, label, onBack }) {
       className="mb-1 -ml-1 inline-flex items-center gap-1 rounded px-1 py-1.5 text-sm font-medium muted hover:text-primary focus-visible:text-primary max-sm:hidden"
     >
       <span aria-hidden="true">←</span>
-      <span className="sr-only">Back to </span>
-      {label}
+      {!action && <span className="sr-only">Back to </span>}
+      {action ?? label}
     </Link>
   );
 }

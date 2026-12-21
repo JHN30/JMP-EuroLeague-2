@@ -178,12 +178,12 @@ export default function SeasonLayout({ themePreference }) {
                       backTarget.onBack();
                     } else goBack(event);
                   }}
-                  aria-label={`Back to ${backTarget.label}`}
+                  aria-label={backTarget.action ?? `Back to ${backTarget.label}`}
                   className="flex min-w-0 items-center gap-1.5 font-semibold sm:hidden"
                 >
                   <span aria-hidden="true">←</span>
-                  <span data-testid="page-name" className="truncate">
-                    {pageLabel(location.pathname)}
+                  <span data-testid="page-name" className={backTarget.action ? "truncate text-sm" : "truncate"}>
+                    {backTarget.action ?? pageLabel(location.pathname)}
                   </span>
                 </Link>
               ) : (

@@ -146,7 +146,9 @@ for (const width of [390, 1440]) {
     await expect(page.getByRole("tab", { name: "Overview", exact: true })).toHaveAttribute("aria-selected", "true");
     await expect(page.getByLabel("Comparison phase")).toHaveValue("FF");
     await page.getByRole("tab", { name: "Statistics" }).click();
-    await page.getByRole("link", { name: "Back to Game", exact: true }).click();
+    const back = page.getByRole("link", { name: "Back to game", exact: true });
+    await expect(back).toContainText("Back to game");
+    await back.click();
     await expect(page).toHaveURL(result + "?tab=comparison");
   });
 }
@@ -166,7 +168,7 @@ test("Compare, opened from an unplayed game, goes back to that game", async ({ p
   const entries = await page.evaluate(() => window.history.length);
 
   // The link knows only the game's code, yet it is the page one step back, so it steps back instead of adding an entry.
-  const back = page.getByRole("link", { name: "Back to Game" });
+  const back = page.getByRole("link", { name: "Back to game" });
   await expect(back).toHaveAttribute("href", `/${SEASON}/games/1`);
   await back.click();
   await expect(page).toHaveURL(canonical);

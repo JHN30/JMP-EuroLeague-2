@@ -43,7 +43,7 @@ test("a shared team comparison keeps its tab and phase until the picker opens", 
   await expect(page).toHaveURL(pair + "&tab=statistics");
   await page.reload();
   await expect(page.getByRole("tab", { name: "Statistics" })).toHaveAttribute("aria-selected", "true");
-  await page.getByRole("link", { name: "Back to Games" }).click();
+  await page.getByRole("link", { name: "Choose teams" }).click();
   await expect(page).toHaveURL("/2025/compare?phase=RS&view=teams");
 });
 
@@ -111,7 +111,7 @@ test("Compare offers the games of a round, and a game opens the comparison of it
   await expect(page.getByRole("heading", { name: "Most impactful players" })).toBeVisible();
   await expect(page.getByRole("table")).toHaveCount(4);
 
-  await page.getByRole("link", { name: "Back to Games" }).click();
+  await page.getByRole("link", { name: "Choose teams" }).click();
   await expect(page.getByRole("heading", { name: "Compare any two teams" })).toBeVisible();
 
   // Two clubs picked by hand open the same comparison.
@@ -148,7 +148,7 @@ test("two players open a comparison with a profile, one Statistics tab with the 
   await sections.getByRole("tab", { name: "Statistics" }).click();
   await expect(page.getByRole("heading", { name: "Per 100 possessions" })).toBeVisible();
 
-  await page.getByRole("link", { name: "Back to Players" }).click();
+  await page.getByRole("link", { name: "Choose players" }).click();
   await expect(page.getByLabel("Player A")).toBeVisible();
 
   // The player page offers the way in.
@@ -177,6 +177,7 @@ test("the Players tab suggests pairs of leaders and the round's star matchups, e
     expect(await matchups.count()).toBeGreaterThan(0);
   }
 
+  await page.setViewportSize({ width: 320, height: 640 });
   // A pair opens its comparison, and the way back returns to the suggestions.
   await pairs.first().click();
   await expect(page).toHaveURL(/view=players&playerA=[^&]+&playerB=[^&]+/);
@@ -187,7 +188,10 @@ test("the Players tab suggests pairs of leaders and the round's star matchups, e
   await expect(pairs).toHaveCount(4);
   await page.goForward();
   await expect(page.getByRole("tablist", { name: "Comparison section" })).toBeVisible();
-  await page.getByRole("link", { name: "Back to Players" }).click();
+  const label = page.getByTestId("page-name");
+  await expect(label).toHaveText("Choose players");
+  expect(await label.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await page.getByRole("link", { name: "Choose players" }).click();
   await expect(pairs).toHaveCount(4);
   if (next.length > 0) {
     await matchups.first().click();

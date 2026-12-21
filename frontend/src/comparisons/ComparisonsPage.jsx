@@ -523,9 +523,9 @@ function ComparisonsBody({
   return (
     <m.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: EASE_OUT }}>
       {cameFromGame ? (
-        <BackLink to={gamePath(seasonCode, { gameCode: fromGame })} label="Game" />
+        <BackLink to={gamePath(seasonCode, { gameCode: fromGame })} action="Back to game" />
       ) : (
-        <BackLink to={`/${seasonCode}/compare?view=${view}`} label={view === "teams" ? "Games" : "Players"} onBack={handleBack} />
+        <BackLink to={`/${seasonCode}/compare?view=${view}`} action={view === "teams" ? "Choose teams" : "Choose players"} onBack={handleBack} />
       )}
       {headerTeams ? (
         <TeamPairHeader seasonCode={seasonCode} kicker="HEAD-TO-HEAD" teamA={headerTeams[0]} teamB={headerTeams[1]}>

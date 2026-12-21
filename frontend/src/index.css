@@ -56,6 +56,7 @@
   --color-base-300: oklch(91% 0.012 250);
   --color-base-content: oklch(20% 0.02 250);
   --color-primary: oklch(56% 0.19 42);
+  --comparison-highlight: oklch(48% 0.16 42);
   --color-primary-content: oklch(99% 0.006 250);
   --color-secondary: oklch(52% 0.12 222);
   --color-secondary-content: oklch(99% 0.006 250);
@@ -2270,6 +2271,11 @@ button {
 .shape-card svg { width: 100%; height: auto; }
 
 .state-bar-text b { font-weight: 800; }
+
+/* Keep the orange value readable on the comparison row's tinted fill. */
+.comparison-highlight {
+  color: var(--comparison-highlight, var(--color-primary));
+}
 
 /* A dotted underline marks definitions available by touch, focus or hover. */
 .header-tip-label {

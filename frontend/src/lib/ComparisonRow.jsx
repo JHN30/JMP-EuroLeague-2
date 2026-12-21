@@ -73,8 +73,8 @@ export default function ComparisonRow({
       const won = winner === key;
       const align = anchor === "start" ? "text-right" : "text-left";
       return (
-        <div className={`min-w-0 ${align} ${bars ? `rounded-field p-1.5 max-sm:p-1 ${won ? "bg-primary/10 text-primary" : ""}` : ""}`}>
-          <span className={`inline-block font-semibold tabular-nums ${bars ? "" : `rounded-field px-2 py-0.5 ${won ? "bg-primary/10 text-primary" : ""}`}`}>
+        <div className={`min-w-0 ${align} ${bars ? `rounded-field p-1.5 max-sm:p-1 ${won ? "bg-primary/10 comparison-highlight" : ""}` : ""}`}>
+          <span className={`inline-block font-semibold tabular-nums ${bars ? "" : `rounded-field px-2 py-0.5 ${won ? "bg-primary/10 comparison-highlight" : ""}`}`}>
             {missing ? missingText : display}
           </span>
           {bars ? (
@@ -119,7 +119,7 @@ export default function ComparisonRow({
         ) : null}
       </div>
       <div className={`grid grid-cols-2 ${dense ? "gap-3 max-sm:gap-2" : `gap-4 ${compact ? "max-sm:gap-2" : ""}`}`}>
-        <div className={`rounded-field ${sidePad} ${winner === "a" ? "bg-primary/10 text-primary" : ""}`}>
+        <div className={`rounded-field ${sidePad} ${winner === "a" ? "bg-primary/10 comparison-highlight" : ""}`}>
           {sideA ? <div className="mb-1 flex justify-end sm:hidden">{sideA}</div> : null}
           <div className={`${bars && !dense ? "mb-1 " : ""}${dense ? "flex items-baseline justify-end gap-2 " : ""}text-right font-semibold tabular-nums`}>
             {dense && avgA ? <span className="muted text-xs font-normal">{avgA}</span> : null}
@@ -136,7 +136,7 @@ export default function ComparisonRow({
           ) : null}
           {avgA && avgBelow ? <div className="muted mt-1 text-right text-xs tabular-nums">{avgA}</div> : null}
         </div>
-        <div className={`rounded-field ${sidePad} ${winner === "b" ? "bg-primary/10 text-primary" : ""}`}>
+        <div className={`rounded-field ${sidePad} ${winner === "b" ? "bg-primary/10 comparison-highlight" : ""}`}>
           {sideB ? <div className="mb-1 flex justify-start sm:hidden">{sideB}</div> : null}
           <div className={`${bars && !dense ? "mb-1 " : ""}${dense ? "flex items-baseline justify-start gap-2 " : ""}text-left font-semibold tabular-nums`}>
             <span>{bMissing ? "—" : displayB}</span>

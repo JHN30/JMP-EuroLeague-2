@@ -1,6 +1,28 @@
 import { test, expect } from "@playwright/test";
 import { HEIGHT } from "./support/layout";
 
+test("Home tip-off times stay readable on narrow cards in both themes", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto("/2026/home");
+  const times = page.locator(".status-chip.upcoming");
+  await expect(times.first()).toBeVisible();
+  const more = page.locator('button[aria-controls="upcoming-games-list"]');
+  if (await more.isVisible()) await more.click();
+
+  for (const theme of ["light-euroleague", "dark-euroleague"]) {
+    await page.evaluate(name => { document.documentElement.dataset.theme = name; }, theme);
+    const foreground = await page.locator("body").evaluate(el => getComputedStyle(el).color);
+    for (const time of await times.all()) {
+      await expect(time).toBeVisible();
+      await expect(time).toHaveCSS("opacity", "1");
+      await expect(time).toHaveCSS("color", foreground);
+      const size = await time.evaluate(el => parseFloat(getComputedStyle(el).fontSize));
+      expect(size).toBeGreaterThanOrEqual(12);
+      expect(await time.evaluate(el => el.parentElement.scrollWidth <= el.parentElement.clientWidth)).toBe(true);
+    }
+  }
+});
+
 test("Home shortcuts focus each section below the sticky header on phones", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 800 });
   await page.goto("/2026/home");

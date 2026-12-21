@@ -964,9 +964,10 @@ button {
   color: var(--color-primary);
   font-weight: 700;
 }
-/* The round and the date chip are dimmed; Game of the round's badge, in the round's place, is not. One line, whatever the badge. */
+/* Long round names can push the tip-off to a second line. */
 .match-card-head {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   gap: 0.5rem;
@@ -975,13 +976,10 @@ button {
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  white-space: nowrap;
 }
-.match-card-head > * {
+.match-card-head > :first-child:not(.match-card-featured-label),
+.status-chip.final {
   opacity: 0.7;
-}
-.match-card-head > .match-card-featured-label {
-  opacity: 1;
 }
 .game-teams {
   display: flex;
@@ -1089,6 +1087,7 @@ button {
   background: color-mix(in srgb, var(--color-warning) 28%, transparent);
 }
 .status-chip {
+  white-space: nowrap;
   font-size: 0.64rem;
   font-weight: 800;
   text-transform: uppercase;
@@ -1099,11 +1098,12 @@ button {
 .status-chip.final {
   background: var(--color-base-300);
 }
-/* Upcoming games' tip-off time, a step smaller than the Final chip. */
 .status-chip.upcoming {
-  font-size: 0.6rem;
+  font-size: 0.75rem;
+  text-transform: none;
+  letter-spacing: normal;
   background: color-mix(in srgb, var(--color-primary) 16%, transparent);
-  color: var(--color-primary);
+  color: var(--color-base-content);
 }
 
 /* Games page - round strip and two-up game cards */

@@ -25,7 +25,7 @@ Work through these in order. The decisions for F19 and F2 below supersede the al
 - [x] **F4 · Mobile season visibility** - Keep the selected season visible in the sticky header, including while scrolling archived Standings and Compare.
 
   `$impeccable adapt F4 (Mobile season visibility) from .impeccable/plan.md`
-- [ ] **F13 · Tip-off times** - Increase the text to at least 12px and remove the extra fading. Verify at least 4.5:1 contrast on ordinary and featured cards in both themes.
+- [x] **F13 · Tip-off times** - Increase the text to at least 12px and remove the extra fading. Verify at least 4.5:1 contrast on ordinary and featured cards in both themes.
 
   `$impeccable typeset F13 (Tip-off times) from .impeccable/plan.md`
 

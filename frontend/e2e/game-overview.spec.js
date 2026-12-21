@@ -121,6 +121,17 @@ test("an unplayed game shows only the Overview tab and does not request the box 
   expect(requests.some((pathname) => pathname.endsWith("/box-score"))).toBe(false);
 });
 
+test("a shared game tab survives reload and falls back to Overview for an unknown key", async ({ page }) => {
+  await page.goto("/2025/games/406?tab=shooting");
+  await expect(page.getByRole("tab", { name: "Shooting" })).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("tab", { name: "Box score", exact: true }).click();
+  await expect(page).toHaveURL(/\?tab=box-score$/);
+  await page.reload();
+  await expect(page.getByRole("tab", { name: "Box score", exact: true })).toHaveAttribute("aria-selected", "true");
+  await page.goto("/2025/games/406?tab=unknown");
+  await expect(page.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true");
+});
+
 for (const width of [390, 1440]) {
   test(`a completed game opens its season comparison and returns to the result at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
@@ -136,7 +147,7 @@ for (const width of [390, 1440]) {
     await expect(page.getByLabel("Comparison phase")).toHaveValue("FF");
     await page.getByRole("tab", { name: "Statistics" }).click();
     await page.getByRole("link", { name: "Back to Game", exact: true }).click();
-    await expect(page).toHaveURL(result);
+    await expect(page).toHaveURL(result + "?tab=comparison");
   });
 }
 

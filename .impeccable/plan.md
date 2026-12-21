@@ -41,7 +41,7 @@ Work through these in order. The decisions for F19 and F2 below supersede the al
 - [x] **F8 · Browser history** - Let Back restore the comparison picker after opening a pair.
 
   `$impeccable harden F8 (Browser history) from .impeccable/plan.md`
-- [ ] **F9 · Shareable analysis tabs** - Preserve the selected Game or Compare tab in the URL across reloads and shared links.
+- [x] **F9 · Shareable analysis tabs** - Preserve the selected Game or Compare tab in the URL across reloads and shared links.
 
   `$impeccable harden F9 (Shareable analysis tabs) from .impeccable/plan.md`
 - [ ] **F14 · Back labels** - Name the actual destination, such as “Choose teams”, “Choose players” or “Back to game”.

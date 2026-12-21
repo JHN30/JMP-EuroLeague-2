@@ -25,7 +25,7 @@ for (const source of ["Top scorers", "Rosters"]) {
     await expectPlayers();
     await expect(players).toBeInViewport();
     await page.goBack();
-    await expect(page).toHaveURL(teamsUrl);
+    await expect(page).toHaveURL(source === "Rosters" ? teamsUrl + "&tab=rosters" : teamsUrl);
     await expect(clubs.locator('a[href$="-bes"]:visible').last()).toBeVisible();
     await expect(clubs.locator('a[href$="-ulk"]:visible').last()).toBeVisible();
     await page.goForward();
@@ -34,6 +34,18 @@ for (const source of ["Top scorers", "Rosters"]) {
     await expectPlayers();
   });
 }
+
+test("a shared team comparison keeps its tab and phase until the picker opens", async ({ page }) => {
+  const pair = "/2025/compare?teamA=OLY&teamB=PAN&phase=RS";
+  await page.goto(pair + "&tab=rosters");
+  await expect(page.getByRole("tab", { name: "Rosters" })).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("tab", { name: "Statistics" }).click();
+  await expect(page).toHaveURL(pair + "&tab=statistics");
+  await page.reload();
+  await expect(page.getByRole("tab", { name: "Statistics" })).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("link", { name: "Back to Games" }).click();
+  await expect(page).toHaveURL("/2025/compare?phase=RS&view=teams");
+});
 
 test("switching comparison types keeps keyboard focus on the selected tab", async ({ page }) => {
   await page.goto("/2026/compare");
@@ -127,7 +139,7 @@ test("two players open a comparison with a profile, one Statistics tab with the 
   });
   const { players } = await (await page.request.get("http://localhost:3000/api/seasons/2025/players?limit=2")).json();
 
-  await page.goto(`/2025/compare?view=players&playerA=${players[0].personKey}&playerB=${players[1].personKey}`);
+  await page.goto(`/2025/compare?view=players&playerA=${players[0].personKey}&playerB=${players[1].personKey}&tab=rosters`);
   const sections = page.getByRole("tablist", { name: "Comparison section" });
   await expect(sections.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("heading", { name: "Season line" })).toBeVisible();

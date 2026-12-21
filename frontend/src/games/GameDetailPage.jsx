@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { m } from "motion/react";
 import { useParams } from "react-router";
+import { useAnalysisTab } from "../lib/useAnalysisTab";
 import { getBoxScore, getGame, getGameAdvanced, getGameLineups, getGameTeamFlow, getPlayByPlay, getShots } from "../lib/api";
 import AsyncState from "../lib/AsyncState";
 import GamePageSkeleton, { BoxScoreSkeleton, BoxScoreTablesSkeleton, GameFlowSkeleton, GameShootingSkeleton, PlayByPlaySkeleton } from "./GamePageSkeleton";
@@ -600,7 +601,6 @@ export default function GameDetailPage() {
   const { seasonCode, gameCode: gameSegment } = useParams();
   const gameCode = codeFromSegment(gameSegment);
   const cancelled = useSeasonFormat(seasonCode).data?.status === "cancelled";
-  const [selectedTab, setTab] = useState("overview");
 
   const gameQuery = useQuery({
     queryKey: ["game", seasonCode, gameCode],
@@ -609,8 +609,8 @@ export default function GameDetailPage() {
   });
   const game = gameQuery.data?.game;
   useCanonicalPath(game && String(game.gameCode) === gameCode ? gamePath(seasonCode, game) : null);
-  // An unplayed game has no other tab, whichever one was last open.
-  const tab = game?.played === false ? "overview" : selectedTab;
+  const tabs = game?.played ? GAME_TABS : UNPLAYED_TABS;
+  const [tab, setTab] = useAnalysisTab(tabs);
   useDocumentTitle(game ? `${teamName(game.localTeam)} vs ${teamName(game.roadTeam)}` : "Games");
 
   const boxScoreQuery = useQuery({
@@ -688,7 +688,7 @@ export default function GameDetailPage() {
       <MatchupHeader game={game} officials={gameQuery.data?.officials} venue={gameQuery.data?.venue} seasonCode={seasonCode} localWon={localWon} roadWon={roadWon} />
       <CompetitionContext seasonCode={seasonCode} gameCode={game.gameCode} game={game} />
 
-      <TabStrip ariaLabel="Game detail" level={1} panelId="game-detail-panel" activeKey={tab} onChange={setTab} scrolling className="mb-4 lg:w-fit" tabs={game.played ? GAME_TABS : UNPLAYED_TABS} />
+      <TabStrip ariaLabel="Game detail" level={1} panelId="game-detail-panel" activeKey={tab} onChange={setTab} scrolling className="mb-4 lg:w-fit" tabs={tabs} />
 
       <TabPanel id="game-detail-panel" focusKey={tab} scroll={false}>
         <m.div key={tab} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.25 }}>

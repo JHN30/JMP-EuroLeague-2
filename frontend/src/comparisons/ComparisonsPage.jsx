@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { m } from "motion/react";
 import { useLocation, useParams, useSearchParams } from "react-router";
+import { useAnalysisTab } from "../lib/useAnalysisTab";
 import AsyncState from "../lib/AsyncState";
 import LabelledSelect from "../lib/LabelledSelect";
 import Panel from "../lib/Panel";
@@ -325,7 +326,20 @@ function ComparisonsBody({
 }) {
   const [, setSearchParams] = useSearchParams();
   const location = useLocation();
-  const [section, setSection] = useState("overview");
+  const sections =
+    view === "teams"
+      ? [
+          { key: "overview", label: "Overview" },
+          { key: "statistics", label: "Statistics" },
+          { key: "rosters", label: "Rosters" },
+          { key: "trends", label: "Trends" },
+        ]
+      : [
+          { key: "overview", label: "Overview" },
+          { key: "statistics", label: "Statistics" },
+          { key: "trends", label: "Trends" },
+        ];
+  const [section, setSection] = useAnalysisTab(sections);
   const [mode, setMode] = useState("perGame");
 
   function selectedTeam(code) {
@@ -366,6 +380,7 @@ function ComparisonsBody({
     // Read the live address so two quick picks keep both choices, even before the first render.
     const next = new URLSearchParams(window.location.search);
     next.set("view", nextView);
+    next.delete("tab");
     const teams = nextView === "teams";
     const prefix = teams ? "team" : "player";
     for (const [side, choice] of [["A", a], ["B", b]]) {
@@ -505,19 +520,6 @@ function ComparisonsBody({
   const cameFromGame = fromGame != null && view === "teams" && String(gameCode) === String(fromGame);
 
   // A comparison is open: only what it needs, the way back, the sections and the statistics phase.
-  const sections =
-    view === "teams"
-      ? [
-          { key: "overview", label: "Overview" },
-          { key: "statistics", label: "Statistics" },
-          { key: "rosters", label: "Rosters" },
-          { key: "trends", label: "Trends" },
-        ]
-      : [
-          { key: "overview", label: "Overview" },
-          { key: "statistics", label: "Statistics" },
-          { key: "trends", label: "Trends" },
-        ];
   return (
     <m.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: EASE_OUT }}>
       {cameFromGame ? (
@@ -602,7 +604,7 @@ export default function ComparisonsPage() {
   const teamA = searchParams.get("teamA");
   const teamB = searchParams.get("teamB");
   const game = searchParams.get("game");
-  // Reset the section and selection for a new pair, but preserve picker focus and in-place phase changes.
+  // Reset local controls for a new pair, but preserve picker focus and in-place phase changes.
   const [a, b] = view === "players" ? [playerA, playerB] : [teamA, teamB];
   const comparisonKey = a && b ? JSON.stringify([view, a, b, game]) : "picker";
   const previousKey = useRef(comparisonKey);

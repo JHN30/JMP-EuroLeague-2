@@ -90,7 +90,10 @@ export default function HeaderTip({ tip, children }) {
           ref.current.blur();
         }}
         onMouseEnter={open}
-        onMouseLeave={() => setAnchor(null)}
+        onMouseLeave={(event) => {
+          // A touch can send mouseleave immediately after focusing the label.
+          if (document.activeElement !== event.currentTarget) setAnchor(null);
+        }}
         onFocus={open}
         onBlur={() => setAnchor(null)}
       >

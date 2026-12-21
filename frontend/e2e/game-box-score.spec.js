@@ -3,6 +3,30 @@ import { ADVANCED, BOX_SCORE, SEASON, mockGameApi, openBoxScore, teamTotal } fro
 
 const mockApi = mockGameApi;
 
+test.describe("metric definitions", () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 800 } });
+
+  test("a dotted label reveals its definition by touch and focus", async ({ page }) => {
+    await mockApi(page);
+    await page.goto(`/${SEASON}/games/1`);
+    await openBoxScore(page);
+    const header = page.locator(".box-score-table thead").first();
+    const points = header.locator(".header-tip-label").filter({ hasText: /^PTS/ }).first();
+    await expect(points).toHaveCSS("text-decoration-line", "underline");
+    await expect(points).toHaveCSS("text-decoration-style", "dotted");
+    const tip = page.getByRole("tooltip").filter({ hasText: /points/i });
+    await points.evaluate(el => el.scrollIntoView({ block: "center", inline: "nearest" }));
+    await points.tap();
+    await expect(tip).toHaveCSS("opacity", "1");
+    await points.tap();
+    await expect(tip).toBeHidden();
+    await points.focus();
+    await expect(tip).toBeVisible();
+    await points.blur();
+    await expect(tip).toBeHidden();
+  });
+});
+
 test("phone box scores keep the player name pinned through the last statistic", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 740 });
   await mockApi(page, { advanced: ADVANCED });

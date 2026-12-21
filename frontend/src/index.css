@@ -2268,10 +2268,12 @@ button {
 
 .state-bar-text b { font-weight: 800; }
 
-/* hover tips for column headers (lib/HeaderTip.jsx) */
+/* A dotted underline marks definitions available by touch, focus or hover. */
 .header-tip-label {
   cursor: help;
   outline-offset: 2px;
+  text-decoration: underline dotted;
+  text-underline-offset: 0.2em;
 }
 .header-tip {
   position: fixed;

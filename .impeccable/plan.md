@@ -74,7 +74,7 @@ Work through these in order. The decisions for F19 and F2 below supersede the al
 
 #### Readability and metric help
 
-- [ ] **F17 · Metric definitions** - Give tappable definitions a visible cue or short instruction.
+- [x] **F17 · Metric definitions** - Give tappable definitions a visible cue or short instruction.
 
   `$impeccable clarify F17 (Metric definitions) from .impeccable/plan.md`
 - [ ] **F20 · Home and Standings labels** - Raise key 10-11px labels to 12px and recheck narrow layouts.

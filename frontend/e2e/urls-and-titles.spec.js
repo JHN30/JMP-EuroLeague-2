@@ -1,5 +1,28 @@
 import { test, expect } from "@playwright/test";
 
+for (const width of [390, 1440]) {
+  test(`changing seasons from a game opens Home and Back restores the game at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/2026/games/178?round=18#box-score");
+    await expect(page).toHaveURL(/\/2026\/games\/[^/]+-178\?round=18#box-score$/);
+    const originalGame = page.url();
+    if (width === 390) await page.getByRole("button", { name: "Menu", exact: true }).click();
+    await page.getByRole("combobox", { name: "Selected season" }).selectOption("2025");
+    await expect(page).toHaveURL("/2025/home");
+    await expect(page).toHaveTitle("Home | JMP EuroLeague");
+    await page.goBack();
+    await expect(page).toHaveURL(originalGame);
+    await expect(page).toHaveTitle(/Barcelona.*Virtus/);
+  });
+}
+
+test("changing seasons on the Games list keeps the list and drops round filters", async ({ page }) => {
+  await page.goto("/2026/games?round=18");
+  await page.getByRole("combobox", { name: "Selected season" }).selectOption("2025");
+  await expect(page).toHaveURL("/2025/games");
+  await expect(page).toHaveTitle("Games | JMP EuroLeague");
+});
+
 const TABS = [
   { name: "Home", path: "home" },
   { name: "Overview", path: "overview" },

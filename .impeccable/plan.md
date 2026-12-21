@@ -13,7 +13,7 @@ Work through these in order. The decisions for F19 and F2 below supersede the al
 - [x] **F1 · Player comparisons** - From both Top scorers and Rosters, opening a player comparison must show the selected players immediately. Verify that the URL and displayed pair agree on Back, Forward and reload.
 
   `$impeccable harden F1 (Player comparisons) from .impeccable/plan.md`
-- [ ] **F19 · Switching seasons from a game** - Go to the **selected season’s Home page**. Drop the previous game number and filters. Verify that switching seasons from game 178 cannot open an unrelated game 178.
+- [x] **F19 · Switching seasons from a game** - Go to the **selected season’s Home page**. Drop the previous game number and filters. Verify that switching seasons from game 178 cannot open an unrelated game 178.
 
   `$impeccable harden F19 (Switching seasons from a game) from .impeccable/plan.md`
 - [ ] **F3 · Completed games** - Add “Compare these teams this season” with both clubs, season, applicable phase and a way back to the result. Keep the single-game comparison available.

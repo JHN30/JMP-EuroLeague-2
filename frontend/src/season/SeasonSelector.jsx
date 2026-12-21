@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useLocation, useNavigate, useParams } from "react-router";
+import { matchPath, useLocation, useNavigate, useParams } from "react-router";
 import CompactFilterSelect from "../lib/CompactFilterSelect";
 import { getSeasons } from "../lib/api";
 import { formatSeasonLabel } from "../lib/format";
@@ -14,6 +14,12 @@ export default function SeasonSelector() {
 
   function handleChange(event) {
     const nextSeasonCode = event.target.value;
+    // Game numbers are only unique within a season.
+    if (matchPath("/:seasonCode/games/:gameCode", location.pathname)) {
+      navigate(`/${nextSeasonCode}/home`);
+      return;
+    }
+
     const segments = location.pathname.split("/");
     segments[1] = nextSeasonCode;
     // Archive- and view-level filters (phase, round, sort, mode...) are tied

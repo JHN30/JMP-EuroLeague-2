@@ -80,7 +80,7 @@ Work through these in order. The decisions for F19 and F2 below supersede the al
 - [x] **F20 · Home and Standings labels** - Raise key 10-11px labels to 12px and recheck narrow layouts.
 
   `$impeccable typeset F20 (Home and Standings labels) from .impeccable/plan.md`
-- [ ] **F21 · First-place badge** - Improve contrast between the gold numeral and its light-theme background.
+- [x] **F21 · First-place badge** - Improve contrast between the gold numeral and its light-theme background.
 
   `$impeccable colorize F21 (First-place badge) from .impeccable/plan.md`
 - [ ] **F22 · Game comparison hints** - Enlarge “Lower is better” from 9.6px.

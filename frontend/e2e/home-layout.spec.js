@@ -1,5 +1,21 @@
 import { test, expect } from "@playwright/test";
 import { HEIGHT } from "./support/layout";
+import { textContrast } from "./support/contrast";
+
+test("first-place numerals contrast with the gold tint in both themes", async ({ page }) => {
+  for (const route of ["/2026/home", "/2025/standings"]) {
+    await page.goto(route);
+    const leader = page.locator(".rank.rank-1").first();
+    await expect(leader).toHaveText("1");
+    // Measure the final palette, avoiding intermediate colors during a theme change.
+    await page.addStyleTag({ content: "* { transition: none !important; }" });
+    for (const theme of ["light-euroleague", "dark-euroleague"]) {
+      await page.evaluate(name => { document.documentElement.dataset.theme = name; }, theme);
+      await expect(leader).toHaveCSS("opacity", "1");
+      expect(await leader.evaluate(textContrast), theme).toBeGreaterThanOrEqual(4.5);
+    }
+  }
+});
 
 test("Home game and highlight labels stay readable at phone and desktop widths", async ({ page }) => {
   await page.goto("/2026/home");

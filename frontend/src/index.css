@@ -72,6 +72,7 @@
   --color-error: oklch(50% 0.19 25);
   --color-error-content: oklch(99% 0.006 250);
   --color-rank-leader: oklch(58% 0.15 85);
+  --rank-numeral: oklch(45% 0.11 85);
   --color-rank-leader-content: oklch(99% 0.006 250);
   /* Softer than the dark theme's: at full strength the orange glow tints the light page pink. */
   --glow-primary: 11%;
@@ -470,7 +471,7 @@ button {
 }
 .rank.rank-1 {
   background: color-mix(in srgb, var(--color-rank-leader) 22%, transparent);
-  color: var(--color-rank-leader);
+  color: var(--rank-numeral, var(--color-rank-leader));
   opacity: 1;
 }
 

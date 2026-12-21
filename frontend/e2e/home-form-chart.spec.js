@@ -77,7 +77,7 @@ test("each League table row shows its club's last five results", async ({ page }
   const expected = new Map(
     standings.map((entry) => {
       const form = [...(entry.form ?? [])].sort((a, b) => a.resultOrdinal - b.resultOrdinal).slice(-5);
-      return [entry.clubCode, form.length ? `Last ${form.length}: ${form.map((f) => word[f.result] ?? "unknown").join(", ")}` : null];
+      return [entry.clubCode, form.length ? `Last ${form.length}, oldest first: ${form.map((f) => word[f.result] ?? "unknown").join(", ")}` : null];
     }),
   );
 
@@ -92,6 +92,13 @@ test("each League table row shows its club's last five results", async ({ page }
   );
   expect(rows.length).toBe(standings.length);
   for (const row of rows) expect(row.form, row.code).toBe(expected.get(row.code));
+  await expect(page.getByText("Last five, oldest first")).toHaveCount(2);
+  for (const container of [table, page.getByRole("group", { name: "Upcoming games" })]) {
+    const win = container.locator(".form-bars .is-win").first();
+    const loss = container.locator(".form-bars .is-loss").first();
+    await expect(win).toHaveCSS("height", "14px");
+    await expect(loss).toHaveCSS("height", "5px");
+  }
 });
 
 test("Round in review shows the newest finished round's best games, each opening its game", async ({ page }) => {

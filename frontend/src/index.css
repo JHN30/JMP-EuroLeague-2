@@ -980,6 +980,7 @@ button {
    name room beside it. */
 .form-bars {
   display: flex;
+  align-items: center;
   flex: none;
   justify-content: flex-end;
   /* Five bars' width even with fewer results, so the columns after it line up. */
@@ -1003,16 +1004,18 @@ button {
 .game-team .score {
   min-width: 3ch;
 }
-.form-bars i {
+:is(.form-bars, .form-key) i {
   width: 5px;
   height: 14px;
   border-radius: 2px;
   background: var(--color-base-300);
 }
-.form-bars i.is-win {
+:is(.form-bars, .form-key) i.is-win {
   background: var(--color-success);
 }
-.form-bars i.is-loss {
+:is(.form-bars, .form-key) i.is-loss {
+  height: 5px;
+  border-radius: 50%;
   background: var(--color-error);
 }
 /* A card's last line (a result's top scorer and tag, an upcoming game's earlier meeting). Every card has it, empty or not, so the

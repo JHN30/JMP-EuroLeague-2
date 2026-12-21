@@ -10,6 +10,7 @@ import { resultsByClub } from "../standings/breakdownUtils";
 import { isGroupedTable } from "../standings/standingsGroups";
 import { gameOfTheRound, REGULAR_SEASON } from "./gameOfTheRound";
 import { MatchCard } from "./RecentResults";
+import { FormKey } from "./FormBars";
 import { WidgetPanel } from "./Dashboard";
 import { UpcomingGamesSkeleton, VISIBLE_ON_MOBILE } from "./HomeSkeleton";
 import { homeStandingsOptions, upcomingRoundOptions } from "./homeQueries";
@@ -114,6 +115,7 @@ export default function UpcomingGames() {
       emptyMessage={emptyMessage}
       skeleton={<UpcomingGamesSkeleton />}
     >
+      <FormKey standings={standings} />
       {/* Below sm the first five stack and the rest wait behind a button, as in Latest scores; from sm all show in a grid.
           The cards keep tip-off order; the current round's game of the round is highlighted in place. */}
       <m.div

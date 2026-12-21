@@ -14,7 +14,7 @@ import { groupLabel, groupStandings, isGroupedTable } from "../standings/standin
 import { WidgetPanel } from "./Dashboard";
 import { LeagueTableSkeleton } from "./HomeSkeleton";
 import Crest from "../lib/Crest";
-import FormBars from "./FormBars";
+import FormBars, { FormKey } from "./FormBars";
 import { teamPath } from "../lib/pagePaths";
 
 const MotionLink = m.create(Link);
@@ -129,6 +129,7 @@ export default function StandingsSnapshot({ height }) {
       className="lg:h-(--results-height)"
       style={height != null ? { "--results-height": `${height}px` } : undefined}
     >
+      <FormKey standings={standings} />
       {grouped ? (
         <m.div
           className="min-h-0 flex-1 space-y-4 lg:overflow-y-auto lg:overscroll-y-contain lg:pr-4"

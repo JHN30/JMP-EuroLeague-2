@@ -62,7 +62,7 @@ Work through these in order. The decisions for F19 and F2 below supersede the al
 - [x] **F6 · Mobile box scores** - Keep a surname or selected-player label visible when scrolling across statistics.
 
   `$impeccable adapt F6 (Mobile box scores) from .impeccable/plan.md`
-- [ ] **F10 · Recent form** - Add W/L marks or distinct shapes to Home’s form bars and clarify the order of results.
+- [x] **F10 · Recent form** - Add W/L marks or distinct shapes to Home’s form bars and clarify the order of results.
 
   `$impeccable adapt F10 (Recent form) from .impeccable/plan.md`
 - [ ] **F11 · Mobile Standings** - Show ranked rows earlier. Keep a compact cutoff summary and move secondary highlights below the table or into a disclosure.

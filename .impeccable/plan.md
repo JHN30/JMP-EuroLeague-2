@@ -4,13 +4,13 @@ The [21 December 2026 critique](critique-baseline.md) scored **26/40** and ident
 
 The plan covers the main web app. Preserve its existing visual identity and give historical seasons the same care as the current season. The separate Live broadcast app is outside scope.
 
-Copy the command under a finding into Codex chat to start that item. Start with F1. The `shape` command prepares a design brief for review before implementation.
+Work through one unchecked finding at a time. Start with `$fix` and the finding ID from this plan. After reviewing the spec, use `$implement` with the Impeccable command under that finding. For `shape`, review the design brief before coding. Use `$complete` to verify and archive the fix, then commit and merge with approval.
 
 ## Phase 1 - 6 major findings (P1)
 
 Work through these in order. The decisions for F19 and F2 below supersede the alternatives in the original critique.
 
-- [ ] **F1 · Player comparisons** - From both Top scorers and Rosters, opening a player comparison must show the selected players immediately. Verify that the URL and displayed pair agree on Back, Forward and reload.
+- [x] **F1 · Player comparisons** - From both Top scorers and Rosters, opening a player comparison must show the selected players immediately. Verify that the URL and displayed pair agree on Back, Forward and reload.
 
   `$impeccable harden F1 (Player comparisons) from .impeccable/plan.md`
 - [ ] **F19 · Switching seasons from a game** - Go to the **selected season’s Home page**. Drop the previous game number and filters. Verify that switching seasons from game 178 cannot open an unrelated game 178.

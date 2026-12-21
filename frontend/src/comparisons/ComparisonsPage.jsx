@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { m } from "motion/react";
 import { useLocation, useParams, useSearchParams } from "react-router";
@@ -34,9 +34,6 @@ import {
   getSeasonPlayers,
   getSeasonTeams,
 } from "../lib/api";
-
-// A comparison opens on its overview, the preview of the pairing.
-const firstSection = () => "overview";
 
 // How long the letters typed into an open team list count as one search before a new key starts over.
 const TYPE_AHEAD_MS = 500;
@@ -320,145 +317,105 @@ function ComparisonsBody({
   phaseCode,
   setSelectedPhase,
   allTeams,
-  initialView,
-  initialTeamA,
-  initialTeamB,
-  initialPlayerA,
-  initialPlayerB,
-  initialGame,
+  view,
+  teamA,
+  teamB,
+  playerA,
+  playerB,
+  gameCode,
 }) {
   const [, setSearchParams] = useLiveSearchParams();
   const location = useLocation();
-  const [view, setView] = useState(initialView);
-  const [section, setSection] = useState(firstSection(initialView));
+  const [section, setSection] = useState("overview");
   const [mode, setMode] = useState("perGame");
-  const [entityA, setEntityA] = useState(() => {
-    if (initialView !== "teams") return null;
-    const team = allTeams.find((candidate) => candidate.clubCode === initialTeamA);
+
+  function selectedTeam(code) {
+    const team = allTeams.find((candidate) => candidate.clubCode === code);
     return team ? { id: team.clubCode, label: team.name ?? team.clubCode } : null;
-  });
-  const [entityB, setEntityB] = useState(() => {
-    if (initialView !== "teams") return null;
-    const team = allTeams.find((candidate) => candidate.clubCode === initialTeamB);
-    return team ? { id: team.clubCode, label: team.name ?? team.clubCode } : null;
-  });
-  // The game the comparison was opened from (a pick on the upcoming-games panel), kept in the URL so the context survives a refresh.
-  const [gameCode, setGameCode] = useState(initialGame);
+  }
+
   // The game page whose "Compare" button opened this comparison: while the comparison is still that game's, the way back is that game.
   const [fromGame] = useState(() => location.state?.fromGame ?? null);
 
   // Resolve player entities named only by personKey in the URL (teams
   // resolve synchronously above from the already-loaded team list).
   const resolveAQuery = useQuery({
-    queryKey: ["comparison-resolve-player", seasonCode, initialPlayerA],
-    queryFn: () => getPlayer(seasonCode, initialPlayerA),
-    enabled: initialView === "players" && Boolean(initialPlayerA),
+    queryKey: ["comparison-resolve-player", seasonCode, playerA],
+    queryFn: () => getPlayer(seasonCode, playerA),
+    enabled: view === "players" && Boolean(playerA),
   });
   const resolveBQuery = useQuery({
-    queryKey: ["comparison-resolve-player", seasonCode, initialPlayerB],
-    queryFn: () => getPlayer(seasonCode, initialPlayerB),
-    enabled: initialView === "players" && Boolean(initialPlayerB),
+    queryKey: ["comparison-resolve-player", seasonCode, playerB],
+    queryFn: () => getPlayer(seasonCode, playerB),
+    enabled: view === "players" && Boolean(playerB),
   });
-  // While a player named only by personKey in the URL is still resolving
-  // (or once resolved but not yet explicitly re-picked), fall back to the
-  // resolved entity rather than storing it in state via an effect.
-  const resolvedPlayerA = resolveAQuery.data?.player
-    ? { id: resolveAQuery.data.player.personKey, label: resolveAQuery.data.player.name ?? resolveAQuery.data.player.personKey }
-    : null;
-  const resolvedPlayerB = resolveBQuery.data?.player
-    ? { id: resolveBQuery.data.player.personKey, label: resolveBQuery.data.player.name ?? resolveBQuery.data.player.personKey }
-    : null;
-  const effectiveEntityA = entityA ?? resolvedPlayerA;
-  const effectiveEntityB = entityB ?? resolvedPlayerB;
+
+  // A picker already knows the name. Keep that choice available during the lookup, but only for the ID in the URL.
+  function selectedPlayer(id, picked, player) {
+    if (id && picked?.id === id) return picked;
+    return player ? { id: player.personKey, label: player.name ?? player.personKey } : null;
+  }
+
+  const entityA = view === "teams" ? selectedTeam(teamA) : selectedPlayer(playerA, location.state?.pickedA, resolveAQuery.data?.player);
+  const entityB = view === "teams" ? selectedTeam(teamB) : selectedPlayer(playerB, location.state?.pickedB, resolveBQuery.data?.player);
 
   function persistEntities(nextView, a, b, fromGame = null) {
+    const state = nextView === "players" ? {
+      pickedA: a === undefined ? entityA : a,
+      pickedB: b === undefined ? entityB : b,
+    } : null;
     setSearchParams(
       (params) => {
         const next = new URLSearchParams(params);
         next.set("view", nextView);
-        if (nextView === "teams") {
-          if (a?.id) next.set("teamA", a.id); else next.delete("teamA");
-          if (b?.id) next.set("teamB", b.id); else next.delete("teamB");
-          next.delete("playerA");
-          next.delete("playerB");
-        } else {
-          if (a?.id) next.set("playerA", a.id); else next.delete("playerA");
-          if (b?.id) next.set("playerB", b.id); else next.delete("playerB");
-          next.delete("teamA");
-          next.delete("teamB");
+        // A single pick leaves the other side undefined so a quick second pick keeps the first from the live URL.
+        const teams = nextView === "teams";
+        for (const [side, choice] of [["A", a], ["B", b]]) {
+          next.delete(teams ? `player${side}` : `team${side}`);
+          if (choice === undefined) continue;
+          const key = teams ? `team${side}` : `player${side}`;
+          if (choice?.id) next.set(key, choice.id);
+          else next.delete(key);
         }
         if (nextView === "teams" && fromGame) next.set("game", fromGame); else next.delete("game");
         return next;
       },
-      { replace: true },
+      { replace: true, state },
     );
   }
 
   function handleViewChange(value) {
-    setView(value);
-    setSection(firstSection(value));
-    setEntityA(null);
-    setEntityB(null);
-    setGameCode(null);
+    if (value === view) return;
     persistEntities(value, null, null);
   }
 
-  // Opening or closing a comparison changes what is on the page, not its path, so the app's scroll reset (ScrollToTop) does not run: the
-  // page goes to the top by itself.
-  function toTop() {
-    window.scrollTo(0, 0);
-  }
-
   function handleSelectA(next) {
-    if (next && effectiveEntityB) toTop();
-    setEntityA(next);
-    setGameCode(null);
-    persistEntities(view, next, effectiveEntityB);
+    persistEntities(view, next, undefined);
   }
 
   function handleSelectB(next) {
-    if (next && effectiveEntityA) toTop();
-    setEntityB(next);
-    setGameCode(null);
-    persistEntities(view, effectiveEntityA, next);
+    persistEntities(view, undefined, next);
   }
 
   function handleSwap() {
-    setEntityA(effectiveEntityB);
-    setEntityB(effectiveEntityA);
-    setGameCode(null);
-    persistEntities(view, effectiveEntityB, effectiveEntityA);
+    persistEntities(view, entityB, entityA);
   }
 
   // A game picked on the upcoming-games panel: its home club is Team A, and the statistics follow the game's phase.
   function handlePickGame(game) {
     const asEntity = (team) => ({ id: team.clubCode, label: team.name ?? team.clubCode });
-    toTop();
     const home = asEntity(game.localTeam);
     const road = asEntity(game.roadTeam);
-    setView("teams");
-    setSection(firstSection("teams"));
-    setEntityA(home);
-    setEntityB(road);
-    setGameCode(game.gameCode);
     if (game.phaseCode && game.phaseCode !== phaseCode && phases.some((phase) => phase.code === game.phaseCode)) handlePhaseChange(game.phaseCode);
     persistEntities("teams", home, road, game.gameCode);
   }
 
   // A suggested pair or star matchup on the Players tab: both players at once, as a picked game opens its two clubs.
   function handlePickPlayers(a, b) {
-    toTop();
-    setEntityA(a);
-    setEntityB(b);
     persistEntities("players", a, b);
   }
 
   function handleBack() {
-    toTop();
-    setEntityA(null);
-    setEntityB(null);
-    setGameCode(null);
-    setSection(firstSection(view));
     persistEntities(view, null, null);
   }
 
@@ -469,23 +426,26 @@ function ComparisonsBody({
     setMode("perGame");
   }
 
-  const bothSelected = Boolean(effectiveEntityA && effectiveEntityB);
+  const bothSelected = Boolean(entityA && entityB);
+  if (playerA && playerB && ((!entityA && resolveAQuery.isLoading) || (!entityB && resolveBQuery.isLoading))) {
+    return <AsyncState status="loading" label="Loading players" skeleton={<CompareSkeleton />} />;
+  }
   const teamPickers = (
     <div className="grid items-start gap-4 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
-      <TeamPicker label="Team A" allTeams={allTeams} teamsPending={false} selected={effectiveEntityA} excludeId={effectiveEntityB?.id} onSelect={handleSelectA} />
-      <button type="button" className="btn btn-outline btn-square btn-sm mx-auto sm:mt-7" aria-label="Swap teams" disabled={!effectiveEntityA && !effectiveEntityB} onClick={handleSwap}>
+      <TeamPicker label="Team A" allTeams={allTeams} teamsPending={false} selected={entityA} excludeId={entityB?.id} onSelect={handleSelectA} />
+      <button type="button" className="btn btn-outline btn-square btn-sm mx-auto sm:mt-7" aria-label="Swap teams" disabled={!entityA && !entityB} onClick={handleSwap}>
         &#8646;
       </button>
-      <TeamPicker label="Team B" allTeams={allTeams} teamsPending={false} selected={effectiveEntityB} excludeId={effectiveEntityA?.id} onSelect={handleSelectB} />
+      <TeamPicker label="Team B" allTeams={allTeams} teamsPending={false} selected={entityB} excludeId={entityA?.id} onSelect={handleSelectB} />
     </div>
   );
   const playerPickers = (
     <div className="grid items-start gap-4 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
-      <PlayerPicker seasonCode={seasonCode} label="Player A" selected={effectiveEntityA} excludeId={effectiveEntityB?.id} onSelect={handleSelectA} />
-      <button type="button" className="btn btn-outline btn-square btn-sm mx-auto sm:mt-7" aria-label="Swap players" disabled={!effectiveEntityA && !effectiveEntityB} onClick={handleSwap}>
+      <PlayerPicker seasonCode={seasonCode} label="Player A" selected={entityA} excludeId={entityB?.id} onSelect={handleSelectA} />
+      <button type="button" className="btn btn-outline btn-square btn-sm mx-auto sm:mt-7" aria-label="Swap players" disabled={!entityA && !entityB} onClick={handleSwap}>
         &#8646;
       </button>
-      <PlayerPicker seasonCode={seasonCode} label="Player B" selected={effectiveEntityB} excludeId={effectiveEntityA?.id} onSelect={handleSelectB} />
+      <PlayerPicker seasonCode={seasonCode} label="Player B" selected={entityB} excludeId={entityA?.id} onSelect={handleSelectB} />
     </div>
   );
 
@@ -536,12 +496,12 @@ function ComparisonsBody({
   // The two clubs' season rows for the header over every team section; none until both are known.
   const pairTeams =
     view === "teams"
-      ? [effectiveEntityA, effectiveEntityB].map((entity) => allTeams.find((team) => team.clubCode === entity?.id) ?? null)
+      ? [entityA, entityB].map((entity) => allTeams.find((team) => team.clubCode === entity?.id) ?? null)
       : null;
   const headerTeams = pairTeams?.every(Boolean) ? pairTeams : null;
   const headToHeadTo =
     view === "teams"
-      ? `/${seasonCode}/compare/head-to-head?teamA=${encodeURIComponent(effectiveEntityA.id)}&teamB=${encodeURIComponent(effectiveEntityB.id)}`
+      ? `/${seasonCode}/compare/head-to-head?teamA=${encodeURIComponent(entityA.id)}&teamB=${encodeURIComponent(entityB.id)}`
       : null;
   const cameFromGame = fromGame != null && view === "teams" && String(gameCode) === String(fromGame);
 
@@ -609,23 +569,23 @@ function ComparisonsBody({
       <TabPanel id="comparison-section-panel" focusKey={section} scroll={false}>
         {section === "overview" ? (
           view === "teams" ? (
-            <CompareTeamOverview seasonCode={seasonCode} phaseCode={phaseCode} entityA={effectiveEntityA} entityB={effectiveEntityB} gameCode={gameCode} />
+            <CompareTeamOverview seasonCode={seasonCode} phaseCode={phaseCode} entityA={entityA} entityB={entityB} gameCode={gameCode} />
           ) : (
-            <ComparePlayerOverview seasonCode={seasonCode} phaseCode={phaseCode} entityA={effectiveEntityA} entityB={effectiveEntityB} />
+            <ComparePlayerOverview seasonCode={seasonCode} phaseCode={phaseCode} entityA={entityA} entityB={entityB} />
           )
         ) : section === "statistics" ? (
           view === "teams" ? (
-            <CompareTeamStats seasonCode={seasonCode} phaseCode={phaseCode} entityA={effectiveEntityA} entityB={effectiveEntityB} />
+            <CompareTeamStats seasonCode={seasonCode} phaseCode={phaseCode} entityA={entityA} entityB={entityB} />
           ) : (
-            <ComparePlayerStats seasonCode={seasonCode} phaseCode={phaseCode} mode={mode} entityA={effectiveEntityA} entityB={effectiveEntityB} />
+            <ComparePlayerStats seasonCode={seasonCode} phaseCode={phaseCode} mode={mode} entityA={entityA} entityB={entityB} />
           )
         ) : section === "rosters" ? (
-          <CompareRosters seasonCode={seasonCode} phaseCode={phaseCode} entityA={effectiveEntityA} entityB={effectiveEntityB} />
+          <CompareRosters seasonCode={seasonCode} phaseCode={phaseCode} entityA={entityA} entityB={entityB} />
         ) : (
           view === "teams" ? (
-            <CompareTeamTrends seasonCode={seasonCode} phaseCode={phaseCode} entityA={effectiveEntityA} entityB={effectiveEntityB} />
+            <CompareTeamTrends seasonCode={seasonCode} phaseCode={phaseCode} entityA={entityA} entityB={entityB} />
           ) : (
-            <ComparePlayerTrends seasonCode={seasonCode} phaseCode={phaseCode} entityA={effectiveEntityA} entityB={effectiveEntityB} />
+            <ComparePlayerTrends seasonCode={seasonCode} phaseCode={phaseCode} entityA={entityA} entityB={entityB} />
           )
         )}
       </TabPanel>
@@ -637,6 +597,21 @@ export default function ComparisonsPage() {
   useDocumentTitle("Compare");
   const { seasonCode } = useParams();
   const [searchParams] = useSearchParams();
+  const view = searchParams.get("view") === "players" ? "players" : "teams";
+  const playerA = searchParams.get("playerA");
+  const playerB = searchParams.get("playerB");
+  const teamA = searchParams.get("teamA");
+  const teamB = searchParams.get("teamB");
+  const game = searchParams.get("game");
+  // Reset the section and selection for a new pair, but preserve picker focus and in-place phase changes.
+  const [a, b] = view === "players" ? [playerA, playerB] : [teamA, teamB];
+  const comparisonKey = a && b ? JSON.stringify([view, a, b, game]) : "picker";
+  const previousKey = useRef(comparisonKey);
+  useLayoutEffect(() => {
+    // The links from Top scorers and Rosters change only the query, so ScrollToTop keeps the old scroll position.
+    if (previousKey.current !== comparisonKey) window.scrollTo(0, 0);
+    previousKey.current = comparisonKey;
+  }, [comparisonKey]);
 
   const phasesQuery = useQuery({
     queryKey: ["phases", seasonCode],
@@ -660,17 +635,18 @@ export default function ComparisonsPage() {
 
   return (
     <ComparisonsBody
+      key={comparisonKey}
       seasonCode={seasonCode}
       phases={phases}
       phaseCode={phaseCode}
       setSelectedPhase={setPhaseCode}
       allTeams={teamsQuery.data.teams ?? []}
-      initialView={searchParams.get("view") === "players" ? "players" : "teams"}
-      initialTeamA={searchParams.get("teamA")}
-      initialTeamB={searchParams.get("teamB")}
-      initialPlayerA={searchParams.get("playerA")}
-      initialPlayerB={searchParams.get("playerB")}
-      initialGame={searchParams.get("game")}
+      view={view}
+      teamA={teamA}
+      teamB={teamB}
+      playerA={playerA}
+      playerB={playerB}
+      gameCode={game}
     />
   );
 }

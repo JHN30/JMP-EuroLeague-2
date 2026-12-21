@@ -59,6 +59,7 @@ import SiteFooter from "../lib/SiteFooter";
 import { THEMES } from "../lib/useThemePreference";
 import { useDefaultSeasonCode } from "./useDefaultSeasonCode";
 import SeasonSelector from "./SeasonSelector";
+import { formatSeasonLabel } from "../lib/format";
 import NavBar from "./NavBar";
 import SiteMenu from "./SiteMenu";
 import { pageLabel } from "./sections";
@@ -195,6 +196,9 @@ export default function SeasonLayout({ themePreference }) {
               <SeasonSelector />
               <ThemeToggle themePreference={themePreference} />
             </div>
+            <span className="ms-auto shrink-0 text-xs font-semibold text-base-content/80 sm:hidden">
+              <span className="sr-only">Season </span>{formatSeasonLabel(seasonCode)}
+            </span>
             <SiteMenu>
               <SeasonSelector />
               <ThemeToggle themePreference={themePreference} />

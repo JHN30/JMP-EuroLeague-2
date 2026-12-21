@@ -65,7 +65,7 @@ Work through these in order. The decisions for F19 and F2 below supersede the al
 - [x] **F10 · Recent form** - Add W/L marks or distinct shapes to Home’s form bars and clarify the order of results.
 
   `$impeccable adapt F10 (Recent form) from .impeccable/plan.md`
-- [ ] **F11 · Mobile Standings** - Show ranked rows earlier. Keep a compact cutoff summary and move secondary highlights below the table or into a disclosure.
+- [x] **F11 · Mobile Standings** - Show ranked rows earlier. Keep a compact cutoff summary and move secondary highlights below the table or into a disclosure.
 
   `$impeccable layout F11 (Mobile Standings) from .impeccable/plan.md`
 - [ ] **F12 · Advanced Standings** - State the ranking metric and round above the rows so fans can distinguish net-rating order from official league position.

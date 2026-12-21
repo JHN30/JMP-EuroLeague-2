@@ -1,3 +1,4 @@
+import { useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { getSeasonStandings } from "../lib/api";
 import CompactMetric from "../lib/CompactMetric";
@@ -13,6 +14,8 @@ function clubLabel(entry) {
 // `netQuery` is the phase's advanced-standings query (shared with the table's Net rtg column). Best net rating is
 // the efficiency view of who is strongest, distinct from Home's raw best offense and defense.
 export default function StandingsKpiStrip({ seasonCode, phaseCode, round, previousRound = round > 1 ? round - 1 : null, standings, netQuery, tiers = null, cutoffLabel = "Playoff cutoff" }) {
+  const [expanded, setExpanded] = useState(false);
+  const highlightsId = useId();
   const previousRoundQuery = useQuery({
     queryKey: ["standings", seasonCode, phaseCode, "round", previousRound],
     queryFn: () => getSeasonStandings(seasonCode, phaseCode, { round: previousRound }),
@@ -52,7 +55,7 @@ export default function StandingsKpiStrip({ seasonCode, phaseCode, round, previo
 
   const teamPage = (entry) => (entry?.clubCode ? teamPath(seasonCode, { clubCode: entry.clubCode, name: entry.clubName }) : undefined);
 
-  return (
+  const highlights = (
     <HeaderStats className="kpi-strip-5" data-testid="standings-kpi-strip">
       <CompactMetric
         value={leader ? `${leader.basic.gamesWon}-${leader.basic.gamesLost}` : "–"}
@@ -107,5 +110,25 @@ export default function StandingsKpiStrip({ seasonCode, phaseCode, round, previo
         to={teamPage(bestNet)}
       />
     </HeaderStats>
+  );
+
+  return (
+    <>
+      <div className="flex items-center justify-between gap-2 sm:hidden">
+        {cutoff && (
+          <div className="min-w-0 text-xs">
+            <p className="muted">{cutoffLabel} #{cutoffPosition}</p>
+            <p className="flex gap-1 font-semibold">
+              <span className="truncate">{clubLabel(cutoff)}</span>
+              <span className="shrink-0 tabular-nums">{cutoff.basic.gamesWon}-{cutoff.basic.gamesLost}</span>
+            </p>
+          </div>
+        )}
+        <button type="button" className="btn btn-sm min-h-11 shrink-0" aria-expanded={expanded} aria-controls={highlightsId} onClick={() => setExpanded(!expanded)}>
+          Highlights <span aria-hidden="true">{expanded ? "▴" : "▾"}</span>
+        </button>
+      </div>
+      <div id={highlightsId} className={expanded ? "" : "max-sm:hidden"}>{highlights}</div>
+    </>
   );
 }

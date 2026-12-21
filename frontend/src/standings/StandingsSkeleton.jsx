@@ -22,8 +22,11 @@ export function StandingsTableSkeleton({ columns = 8 }) {
 export function StandingsBodySkeleton() {
   return (
     <div aria-hidden="true" className="flex flex-col gap-4">
-      <div className="kpi-strip kpi-strip-5">
-        {Array.from({ length: 5 }, (_, index) => <SkeletonChip key={index} />)}
+      <div className="skeleton h-11 sm:hidden" />
+      <div className="max-sm:hidden">
+        <div className="kpi-strip kpi-strip-5">
+          {Array.from({ length: 5 }, (_, index) => <SkeletonChip key={index} />)}
+        </div>
       </div>
       <SkeletonTabs className="w-56" />
       <SkeletonTabs className="w-full sm:w-96" />

@@ -4,6 +4,24 @@ import { tableTiers } from "../src/lib/seasonFormat.js";
 import { findPageOverflow, mockLayoutImages } from "./support/layout";
 
 const API = "http://localhost:3000/api";
+
+test("phone standings show the cutoff and ranked rows before expanding highlights", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.goto("/2025/standings");
+  const toggle = page.getByRole("button", { name: "Highlights", exact: true });
+  const highlights = page.getByTestId("standings-kpi-strip");
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByText(/Playoff cutoff #6/)).toBeVisible();
+  await expect(highlights).toBeHidden();
+  await expect(page.locator("main tbody tr").first()).toBeInViewport();
+  await toggle.press("Enter");
+  await expect(highlights).toBeVisible();
+  await toggle.click();
+  await expect(highlights).toBeHidden();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(toggle).toBeHidden();
+  await expect(highlights).toBeVisible();
+});
 // 2012 and 2015 are the two shapes (2015 flags qualified clubs); 2013 and 2014 match 2012.
 const SEASONS = [2012, 2015];
 const get = async (request, season, path) => {

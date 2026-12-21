@@ -5,6 +5,25 @@ import { findPageOverflow, mockLayoutImages } from "./support/layout";
 
 const API = "http://localhost:3000/api";
 
+for (const width of [320, 1280]) {
+  test(`advanced ranks name the metric and follow the selected round at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto("/2025/standings");
+    await page.getByRole("tab", { name: "Advanced", exact: true }).click();
+    const round = page.getByRole("combobox", { name: "Round", exact: true });
+    const ranking = page.locator("#advanced-ranking");
+    const table = page.locator("#advanced-standings-panel table").first();
+    await expect(ranking).toBeVisible();
+    const latest = await round.inputValue();
+    await expect(ranking).toContainText(`Ranked by net rating through Round ${latest}`);
+    await round.selectOption("3");
+    await expect(table).toHaveAccessibleDescription(/Ranked by net rating through Round 3\s.*official positions/);
+    expect((await ranking.boundingBox()).y).toBeLessThan((await table.boundingBox()).y);
+    await page.getByRole("tab", { name: "Table", exact: true }).click();
+    await expect(ranking).toHaveCount(0);
+  });
+}
+
 test("phone standings show the cutoff and ranked rows before expanding highlights", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 740 });
   await page.goto("/2025/standings");

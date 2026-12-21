@@ -375,8 +375,12 @@ export default function AdvancedStandingsView({ seasonCode, shortNames }) {
                 opponents, not to have played each other, which usually happens within the first few rounds.
               </p>
             ) : null}
+            <p id="advanced-ranking" className="px-1 pb-2 text-sm font-semibold">
+              Ranked by net rating through Round {query.data.round}
+              <span className="muted block text-xs font-normal">Points scored minus points allowed per 100 possessions. For official positions, see Table.</span>
+            </p>
             <ScrollingTable>
-              <table className={`table breakdown-table pinned-table${view.key === "splits" ? " pin-wide" : ""}`}>
+              <table aria-describedby="advanced-ranking" className={`table breakdown-table pinned-table${view.key === "splits" ? " pin-wide" : ""}`}>
                 <thead>
                   {labelled ? (
                     <tr>
@@ -457,9 +461,6 @@ export default function AdvancedStandingsView({ seasonCode, shortNames }) {
                 </AnimatedBody>
               </table>
             </ScrollingTable>
-            <p className="px-1 py-2 text-xs text-base-content/70">
-              Ordered by net rating. Values are cumulative through the selected round. Ratings are per 100 possessions.
-            </p>
             {view.legend ? <p className="px-1 pb-2 text-xs text-base-content/70">{view.legend}</p> : null}
           </Panel>
           </>

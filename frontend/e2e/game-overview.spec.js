@@ -121,6 +121,25 @@ test("an unplayed game shows only the Overview tab and does not request the box 
   expect(requests.some((pathname) => pathname.endsWith("/box-score"))).toBe(false);
 });
 
+for (const width of [390, 1440]) {
+  test(`a completed game opens its season comparison and returns to the result at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/2025/games/406");
+    await expect(page).toHaveURL(/\/2025\/games\/.+-406$/);
+    const result = page.url();
+    const shortcut = page.getByRole("link", { name: "Compare these teams this season" });
+    await expect(shortcut).toBeVisible();
+    await page.getByRole("tab", { name: "Team comparison" }).click();
+    await shortcut.click();
+    await expect(page).toHaveURL("/2025/compare?teamA=OLY&teamB=MAD&game=406&phase=FF");
+    await expect(page.getByRole("tab", { name: "Overview", exact: true })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByLabel("Comparison phase")).toHaveValue("FF");
+    await page.getByRole("tab", { name: "Statistics" }).click();
+    await page.getByRole("link", { name: "Back to Game", exact: true }).click();
+    await expect(page).toHaveURL(result);
+  });
+}
+
 test("Compare, opened from an unplayed game, goes back to that game", async ({ page }) => {
   await mockGameApi(page, { played: false });
   await page.route(`**/api/seasons/${SEASON}/phases`, (route) => route.fulfill({ json: { phases: [{ code: "RS", name: "Regular season" }] } }));

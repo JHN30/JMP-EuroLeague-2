@@ -16,7 +16,7 @@ Work through these in order. The decisions for F19 and F2 below supersede the al
 - [x] **F19 · Switching seasons from a game** - Go to the **selected season’s Home page**. Drop the previous game number and filters. Verify that switching seasons from game 178 cannot open an unrelated game 178.
 
   `$impeccable harden F19 (Switching seasons from a game) from .impeccable/plan.md`
-- [ ] **F3 · Completed games** - Add “Compare these teams this season” with both clubs, season, applicable phase and a way back to the result. Keep the single-game comparison available.
+- [x] **F3 · Completed games** - Add “Compare these teams this season” with both clubs, season, applicable phase and a way back to the result. Keep the single-game comparison available.
 
   `$impeccable shape F3 (Completed games) from .impeccable/plan.md`
 - [ ] **F2 · Mobile Home** - **Keep upcoming games first** and add direct jumps to Latest scores and Standings in the round header. Check that the sticky header leaves each destination visible.

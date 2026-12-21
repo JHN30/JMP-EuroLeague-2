@@ -83,6 +83,26 @@ function arenaValue(venue, showCapacity) {
   );
 }
 
+function SeasonComparisonLink({ game, seasonCode }) {
+  const teamA = game.localTeam?.clubCode;
+  const teamB = game.roadTeam?.clubCode;
+  if (!game.played || !teamA || !teamB) return null;
+
+  const params = new URLSearchParams({ teamA, teamB, game: game.gameCode });
+  if (game.phaseCode) params.set("phase", game.phaseCode);
+  return (
+    <div className="mt-3 flex justify-center">
+      <Link
+        to={`/${seasonCode}/compare?${params}`}
+        state={{ fromGame: game.gameCode }}
+        className="btn btn-sm btn-outline touch-target h-auto max-w-full py-1.5 text-center whitespace-normal"
+      >
+        Compare these teams this season
+      </Link>
+    </div>
+  );
+}
+
 // The game page's header, laid out like EuroLeague's: each club's crest, TV code and current league position at its end of the
 // card, the score (or the tip-off time) in the middle and the round and date in one line under them. The position is the
 // club's place in the latest regular-season standings, shown for a regular-season game once those have loaded; without it
@@ -135,6 +155,7 @@ export default function MatchupHeader({ game, officials = [], venue = null, seas
       <p className="muted mt-3 text-center text-sm">
         {groupedStage && game.groupName ? `${game.groupName} · ` : ""}{round} · {cancelled && !game.played ? "Originally scheduled: " : ""}{formatGameDate(game.scheduledAt)}
       </p>
+      <SeasonComparisonLink game={game} seasonCode={seasonCode} />
       <MatchInfo
         items={[
           { label: "Arena", value: arenaValue(venue, !attendance) },

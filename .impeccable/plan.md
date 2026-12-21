@@ -19,7 +19,7 @@ Work through these in order. The decisions for F19 and F2 below supersede the al
 - [x] **F3 · Completed games** - Add “Compare these teams this season” with both clubs, season, applicable phase and a way back to the result. Keep the single-game comparison available.
 
   `$impeccable shape F3 (Completed games) from .impeccable/plan.md`
-- [ ] **F2 · Mobile Home** - **Keep upcoming games first** and add direct jumps to Latest scores and Standings in the round header. Check that the sticky header leaves each destination visible.
+- [x] **F2 · Mobile Home** - **Keep upcoming games first** and add direct jumps to Latest scores and Standings in the round header. Check that the sticky header leaves each destination visible.
 
   `$impeccable layout F2 (Mobile Home) from .impeccable/plan.md`
 - [ ] **F4 · Mobile season visibility** - Keep the selected season visible in the sticky header, including while scrolling archived Standings and Compare.

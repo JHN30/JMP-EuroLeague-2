@@ -155,14 +155,21 @@ export default function Dashboard() {
               </p>
             ) : null
           }
-        />
+        >
+          <nav aria-label="Home shortcuts" className="mt-2 flex w-full flex-wrap gap-2 sm:hidden">
+            <a className="btn btn-sm btn-outline min-h-11 flex-1" href="#latest-scores">Latest scores</a>
+            <a className="btn btn-sm btn-outline min-h-11 flex-1" href="#standings">Standings</a>
+          </nav>
+        </PageHeader>
       </m.div>
       <m.div variants={sectionItem}>
         <UpcomingGames />
       </m.div>
       <m.div variants={sectionItem} className="grid items-start gap-6 lg:grid-cols-2 lg:gap-4">
-        <StandingsSnapshot height={resultsHeight} />
-        <div ref={resultsRef}>
+        <div id="standings" tabIndex={-1} className="min-w-0 scroll-mt-[calc(var(--app-nav-height)+1rem)]">
+          <StandingsSnapshot height={resultsHeight} />
+        </div>
+        <div ref={resultsRef} id="latest-scores" tabIndex={-1} className="min-w-0 scroll-mt-[calc(var(--app-nav-height)+1rem)]">
           <RecentResults />
         </div>
       </m.div>

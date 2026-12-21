@@ -47,6 +47,30 @@ test("a shared team comparison keeps its tab and phase until the picker opens", 
   await expect(page).toHaveURL("/2025/compare?phase=RS&view=teams");
 });
 
+test("an unknown player can be replaced without losing the valid player", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  const missing = "unknown".repeat(8);
+  await page.route(`**/players/${missing}`, route => route.fulfill({ status: 404, json: {} }));
+  await page.goto(`/2025/compare?view=players&playerA=003733&playerB=${missing}`);
+  await expect(page.getByText("Abalde, Alberto", { exact: true }).first()).toBeVisible();
+  const field = page.getByRole("combobox", { name: "Player B" });
+  await expect(field).toHaveAccessibleDescription(`Player B (${missing}) was not found this season. Search for another player.`);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await field.fill("Abass");
+  await page.getByRole("option", { name: /Abass/i }).first().click();
+  await expect(page).toHaveURL(/playerA=003733&playerB=003527/);
+  await expect(page.getByRole("group", { name: "Players compared" })).toBeVisible();
+});
+
+test("retrying a temporary lookup failure opens the original player comparison", async ({ page }) => {
+  await page.route("**/players/003527", route => route.fulfill({ status: 503, json: {} }), { times: 1 });
+  await page.goto("/2025/compare?view=players&playerA=003527&playerB=003733");
+  await expect(page.getByRole("alert")).toContainText("Could not load Player A (003527)");
+  await expect(page.getByText("Abalde, Alberto", { exact: true }).first()).toBeVisible();
+  await page.getByRole("button", { name: "Retry Player A" }).click();
+  await expect(page.getByRole("group", { name: "Players compared" })).toBeVisible();
+});
+
 test("switching comparison types keeps keyboard focus on the selected tab", async ({ page }) => {
   await page.goto("/2026/compare");
   const tabs = page.getByRole("tablist", { name: "Comparison type" });

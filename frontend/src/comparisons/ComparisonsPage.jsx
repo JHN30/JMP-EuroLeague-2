@@ -163,7 +163,7 @@ function TeamPicker({ label, allTeams, teamsPending, selected, excludeId, onSele
 
 // A player search. Clicking into the box already offers the league's top scorers; typing narrows it to the names that match, once the
 // typing pauses. The box is an editable combobox: the arrow keys move through the list and Enter chooses.
-function PlayerPicker({ seasonCode, label, selected, excludeId, onSelect }) {
+function PlayerPicker({ seasonCode, label, selected, excludeId, onSelect, playerId, lookup }) {
   const baseId = useId();
   const listId = `${baseId}-list`;
   const optionId = (index) => `${baseId}-option-${index}`;
@@ -235,6 +235,8 @@ function PlayerPicker({ seasonCode, label, selected, excludeId, onSelect }) {
   const visible = rows.filter((row) => row.key !== excludeId).slice(0, 8);
   const waiting = isSearchResult ? typed !== debounced || searchQuery.isPending : suggestionQuery.isPending;
   const showList = open && (isSearchResult || suggestionQuery.isPending || visible.length > 0);
+  const unresolved = playerId && lookup.isFetched;
+  const missing = lookup.error?.response?.status === 404 || lookup.isSuccess;
   const current = Math.min(active, visible.length - 1);
   const note = waiting && visible.length === 0 ? (isSearchResult ? "Searching..." : "Loading...") : visible.length === 0 ? "No players match." : null;
 
@@ -264,6 +266,7 @@ function PlayerPicker({ seasonCode, label, selected, excludeId, onSelect }) {
       </label>
       <input
         id={`player-picker-${label}`}
+        aria-describedby={unresolved ? `${baseId}-error` : undefined}
         type="search"
         role="combobox"
         aria-autocomplete="list"
@@ -282,6 +285,20 @@ function PlayerPicker({ seasonCode, label, selected, excludeId, onSelect }) {
           setOpen(true);
         }}
       />
+      {unresolved && (
+        <div role="alert" className="mt-2 text-sm [overflow-wrap:anywhere]">
+          <p id={`${baseId}-error`}>
+            {missing
+              ? `${label} (${playerId}) was not found this season. Search for another player.`
+              : `Could not load ${label} (${playerId}). Retry or search for another player.`}
+          </p>
+          {!missing && (
+            <button type="button" className="btn btn-sm mt-2" disabled={lookup.isFetching} onClick={() => lookup.refetch()}>
+              Retry {label}
+            </button>
+          )}
+        </div>
+      )}
       <PickerPanel
         open={showList}
         listId={listId}
@@ -355,11 +372,13 @@ function ComparisonsBody({
   const resolveAQuery = useQuery({
     queryKey: ["comparison-resolve-player", seasonCode, playerA],
     queryFn: () => getPlayer(seasonCode, playerA),
+    retry: false,
     enabled: view === "players" && Boolean(playerA),
   });
   const resolveBQuery = useQuery({
     queryKey: ["comparison-resolve-player", seasonCode, playerB],
     queryFn: () => getPlayer(seasonCode, playerB),
+    retry: false,
     enabled: view === "players" && Boolean(playerB),
   });
 
@@ -442,7 +461,9 @@ function ComparisonsBody({
   }
 
   const bothSelected = Boolean(entityA && entityB);
-  if (playerA && playerB && ((!entityA && resolveAQuery.isLoading) || (!entityB && resolveBQuery.isLoading))) {
+  // Keep the other pick visible when retrying a failed lookup.
+  const awaitingPlayer = (!entityA && !resolveAQuery.isFetched) || (!entityB && !resolveBQuery.isFetched);
+  if (view === "players" && playerA && playerB && awaitingPlayer) {
     return <AsyncState status="loading" label="Loading players" skeleton={<CompareSkeleton />} />;
   }
   const teamPickers = (
@@ -456,11 +477,11 @@ function ComparisonsBody({
   );
   const playerPickers = (
     <div className="grid items-start gap-4 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
-      <PlayerPicker seasonCode={seasonCode} label="Player A" selected={entityA} excludeId={entityB?.id} onSelect={handleSelectA} />
+      <PlayerPicker seasonCode={seasonCode} label="Player A" playerId={playerA} lookup={resolveAQuery} selected={entityA} excludeId={entityB?.id} onSelect={handleSelectA} />
       <button type="button" className="btn btn-outline btn-square btn-sm mx-auto sm:mt-7" aria-label="Swap players" disabled={!entityA && !entityB} onClick={handleSwap}>
         &#8646;
       </button>
-      <PlayerPicker seasonCode={seasonCode} label="Player B" selected={entityB} excludeId={entityA?.id} onSelect={handleSelectB} />
+      <PlayerPicker seasonCode={seasonCode} label="Player B" playerId={playerB} lookup={resolveBQuery} selected={entityB} excludeId={entityA?.id} onSelect={handleSelectB} />
     </div>
   );
 

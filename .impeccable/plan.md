@@ -47,7 +47,7 @@ Work through these in order. The decisions for F19 and F2 below supersede the al
 - [x] **F14 · Back labels** - Name the actual destination, such as “Choose teams”, “Choose players” or “Back to game”.
 
   `$impeccable clarify F14 (Back labels) from .impeccable/plan.md`
-- [ ] **F16 · Invalid player links** - Explain which player failed to load, keep the valid selection visible and offer replacement or retry.
+- [x] **F16 · Invalid player links** - Explain which player failed to load, keep the valid selection visible and offer replacement or retry.
 
   `$impeccable harden F16 (Invalid player links) from .impeccable/plan.md`
 - [ ] **F18 · Mobile game tabs** - Make offscreen tabs discoverable, especially Team comparison, Shooting and Play-by-play.

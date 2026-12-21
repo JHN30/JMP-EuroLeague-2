@@ -24,7 +24,6 @@ import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { codeFromSegment, gamePath, useCanonicalPath } from "../lib/pagePaths";
 import { sectionContainer, sectionItem } from "../lib/motion";
 import { AnimatedBody, AnimatedRow } from "../standings/motionTable";
-import ScrollingTable from "../standings/ScrollingTable";
 import { compareByName, hasMinutes, isStarter, madeAttempted, shortTeamName, teamName } from "./gameUtils";
 import { PeriodTable, ScoreFlowChart } from "./gameFlow";
 import { computeGameFlow, momentLabel, withRunningScore } from "./gameFlowData";
@@ -142,23 +141,21 @@ function computeGameHighs(playerStats, columns) {
   return highs;
 }
 
-// The first cell of a box score row. Below sm the cell is pinned narrow and folds as the table is swiped (index.css,
-// `box-score-table`): at rest it shows the jersey number and the name, folded it shows the headshot. A player without a
-// usable headshot keeps the jersey number.
+// Keep the jersey and name pinned on phones. Larger screens also show the portrait.
 function BoxScorePlayer({ player, seasonCode }) {
   const [photoFailed, setPhotoFailed] = useState(false);
   const hasPhoto = Boolean(player.headshotUrl) && !photoFailed;
 
   return (
     <div className="relative flex min-w-0 items-center gap-2 max-sm:gap-1">
-      <span className={`w-6 flex-none text-center text-xs text-base-content/60 ${hasPhoto ? "box-score-dorsal" : ""}`}>{player.dorsal ?? "-"}</span>
+      <span className="w-6 flex-none text-center text-xs text-base-content/60">{player.dorsal ?? "-"}</span>
       {hasPhoto ? (
         <img
           src={sizedImageUrl(player.headshotUrl, PORTRAIT_WIDTH)}
           loading="lazy"
           decoding="async"
           alt=""
-          className="box-score-photo aspect-3/4 h-10 w-auto flex-none object-contain object-bottom"
+          className="max-sm:hidden aspect-3/4 h-10 w-auto flex-none object-contain object-bottom"
           onError={() => setPhotoFailed(true)}
         />
       ) : null}
@@ -206,7 +203,7 @@ function BoxScoreTable({ players, teamTotal, teamRow, team, won, seasonCode, gam
         <EmptyText>Box score not available yet.</EmptyText>
       ) : (
         <Panel className="p-2 max-sm:p-1">
-          <ScrollingTable shrink={86}>
+          <div className="overflow-x-auto overscroll-x-contain">
             <table className="data-table-sticky box-score-table table table-sm hover">
               <thead>
                 {groups ? (
@@ -221,7 +218,7 @@ function BoxScoreTable({ players, teamTotal, teamRow, team, won, seasonCode, gam
                 ) : null}
                 <tr>
                   <th>
-                    <span className="box-score-fade">Player</span>
+                    Player
                   </th>
                   {columns.map((column) => (
                     <th key={column.key ?? column.label} className={`num text-right${groupDivider(column)}`}>
@@ -252,9 +249,7 @@ function BoxScoreTable({ players, teamTotal, teamRow, team, won, seasonCode, gam
                 {showTeamLine ? (
                   <tr className="text-base-content/70">
                     <td>
-                      <HeaderTip tip={TEAM_LINE_TIP}>
-                        <span className="box-score-fade">Team</span>
-                      </HeaderTip>
+                      <HeaderTip tip={TEAM_LINE_TIP}><span>Team</span></HeaderTip>
                     </td>
                     {columns.map((column) => {
                       const value = teamLineValue(column, teamRow);
@@ -267,9 +262,7 @@ function BoxScoreTable({ players, teamTotal, teamRow, team, won, seasonCode, gam
                   </tr>
                 ) : null}
                 <tr className="font-bold">
-                  <td>
-                    <span className="box-score-fade">Total</span>
-                  </td>
+                  <td>Total</td>
                   {columns.map((column) => (
                     <td key={column.key ?? column.label} className={`num text-right tabular-nums${groupDivider(column)}`}>
                       {column.render(teamTotal)}
@@ -278,7 +271,7 @@ function BoxScoreTable({ players, teamTotal, teamRow, team, won, seasonCode, gam
                 </tr>
               </tfoot>
             </table>
-          </ScrollingTable>
+          </div>
           {didNotPlay.length > 0 ? (
             <p className="muted px-2 pt-2 pb-1 text-sm">
               <span className="font-semibold">Did not play:</span>{" "}

@@ -3,6 +3,26 @@ import { ADVANCED, BOX_SCORE, SEASON, mockGameApi, openBoxScore, teamTotal } fro
 
 const mockApi = mockGameApi;
 
+test("phone box scores keep the player name pinned through the last statistic", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await mockApi(page, { advanced: ADVANCED });
+  await page.goto(`/${SEASON}/games/1`);
+  await openBoxScore(page);
+  for (const view of ["Traditional", "Advanced"]) {
+    await page.getByRole("tab", { name: view, exact: true }).click();
+    const table = page.locator(".box-score-table").first();
+    const name = table.locator(".box-score-name").first();
+    await expect(name).toContainText("SAM STARTER");
+    const before = await name.boundingBox();
+    const scroller = table.locator("..");
+    await scroller.evaluate(el => { el.scrollLeft = el.scrollWidth; });
+    await expect.poll(() => scroller.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
+    await expect(name).toHaveCSS("opacity", "1");
+    expect((await name.boundingBox()).x).toBeCloseTo(before.x);
+    await expect(table.locator("tbody tr").first().locator("td").last()).toBeInViewport();
+  }
+});
+
 test("the box score tables show whole numbers, and list players who did not play apart", async ({ page }) => {
   await page.setViewportSize({ width: 1500, height: 1000 });
   await mockApi(page);
@@ -65,7 +85,7 @@ test("the Total row shows the score margin and a Team line carries the team's ow
 
   // The Team line sits above Total, with values only where the team row has them.
   const lineA = teamA.nth(0).locator("td");
-  await expect(lineA.nth(0).locator(".box-score-fade")).toHaveText("Team");
+  await expect(lineA.nth(0).getByText("Team", { exact: true })).toBeVisible();
   await expect(lineA.nth(TRADITIONAL.reb)).toHaveText("3");
   await expect(lineA.nth(TRADITIONAL.oreb)).toHaveText("2");
   await expect(lineA.nth(TRADITIONAL.dreb)).toHaveText("1");
@@ -85,7 +105,7 @@ test("the Total row shows the score margin and a Team line carries the team's ow
   // None of the Advanced view's columns come from the team row, so it has no Team line.
   await page.getByRole("tab", { name: "Advanced", exact: true }).click();
   await expect(footers.nth(0).locator("tr")).toHaveCount(1);
-  await expect(page.locator("tfoot .box-score-fade", { hasText: /^Team$/ })).toHaveCount(0);
+  await expect(page.locator("tfoot td:first-child").getByText("Team", { exact: true })).toHaveCount(0);
 });
 
 test("a side whose team row has nothing to show gets no Team line", async ({ page }) => {

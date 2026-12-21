@@ -8,7 +8,7 @@ import { groupedStageCodes } from "../lib/seasonFormat";
 import { useSeasonFormat } from "../lib/useSeasonFormat";
 import { eliminationStageLabel } from "../postseason/eliminationBracket";
 import { groupPositionLabel } from "../standings/standingsGroups";
-import { teamCode, teamName } from "./gameUtils";
+import { shortTeamName, teamName } from "./gameUtils";
 import Crest from "../lib/Crest";
 import { teamPath } from "../lib/pagePaths";
 
@@ -35,8 +35,8 @@ function Side({ team, seasonCode, position, groupPlace, won }) {
       className={`flex min-w-0 flex-col items-center gap-1 text-center sm:gap-2${linked ? " group rounded-field" : ""}`}
     >
       <Crest url={team?.crestUrl} header animate={false} keepSlot className="h-12 w-12 flex-none sm:h-20 sm:w-20 lg:h-16 lg:w-16" />
-      <p className={`text-lg leading-tight font-bold sm:text-2xl ${won ? "text-primary" : ""}${linked ? " group-hover:underline" : ""}`} title={team ? teamName(team) : undefined}>
-        {teamCode(team)}
+      <p className={`max-w-full text-sm max-[23rem]:text-xs leading-tight wrap-anywhere font-bold sm:text-2xl ${won ? "text-primary" : ""}${linked ? " group-hover:underline" : ""}`} title={team ? teamName(team) : undefined}>
+        {shortTeamName(team)}
         {position != null ? (
           <span className="muted ms-1 inline-block font-normal">
             <span aria-hidden="true">({position})</span>
@@ -103,7 +103,7 @@ function SeasonComparisonLink({ game, seasonCode }) {
   );
 }
 
-// The game page's header, laid out like EuroLeague's: each club's crest, TV code and current league position at its end of the
+// The game page's header, laid out like EuroLeague's: each club's crest, short name and current league position at its end of the
 // card, the score (or the tip-off time) in the middle and the round and date in one line under them. The position is the
 // club's place in the latest regular-season standings, shown for a regular-season game once those have loaded; without it
 // the brackets are left out, with no error and no placeholder.
@@ -129,7 +129,7 @@ export default function MatchupHeader({ game, officials = [], venue = null, seas
       <h1 className="sr-only">
         {teamName(game.localTeam)} vs {teamName(game.roadTeam)}
       </h1>
-      <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 sm:gap-6">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1 sm:gap-6">
         <Side team={game.localTeam} seasonCode={seasonCode} position={positionOf(game.localTeam)} groupPlace={groupPlaceOf(game.localTeam)} won={localWon} />
         <div className="flex flex-col items-center gap-1 text-center">
           {game.played ? (

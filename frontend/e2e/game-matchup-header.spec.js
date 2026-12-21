@@ -37,12 +37,12 @@ async function openGame(page, { game = {}, standings = STANDINGS, standingsStatu
   return page.locator("main h1").locator("xpath=ancestor::section[1]");
 }
 
-test("a played regular-season game shows both TV codes and positions, the score and the round and date", async ({ page }) => {
+test("a played regular-season game shows both short names and positions, the score and the round and date", async ({ page }) => {
   const header = await openGame(page);
   const codes = header.locator("p.font-bold");
   await expect(codes).toHaveCount(2);
-  await expect(codes.nth(0)).toContainText("PAO");
-  await expect(codes.nth(1)).toContainText("FBT");
+  await expect(codes.nth(0)).toContainText("Panathinaikos");
+  await expect(codes.nth(1)).toContainText("Fenerbahce");
   await expect(header.getByText("(1)")).toBeVisible();
   await expect(header.getByText("(2)")).toBeVisible();
   await expect(codes.nth(0).locator(".sr-only")).toHaveText(", league position 1");
@@ -50,7 +50,7 @@ test("a played regular-season game shows both TV codes and positions, the score 
   await expect(header.getByText("Final", { exact: true })).toBeVisible();
   await expect(header.locator("p.muted").last()).toHaveText(/^Round 12 · .*2025$/);
 
-  // The home club is on the left, the road club on the right, and the winner's code is in the primary colour.
+  // The home club is on the left, the road club on the right, and the winner's name is in the primary colour.
   const [home, road] = await Promise.all([codes.nth(0).boundingBox(), codes.nth(1).boundingBox()]);
   expect(home.x).toBeLessThan(road.x);
   await expect(codes.nth(0)).toHaveClass(/text-primary/);
@@ -65,9 +65,9 @@ test("each club's crest and name open its team page, and a side to be set is not
   const links = header.locator('a[href*="/teams/"]');
   await expect(links).toHaveCount(2);
   await expect(links.nth(0)).toHaveAttribute("href", `/${SEASON}/teams/panathinaikos-aktor-athens-a`);
-  await expect(links.nth(0)).toContainText("PAO");
+  await expect(links.nth(0)).toContainText("Panathinaikos");
   await expect(links.nth(0).locator("img")).toHaveCount(1);
-  await expect(links.nth(1)).toContainText("FBT");
+  await expect(links.nth(1)).toContainText("Fenerbahce");
   await links.nth(1).click();
   await expect(page).toHaveURL(new RegExp(`/${SEASON}/teams/`));
 
@@ -83,10 +83,13 @@ test("each club's crest and name open its team page, and a side to be set is not
 
 test("a club without a TV code shows its abbreviated name then its club code, and a side to be set shows TBD", async ({ page }) => {
   let header = await openGame(page, {
-    game: { localTeam: { ...PAN, tvCode: undefined }, roadTeam: { name: null, abbreviatedName: null, clubCode: "ZZZ", crestUrl: null } },
+    game: { localTeam: { ...PAN, tvCode: undefined, crestUrl: null }, roadTeam: { name: null, abbreviatedName: null, clubCode: "ZZZ", crestUrl: null } },
   });
   const codes = header.locator("p.font-bold");
   await expect(codes.nth(0)).toContainText("Panathinaikos");
+  await page.setViewportSize({ width: 320, height: HEIGHT });
+  await expect(codes.nth(0)).toBeVisible();
+  expect(await codes.nth(0).evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   await expect(codes.nth(1)).toContainText("ZZZ");
 
   await page.unroute(`**/api/seasons/${SEASON}/games/1`);
@@ -102,7 +105,7 @@ test("a club without a TV code shows its abbreviated name then its club code, an
 
 test("no brackets and no alert when the standings fail, list no such club, or the game is not a regular-season game", async ({ page }) => {
   let header = await openGame(page, { standingsStatus: 500 });
-  await expect(header.locator("p.font-bold").first()).toContainText("PAO");
+  await expect(header.locator("p.font-bold").first()).toContainText("Panathinaikos");
   await expect(header.getByText(/^\(\d+\)$/)).toHaveCount(0);
   await expect(page.getByRole("alert")).toHaveCount(0);
 
@@ -110,7 +113,7 @@ test("no brackets and no alert when the standings fail, list no such club, or th
   await page.route(`**/api/seasons/${SEASON}/phases/RS/standings**`, (route) => route.fulfill({ json: { round: 38, standings: [{ clubCode: "Z", basic: { position: 3 } }] } }));
   await page.reload();
   header = page.locator("main h1").locator("xpath=ancestor::section[1]");
-  await expect(header.locator("p.font-bold").first()).toContainText("PAO");
+  await expect(header.locator("p.font-bold").first()).toContainText("Panathinaikos");
   await expect(header.getByText(/^\(\d+\)$/)).toHaveCount(0);
 
   await page.unroute(`**/api/seasons/${SEASON}/games/1`);
@@ -120,8 +123,7 @@ test("no brackets and no alert when the standings fail, list no such club, or th
   await page.route(`**/api/seasons/${SEASON}/phases/RS/standings**`, (route) => route.fulfill({ json: STANDINGS }));
   await page.reload();
   header = page.locator("main h1").locator("xpath=ancestor::section[1]");
-  await expect(header.locator("p.font-bold").first()).toContainText("PAO");
+  await expect(header.locator("p.font-bold").first()).toContainText("Panathinaikos");
   await expect(header.getByText(/^\(\d+\)$/)).toHaveCount(0);
   await expect(page.getByRole("alert")).toHaveCount(0);
 });
-

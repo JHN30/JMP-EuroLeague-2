@@ -23,7 +23,7 @@ export function teamCode(team) {
 
 // The abbreviated name, for the places with little room.
 export function shortTeamName(team) {
-  return team?.abbreviatedName ?? team?.name ?? "TBD";
+  return team?.abbreviatedName ?? team?.name ?? teamCode(team);
 }
 
 export const hasMinutes = (row) => row.timePlayed > 0;

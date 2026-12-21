@@ -7,7 +7,7 @@ import { displayName, nameParts } from "../lib/playerName";
 import ShortLabel from "../lib/ShortLabel";
 import { FormCell } from "../standings/standingsCells";
 import { groupPositionLabel } from "../standings/standingsGroups";
-import { shortTeamName, teamCode } from "./gameUtils";
+import { shortTeamName } from "./gameUtils";
 import Crest from "../lib/Crest";
 import { gamePath } from "../lib/pagePaths";
 
@@ -45,7 +45,7 @@ function FixtureTeam({ team, entry, won, showGroup, scorer = null, showForm = fa
     <div className={`fixture-team${won ? " win" : ""}`}>
       <Crest url={team?.crestUrl} animate={false} keepSlot className="fixture-crest" />
       <span className="fixture-team-name">
-        <ShortLabel short={teamCode(team)} full={shortTeamName(team)} />
+        {shortTeamName(team)}
       </span>
       {entry?.basic ? (
         <span className="fixture-team-record" title={position ?? undefined}>

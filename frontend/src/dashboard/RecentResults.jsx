@@ -10,7 +10,6 @@ import { isForfeit } from "../lib/forfeit";
 import { useSeasonFormat } from "../lib/useSeasonFormat";
 import { eliminationStageLabel } from "../postseason/eliminationBracket";
 import { displayName, nameParts } from "../lib/playerName";
-import ShortLabel from "../lib/ShortLabel";
 import { ordinal } from "../teams/teamLeague";
 import { shortTeamName, teamCode } from "../games/gameUtils";
 import { WidgetPanel } from "./Dashboard";
@@ -39,8 +38,8 @@ function TeamLine({ team, entry, won, score, showScore, showForm, showPosition }
   return (
     <div className={`game-team${won ? " win" : ""}`}>
       <Crest url={team?.crestUrl} className="h-6 w-6 flex-none" animate={false} />
-      <span className="min-w-0 flex-1 truncate">
-        <ShortLabel short={teamCode(team)} full={shortTeamName(team)} />
+      <span className="min-w-0 flex-1 truncate" title={shortTeamName(team)}>
+        {shortTeamName(team)}
       </span>
       {showForm ? <FormBars entry={entry} /> : null}
       {/* Fixed-width, right-aligned columns, so the form, places, records and scores line up from row to row. */}

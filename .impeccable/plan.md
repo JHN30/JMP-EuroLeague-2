@@ -56,7 +56,7 @@ Work through these in order. The decisions for F19 and F2 below supersede the al
 
 #### Team identity, results and standings
 
-- [ ] **F5 · Club names** - Use recognizable short names where space permits on match cards and game headings. Check the fallback when crests are missing.
+- [x] **F5 · Club names** - Use recognizable short names where space permits on match cards and game headings. Check the fallback when crests are missing.
 
   `$impeccable clarify F5 (Club names) from .impeccable/plan.md`
 - [ ] **F6 · Mobile box scores** - Keep a surname or selected-player label visible when scrolling across statistics.

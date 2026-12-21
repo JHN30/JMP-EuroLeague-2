@@ -154,7 +154,7 @@ test.describe("mobile game sections", () => {
 
 test("a shared game tab survives reload and falls back to Overview for an unknown key", async ({ page }) => {
   await page.goto("/2025/games/406?tab=shooting");
-  await expect(page.getByRole("tab", { name: "Shooting" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: "Shooting", exact: true })).toHaveAttribute("aria-selected", "true");
   await page.getByRole("tab", { name: "Box score", exact: true }).click();
   await expect(page).toHaveURL(/\?tab=box-score$/);
   await page.reload();
@@ -172,6 +172,8 @@ for (const width of [390, 1440]) {
     const shortcut = page.getByRole("link", { name: "Compare these teams this season" });
     await expect(shortcut).toBeVisible();
     await page.getByRole("tab", { name: "Team comparison" }).click();
+    await expect(page).toHaveURL(result + "?tab=comparison");
+    await expect(page.getByRole("tab", { name: "Team comparison" })).toHaveAttribute("aria-selected", "true");
     await shortcut.click();
     await expect(page).toHaveURL("/2025/compare?teamA=OLY&teamB=MAD&game=406&phase=FF");
     await expect(page.getByRole("tab", { name: "Overview", exact: true })).toHaveAttribute("aria-selected", "true");

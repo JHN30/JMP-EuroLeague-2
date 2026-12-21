@@ -1,0 +1,107 @@
+# JMP EuroLeague improvement plan
+
+The [21 December 2026 critique](critique-baseline.md) scored **26/40** and identified **25 findings**. Complete the 6 major findings first, then the remaining 19. Check off each item after verifying the change. Finding IDs match the original report.
+
+The plan covers the main web app. Preserve its existing visual identity and give historical seasons the same care as the current season. The separate Live broadcast app is outside scope.
+
+Copy the command under a finding into Codex chat to start that item. Start with F1. The `shape` command prepares a design brief for review before implementation.
+
+## Phase 1 - 6 major findings (P1)
+
+Work through these in order. The decisions for F19 and F2 below supersede the alternatives in the original critique.
+
+- [ ] **F1 · Player comparisons** - From both Top scorers and Rosters, opening a player comparison must show the selected players immediately. Verify that the URL and displayed pair agree on Back, Forward and reload.
+
+  `$impeccable harden F1 (Player comparisons) from .impeccable/plan.md`
+- [ ] **F19 · Switching seasons from a game** - Go to the **selected season’s Home page**. Drop the previous game number and filters. Verify that switching seasons from game 178 cannot open an unrelated game 178.
+
+  `$impeccable harden F19 (Switching seasons from a game) from .impeccable/plan.md`
+- [ ] **F3 · Completed games** - Add “Compare these teams this season” with both clubs, season, applicable phase and a way back to the result. Keep the single-game comparison available.
+
+  `$impeccable shape F3 (Completed games) from .impeccable/plan.md`
+- [ ] **F2 · Mobile Home** - **Keep upcoming games first** and add direct jumps to Latest scores and Standings in the round header. Check that the sticky header leaves each destination visible.
+
+  `$impeccable layout F2 (Mobile Home) from .impeccable/plan.md`
+- [ ] **F4 · Mobile season visibility** - Keep the selected season visible in the sticky header, including while scrolling archived Standings and Compare.
+
+  `$impeccable adapt F4 (Mobile season visibility) from .impeccable/plan.md`
+- [ ] **F13 · Tip-off times** - Increase the text to at least 12px and remove the extra fading. Verify at least 4.5:1 contrast on ordinary and featured cards in both themes.
+
+  `$impeccable typeset F13 (Tip-off times) from .impeccable/plan.md`
+
+## Phase 2 - 19 remaining findings
+
+### 16 minor findings (P2)
+
+#### Comparisons and navigation
+
+- [ ] **F7 · Custom comparisons** - Make the team and player pickers reachable above suggestions or through a direct jump.
+
+  `$impeccable layout F7 (Custom comparisons) from .impeccable/plan.md`
+- [ ] **F8 · Browser history** - Let Back restore the comparison picker after opening a pair.
+
+  `$impeccable harden F8 (Browser history) from .impeccable/plan.md`
+- [ ] **F9 · Shareable analysis tabs** - Preserve the selected Game or Compare tab in the URL across reloads and shared links.
+
+  `$impeccable harden F9 (Shareable analysis tabs) from .impeccable/plan.md`
+- [ ] **F14 · Back labels** - Name the actual destination, such as “Choose teams”, “Choose players” or “Back to game”.
+
+  `$impeccable clarify F14 (Back labels) from .impeccable/plan.md`
+- [ ] **F16 · Invalid player links** - Explain which player failed to load, keep the valid selection visible and offer replacement or retry.
+
+  `$impeccable harden F16 (Invalid player links) from .impeccable/plan.md`
+- [ ] **F18 · Mobile game tabs** - Make offscreen tabs discoverable, especially Team comparison, Shooting and Play-by-play.
+
+  `$impeccable adapt F18 (Mobile game tabs) from .impeccable/plan.md`
+
+#### Team identity, results and standings
+
+- [ ] **F5 · Club names** - Use recognizable short names where space permits on match cards and game headings. Check the fallback when crests are missing.
+
+  `$impeccable clarify F5 (Club names) from .impeccable/plan.md`
+- [ ] **F6 · Mobile box scores** - Keep a surname or selected-player label visible when scrolling across statistics.
+
+  `$impeccable adapt F6 (Mobile box scores) from .impeccable/plan.md`
+- [ ] **F10 · Recent form** - Add W/L marks or distinct shapes to Home’s form bars and clarify the order of results.
+
+  `$impeccable adapt F10 (Recent form) from .impeccable/plan.md`
+- [ ] **F11 · Mobile Standings** - Show ranked rows earlier. Keep a compact cutoff summary and move secondary highlights below the table or into a disclosure.
+
+  `$impeccable layout F11 (Mobile Standings) from .impeccable/plan.md`
+- [ ] **F12 · Advanced Standings** - State the ranking metric and round above the rows so fans can distinguish net-rating order from official league position.
+
+  `$impeccable clarify F12 (Advanced Standings) from .impeccable/plan.md`
+
+#### Readability and metric help
+
+- [ ] **F17 · Metric definitions** - Give tappable definitions a visible cue or short instruction.
+
+  `$impeccable clarify F17 (Metric definitions) from .impeccable/plan.md`
+- [ ] **F20 · Home and Standings labels** - Raise key 10-11px labels to 12px and recheck narrow layouts.
+
+  `$impeccable typeset F20 (Home and Standings labels) from .impeccable/plan.md`
+- [ ] **F21 · First-place badge** - Improve contrast between the gold numeral and its light-theme background.
+
+  `$impeccable colorize F21 (First-place badge) from .impeccable/plan.md`
+- [ ] **F22 · Game comparison hints** - Enlarge “Lower is better” from 9.6px.
+
+  `$impeccable typeset F22 (Game comparison hints) from .impeccable/plan.md`
+- [ ] **F23 · Highlighted statistics** - Improve text contrast on tinted comparison values.
+
+  `$impeccable colorize F23 (Highlighted statistics) from .impeccable/plan.md`
+
+### 3 polish findings (P3)
+
+- [ ] **F15 · Finished seasons** - Hide the redundant Upcoming games panel once the season is confirmed complete. Preserve cancellation and unavailable-data messages.
+
+  `$impeccable distill F15 (Finished seasons) from .impeccable/plan.md`
+- [ ] **F24 · Orange emphasis** - Improve light-theme contrast for “Top game”, awards and other small orange text.
+
+  `$impeccable colorize F24 (Orange emphasis) from .impeccable/plan.md`
+- [ ] **F25 · Compare headings** - Remove the repeated “ANY TWO TEAMS” label above “Compare any two teams”.
+
+  `$impeccable distill F25 (Compare headings) from .impeccable/plan.md`
+
+## Follow-up
+
+After each phase, check the affected flows on phone and desktop in both themes. Run `$impeccable polish` and repeat `$impeccable critique frontend/src` to compare with the baseline.

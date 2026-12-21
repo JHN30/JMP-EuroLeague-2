@@ -1,0 +1,582 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-21T19:25:12.294Z",
+  "title": "Design System: JMP EuroLeague",
+  "extensions": {
+    "colorMeta": {
+      "base-100": {
+        "role": "neutral",
+        "displayName": "Dark · Panel",
+        "canonical": "oklch(20.5% 0.02 250)",
+        "tonalRamp": [
+          "oklch(15% 0.0048 250)",
+          "oklch(26% 0.0104 250)",
+          "oklch(38% 0.016 250)",
+          "oklch(50% 0.0192 250)",
+          "oklch(62% 0.02 250)",
+          "oklch(74% 0.0172 250)",
+          "oklch(86% 0.0104 250)",
+          "oklch(95% 0.0038 250)"
+        ]
+      },
+      "base-200": {
+        "role": "neutral",
+        "displayName": "Dark · Navy",
+        "canonical": "oklch(15.5% 0.018 250)",
+        "tonalRamp": [
+          "oklch(15% 0.0043 250)",
+          "oklch(26% 0.0094 250)",
+          "oklch(38% 0.0144 250)",
+          "oklch(50% 0.0173 250)",
+          "oklch(62% 0.018 250)",
+          "oklch(74% 0.0155 250)",
+          "oklch(86% 0.0094 250)",
+          "oklch(95% 0.0034 250)"
+        ]
+      },
+      "base-300": {
+        "role": "neutral",
+        "displayName": "Dark · Divider",
+        "canonical": "oklch(27% 0.024 250)",
+        "tonalRamp": [
+          "oklch(15% 0.0058 250)",
+          "oklch(26% 0.0125 250)",
+          "oklch(38% 0.0192 250)",
+          "oklch(50% 0.023 250)",
+          "oklch(62% 0.024 250)",
+          "oklch(74% 0.0206 250)",
+          "oklch(86% 0.0125 250)",
+          "oklch(95% 0.0046 250)"
+        ]
+      },
+      "base-content": {
+        "role": "neutral",
+        "displayName": "Dark · Text",
+        "canonical": "oklch(95% 0.008 250)",
+        "tonalRamp": [
+          "oklch(15% 0.0019 250)",
+          "oklch(26% 0.0042 250)",
+          "oklch(38% 0.0064 250)",
+          "oklch(50% 0.0077 250)",
+          "oklch(62% 0.008 250)",
+          "oklch(74% 0.0069 250)",
+          "oklch(86% 0.0042 250)",
+          "oklch(95% 0.0015 250)"
+        ]
+      },
+      "primary": {
+        "role": "primary",
+        "displayName": "Dark · Court Orange",
+        "canonical": "oklch(70% 0.22 42)",
+        "tonalRamp": [
+          "oklch(15% 0.0528 42)",
+          "oklch(26% 0.1144 42)",
+          "oklch(38% 0.176 42)",
+          "oklch(50% 0.2112 42)",
+          "oklch(62% 0.22 42)",
+          "oklch(74% 0.1892 42)",
+          "oklch(86% 0.1144 42)",
+          "oklch(95% 0.0418 42)"
+        ]
+      },
+      "primary-content": {
+        "role": "neutral",
+        "displayName": "Dark · On Court Orange",
+        "canonical": "oklch(18% 0.05 42)",
+        "tonalRamp": [
+          "oklch(15% 0.012 42)",
+          "oklch(26% 0.026 42)",
+          "oklch(38% 0.04 42)",
+          "oklch(50% 0.048 42)",
+          "oklch(62% 0.05 42)",
+          "oklch(74% 0.043 42)",
+          "oklch(86% 0.026 42)",
+          "oklch(95% 0.0095 42)"
+        ]
+      },
+      "secondary": {
+        "role": "secondary",
+        "displayName": "Dark · Cyan",
+        "canonical": "oklch(72% 0.15 210)",
+        "tonalRamp": [
+          "oklch(15% 0.036 210)",
+          "oklch(26% 0.078 210)",
+          "oklch(38% 0.12 210)",
+          "oklch(50% 0.144 210)",
+          "oklch(62% 0.15 210)",
+          "oklch(74% 0.129 210)",
+          "oklch(86% 0.078 210)",
+          "oklch(95% 0.0285 210)"
+        ]
+      },
+      "accent": {
+        "role": "accent",
+        "displayName": "Dark · Emerald",
+        "canonical": "oklch(72% 0.16 166)",
+        "tonalRamp": [
+          "oklch(15% 0.0384 166)",
+          "oklch(26% 0.0832 166)",
+          "oklch(38% 0.128 166)",
+          "oklch(50% 0.1536 166)",
+          "oklch(62% 0.16 166)",
+          "oklch(74% 0.1376 166)",
+          "oklch(86% 0.0832 166)",
+          "oklch(95% 0.0304 166)"
+        ]
+      },
+      "info": {
+        "role": "info",
+        "displayName": "Dark · Information",
+        "canonical": "oklch(72% 0.16 230)",
+        "tonalRamp": [
+          "oklch(15% 0.0384 230)",
+          "oklch(26% 0.0832 230)",
+          "oklch(38% 0.128 230)",
+          "oklch(50% 0.1536 230)",
+          "oklch(62% 0.16 230)",
+          "oklch(74% 0.1376 230)",
+          "oklch(86% 0.0832 230)",
+          "oklch(95% 0.0304 230)"
+        ]
+      },
+      "success": {
+        "role": "success",
+        "displayName": "Dark · Win",
+        "canonical": "oklch(68% 0.17 150)",
+        "tonalRamp": [
+          "oklch(15% 0.0408 150)",
+          "oklch(26% 0.0884 150)",
+          "oklch(38% 0.136 150)",
+          "oklch(50% 0.1632 150)",
+          "oklch(62% 0.17 150)",
+          "oklch(74% 0.1462 150)",
+          "oklch(86% 0.0884 150)",
+          "oklch(95% 0.0323 150)"
+        ]
+      },
+      "warning": {
+        "role": "warning",
+        "displayName": "Dark · Warning",
+        "canonical": "oklch(80% 0.19 78)",
+        "tonalRamp": [
+          "oklch(15% 0.0456 78)",
+          "oklch(26% 0.0988 78)",
+          "oklch(38% 0.152 78)",
+          "oklch(50% 0.1824 78)",
+          "oklch(62% 0.19 78)",
+          "oklch(74% 0.1634 78)",
+          "oklch(86% 0.0988 78)",
+          "oklch(95% 0.0361 78)"
+        ]
+      },
+      "error": {
+        "role": "error",
+        "displayName": "Dark · Loss",
+        "canonical": "oklch(66% 0.2 25)",
+        "tonalRamp": [
+          "oklch(15% 0.048 25)",
+          "oklch(26% 0.104 25)",
+          "oklch(38% 0.16 25)",
+          "oklch(50% 0.192 25)",
+          "oklch(62% 0.2 25)",
+          "oklch(74% 0.172 25)",
+          "oklch(86% 0.104 25)",
+          "oklch(95% 0.038 25)"
+        ]
+      },
+      "rank-leader": {
+        "role": "rank-leader",
+        "displayName": "Dark · Leader gold",
+        "canonical": "oklch(84% 0.17 88)",
+        "tonalRamp": [
+          "oklch(15% 0.0408 88)",
+          "oklch(26% 0.0884 88)",
+          "oklch(38% 0.136 88)",
+          "oklch(50% 0.1632 88)",
+          "oklch(62% 0.17 88)",
+          "oklch(74% 0.1462 88)",
+          "oklch(86% 0.0884 88)",
+          "oklch(95% 0.0323 88)"
+        ]
+      },
+      "light-base-100": {
+        "role": "neutral",
+        "displayName": "Light · Panel",
+        "canonical": "oklch(99% 0.006 250)",
+        "tonalRamp": [
+          "oklch(15% 0.0014 250)",
+          "oklch(26% 0.0031 250)",
+          "oklch(38% 0.0048 250)",
+          "oklch(50% 0.0058 250)",
+          "oklch(62% 0.006 250)",
+          "oklch(74% 0.0052 250)",
+          "oklch(86% 0.0031 250)",
+          "oklch(95% 0.0011 250)"
+        ]
+      },
+      "light-base-200": {
+        "role": "neutral",
+        "displayName": "Light · Ice",
+        "canonical": "oklch(96% 0.008 250)",
+        "tonalRamp": [
+          "oklch(15% 0.0019 250)",
+          "oklch(26% 0.0042 250)",
+          "oklch(38% 0.0064 250)",
+          "oklch(50% 0.0077 250)",
+          "oklch(62% 0.008 250)",
+          "oklch(74% 0.0069 250)",
+          "oklch(86% 0.0042 250)",
+          "oklch(95% 0.0015 250)"
+        ]
+      },
+      "light-base-300": {
+        "role": "neutral",
+        "displayName": "Light · Divider",
+        "canonical": "oklch(91% 0.012 250)",
+        "tonalRamp": [
+          "oklch(15% 0.0029 250)",
+          "oklch(26% 0.0062 250)",
+          "oklch(38% 0.0096 250)",
+          "oklch(50% 0.0115 250)",
+          "oklch(62% 0.012 250)",
+          "oklch(74% 0.0103 250)",
+          "oklch(86% 0.0062 250)",
+          "oklch(95% 0.0023 250)"
+        ]
+      },
+      "light-base-content": {
+        "role": "neutral",
+        "displayName": "Light · Text",
+        "canonical": "oklch(20% 0.02 250)",
+        "tonalRamp": [
+          "oklch(15% 0.0048 250)",
+          "oklch(26% 0.0104 250)",
+          "oklch(38% 0.016 250)",
+          "oklch(50% 0.0192 250)",
+          "oklch(62% 0.02 250)",
+          "oklch(74% 0.0172 250)",
+          "oklch(86% 0.0104 250)",
+          "oklch(95% 0.0038 250)"
+        ]
+      },
+      "light-primary": {
+        "role": "primary",
+        "displayName": "Light · Court Orange",
+        "canonical": "oklch(56% 0.19 42)",
+        "tonalRamp": [
+          "oklch(15% 0.0456 42)",
+          "oklch(26% 0.0988 42)",
+          "oklch(38% 0.152 42)",
+          "oklch(50% 0.1824 42)",
+          "oklch(62% 0.19 42)",
+          "oklch(74% 0.1634 42)",
+          "oklch(86% 0.0988 42)",
+          "oklch(95% 0.0361 42)"
+        ]
+      },
+      "light-primary-content": {
+        "role": "neutral",
+        "displayName": "Light · On Court Orange",
+        "canonical": "oklch(99% 0.006 250)",
+        "tonalRamp": [
+          "oklch(15% 0.0014 250)",
+          "oklch(26% 0.0031 250)",
+          "oklch(38% 0.0048 250)",
+          "oklch(50% 0.0058 250)",
+          "oklch(62% 0.006 250)",
+          "oklch(74% 0.0052 250)",
+          "oklch(86% 0.0031 250)",
+          "oklch(95% 0.0011 250)"
+        ]
+      },
+      "light-secondary": {
+        "role": "secondary",
+        "displayName": "Light · Cyan",
+        "canonical": "oklch(52% 0.12 222)",
+        "tonalRamp": [
+          "oklch(15% 0.0288 222)",
+          "oklch(26% 0.0624 222)",
+          "oklch(38% 0.096 222)",
+          "oklch(50% 0.1152 222)",
+          "oklch(62% 0.12 222)",
+          "oklch(74% 0.1032 222)",
+          "oklch(86% 0.0624 222)",
+          "oklch(95% 0.0228 222)"
+        ]
+      },
+      "light-accent": {
+        "role": "accent",
+        "displayName": "Light · Emerald",
+        "canonical": "oklch(58% 0.16 174)",
+        "tonalRamp": [
+          "oklch(15% 0.0384 174)",
+          "oklch(26% 0.0832 174)",
+          "oklch(38% 0.128 174)",
+          "oklch(50% 0.1536 174)",
+          "oklch(62% 0.16 174)",
+          "oklch(74% 0.1376 174)",
+          "oklch(86% 0.0832 174)",
+          "oklch(95% 0.0304 174)"
+        ]
+      },
+      "light-info": {
+        "role": "info",
+        "displayName": "Light · Information",
+        "canonical": "oklch(52% 0.14 230)",
+        "tonalRamp": [
+          "oklch(15% 0.0336 230)",
+          "oklch(26% 0.0728 230)",
+          "oklch(38% 0.112 230)",
+          "oklch(50% 0.1344 230)",
+          "oklch(62% 0.14 230)",
+          "oklch(74% 0.1204 230)",
+          "oklch(86% 0.0728 230)",
+          "oklch(95% 0.0266 230)"
+        ]
+      },
+      "light-success": {
+        "role": "success",
+        "displayName": "Light · Win",
+        "canonical": "oklch(48% 0.13 150)",
+        "tonalRamp": [
+          "oklch(15% 0.0312 150)",
+          "oklch(26% 0.0676 150)",
+          "oklch(38% 0.104 150)",
+          "oklch(50% 0.1248 150)",
+          "oklch(62% 0.13 150)",
+          "oklch(74% 0.1118 150)",
+          "oklch(86% 0.0676 150)",
+          "oklch(95% 0.0247 150)"
+        ]
+      },
+      "light-warning": {
+        "role": "warning",
+        "displayName": "Light · Warning",
+        "canonical": "oklch(55% 0.16 78)",
+        "tonalRamp": [
+          "oklch(15% 0.0384 78)",
+          "oklch(26% 0.0832 78)",
+          "oklch(38% 0.128 78)",
+          "oklch(50% 0.1536 78)",
+          "oklch(62% 0.16 78)",
+          "oklch(74% 0.1376 78)",
+          "oklch(86% 0.0832 78)",
+          "oklch(95% 0.0304 78)"
+        ]
+      },
+      "light-error": {
+        "role": "error",
+        "displayName": "Light · Loss",
+        "canonical": "oklch(50% 0.19 25)",
+        "tonalRamp": [
+          "oklch(15% 0.0456 25)",
+          "oklch(26% 0.0988 25)",
+          "oklch(38% 0.152 25)",
+          "oklch(50% 0.1824 25)",
+          "oklch(62% 0.19 25)",
+          "oklch(74% 0.1634 25)",
+          "oklch(86% 0.0988 25)",
+          "oklch(95% 0.0361 25)"
+        ]
+      },
+      "light-rank-leader": {
+        "role": "rank-leader",
+        "displayName": "Light · Leader gold",
+        "canonical": "oklch(58% 0.15 85)",
+        "tonalRamp": [
+          "oklch(15% 0.036 85)",
+          "oklch(26% 0.078 85)",
+          "oklch(38% 0.12 85)",
+          "oklch(50% 0.144 85)",
+          "oklch(62% 0.15 85)",
+          "oklch(74% 0.129 85)",
+          "oklch(86% 0.078 85)",
+          "oklch(95% 0.0285 85)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "page-title": {
+        "displayName": "Page title",
+        "purpose": "Current page or round."
+      },
+      "page-title-sm": {
+        "displayName": "Wide page title",
+        "purpose": "Page titles from 40rem."
+      },
+      "panel-title": {
+        "displayName": "Panel title",
+        "purpose": "Uppercase section headings."
+      },
+      "stat-value": {
+        "displayName": "Stat value",
+        "purpose": "Standalone figures at the smallest display step."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Names, descriptions and table text."
+      },
+      "subhead": {
+        "displayName": "Subhead",
+        "purpose": "Group headings within panels."
+      },
+      "micro-label": {
+        "displayName": "Micro label",
+        "purpose": "Uppercase labels for values and sections."
+      }
+    },
+    "shadows": [
+      {
+        "name": "sticky-column",
+        "value": "1px 0 0 var(--color-base-300)",
+        "purpose": "Frozen identity column divider."
+      },
+      {
+        "name": "shooting-filters",
+        "value": "0 4px 12px -6px color-mix(in srgb, var(--color-base-content) 25%, transparent)",
+        "purpose": "Sticky shooting filters from 80rem."
+      },
+      {
+        "name": "cookie-banner",
+        "value": "0 -4px 16px -8px color-mix(in srgb, var(--color-base-content) 30%, transparent)",
+        "purpose": "Bottom consent banner."
+      },
+      {
+        "name": "featured-match",
+        "value": "inset 0 0 0 1px color-mix(in oklab, var(--color-primary) 35%, transparent)",
+        "purpose": "Top game inset."
+      }
+    ],
+    "motion": [
+      {
+        "name": "theme",
+        "value": "180ms ease",
+        "purpose": "Surface, content and border color changes."
+      },
+      {
+        "name": "tab-label",
+        "value": "200ms ease",
+        "purpose": "Tab color."
+      },
+      {
+        "name": "tab-line",
+        "value": "250ms ease",
+        "purpose": "Underline scale."
+      },
+      {
+        "name": "section",
+        "value": "400ms cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Fade and rise 14px."
+      },
+      {
+        "name": "reduced",
+        "value": "0.01ms",
+        "purpose": "Reduced CSS motion with an exception for loading indicators."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "sm",
+        "value": "40rem"
+      },
+      {
+        "name": "lg",
+        "value": "64rem"
+      },
+      {
+        "name": "xl",
+        "value": "80rem"
+      },
+      {
+        "name": "2xl",
+        "value": "96rem"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Selected metric or main action.",
+      "html": "<button class=\"ds-button-primary\" aria-pressed=\"true\">Per game</button>",
+      "css": ".ds-button-primary{box-sizing:border-box;font-family:\"Inter Variable\",Inter,system-ui,sans-serif;color:var(--color-base-content,oklch(95% 0.008 250));border-radius:var(--radius-field,0.375rem);font-variant-numeric:tabular-nums;height:2rem;padding:0 .75rem;border:1px solid transparent;font-size:.75rem;font-weight:600;cursor:pointer;background:var(--color-primary,oklch(70% 0.22 42));color:var(--color-primary-content,oklch(18% 0.05 42));}.ds-button-primary:hover{background:color-mix(in oklab,var(--color-primary,oklch(70% 0.22 42)) 93%,black)}.ds-button-primary:focus-visible{outline-color:var(--color-primary,oklch(70% 0.22 42))!important}.ds-button-primary:focus-visible{outline:2px solid currentColor;outline-offset:2px}.ds-button-primary:active{opacity:.9}.ds-button-primary:disabled{opacity:.4;pointer-events:none}"
+    },
+    {
+      "name": "Outline button",
+      "kind": "button",
+      "refersTo": "button-outline",
+      "description": "Alternative metric in a short choice.",
+      "html": "<button class=\"ds-button-outline\" aria-pressed=\"false\">Totals</button>",
+      "css": ".ds-button-outline{box-sizing:border-box;font-family:\"Inter Variable\",Inter,system-ui,sans-serif;color:var(--color-base-content,oklch(95% 0.008 250));border-radius:var(--radius-field,0.375rem);font-variant-numeric:tabular-nums;height:2rem;padding:0 .75rem;border:1px solid transparent;font-size:.75rem;font-weight:600;cursor:pointer;border-color:currentColor;background:transparent;}.ds-button-outline:hover{color:var(--color-base-100,oklch(20.5% 0.02 250));background:var(--color-base-content,oklch(95% 0.008 250))}.ds-button-outline:focus-visible{outline:2px solid currentColor;outline-offset:2px}.ds-button-outline:active{opacity:.9}.ds-button-outline:disabled{opacity:.4;pointer-events:none}"
+    },
+    {
+      "name": "Ghost button",
+      "kind": "button",
+      "refersTo": "button-ghost",
+      "description": "Compact menu trigger.",
+      "html": "<button class=\"ds-button-ghost\" aria-label=\"Menu\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"><path d=\"M4 6h16M4 12h16M4 18h16\"/></svg></button>",
+      "css": ".ds-button-ghost{box-sizing:border-box;font-family:\"Inter Variable\",Inter,system-ui,sans-serif;color:var(--color-base-content,oklch(95% 0.008 250));border-radius:var(--radius-field,0.375rem);font-variant-numeric:tabular-nums;height:2rem;padding:0 .75rem;border:1px solid transparent;font-size:.75rem;font-weight:600;cursor:pointer;display:grid;place-items:center;width:2rem;padding:0;background:transparent;}.ds-button-ghost:hover{background:color-mix(in oklab,var(--color-base-content,oklch(95% 0.008 250)) 10%,transparent)}.ds-button-ghost:focus-visible{outline:2px solid currentColor;outline-offset:2px}.ds-button-ghost:active{opacity:.9}.ds-button-ghost:disabled{opacity:.4;pointer-events:none}"
+    },
+    {
+      "name": "Search field",
+      "kind": "input",
+      "refersTo": "search-field",
+      "description": "Filter a player directory.",
+      "html": "<input class=\"ds-search-field\" type=\"search\" aria-label=\"Search players\" placeholder=\"Search players\">",
+      "css": ".ds-search-field{box-sizing:border-box;font-family:\"Inter Variable\",Inter,system-ui,sans-serif;color:var(--color-base-content,oklch(95% 0.008 250));border-radius:var(--radius-field,0.375rem);font-variant-numeric:tabular-nums;background:var(--color-base-100,oklch(20.5% 0.02 250));height:2rem;width:100%;max-width:20rem;padding:0 .75rem;font-size:.75rem;border:1px solid color-mix(in oklab,var(--color-base-content,oklch(95% 0.008 250)) 20%,transparent);}.ds-search-field:hover{border-color:currentColor}.ds-search-field:focus-visible{outline:2px solid currentColor;outline-offset:2px}.ds-search-field:active{opacity:.9}"
+    },
+    {
+      "name": "Season navigation",
+      "kind": "nav",
+      "refersTo": "site-tab-active",
+      "description": "Underline the current page.",
+      "html": "<nav aria-label=\"Season\" class=\"ds-site-tab-active\"><a href=\"#home\" aria-current=\"page\">Home</a><a href=\"#games\">Games</a></nav>",
+      "css": ".ds-site-tab-active{box-sizing:border-box;font-family:\"Inter Variable\",Inter,system-ui,sans-serif;color:var(--color-base-content,oklch(95% 0.008 250));border-radius:var(--radius-field,0.375rem);font-variant-numeric:tabular-nums;display:flex;background:var(--color-base-200,oklch(15.5% 0.018 250));font-size:.875rem;border-radius:0;}.ds-site-tab-active a{padding:.65rem .5rem;color:color-mix(in oklab,var(--color-base-content,oklch(95% 0.008 250)) 65%,transparent);text-decoration:none;border-bottom:2px solid transparent;transition:color .2s ease}.ds-site-tab-active a:hover{color:var(--color-base-content,oklch(95% 0.008 250));border-color:color-mix(in oklab,var(--color-primary,oklch(70% 0.22 42)) 35%,transparent)}.ds-site-tab-active a[aria-current]{color:var(--color-primary,oklch(70% 0.22 42));border-color:currentColor;font-weight:700}.ds-site-tab-active a:focus-visible{outline:2px solid currentColor;outline-offset:-2px}.ds-site-tab-active a:active{color:var(--color-primary,oklch(70% 0.22 42))}"
+    },
+    {
+      "name": "Result badge",
+      "kind": "chip",
+      "refersTo": "result-win",
+      "description": "Win marker in a form row.",
+      "html": "<span class=\"ds-result-win\">W</span>",
+      "css": ".ds-result-win{box-sizing:border-box;font-family:\"Inter Variable\",Inter,system-ui,sans-serif;color:var(--color-base-content,oklch(95% 0.008 250));border-radius:var(--radius-field,0.375rem);font-variant-numeric:tabular-nums;display:inline-flex;align-items:center;padding:0 .5rem;height:1.25rem;font-size:.75rem;font-weight:700;color:var(--color-success,oklch(68% 0.17 150));background:color-mix(in srgb,var(--color-success,oklch(68% 0.17 150)) 18%,transparent);border-radius:var(--radius-selector,.5rem);}"
+    },
+    {
+      "name": "Panel",
+      "kind": "card",
+      "refersTo": "panel",
+      "description": "Group a section heading and related data.",
+      "html": "<section class=\"ds-panel\"><span>Schedule</span><h2>Upcoming games</h2></section>",
+      "css": ".ds-panel{box-sizing:border-box;font-family:\"Inter Variable\",Inter,system-ui,sans-serif;color:var(--color-base-content,oklch(95% 0.008 250));border-radius:var(--radius-field,0.375rem);font-variant-numeric:tabular-nums;padding:1rem;background:var(--color-base-100,oklch(20.5% 0.02 250));border:1px solid var(--color-base-300,oklch(27% 0.024 250));border-radius:var(--radius-box,.5rem);text-transform:uppercase;}.ds-panel span{font-size:.75rem;letter-spacing:.06em;color:var(--color-primary,oklch(70% 0.22 42));font-weight:700}.ds-panel h2{font:700 1.25rem/1.15 \"Barlow Condensed\",\"Arial Narrow\",sans-serif;letter-spacing:.02em;margin:.25rem 0 0}"
+    },
+    {
+      "name": "Match card",
+      "kind": "card",
+      "refersTo": "match-card",
+      "description": "Illustrative final score with two aligned team rows.",
+      "html": "<a class=\"ds-match-card\" href=\"#game\"><small>Round 1 <span>Final</span></small><div>Home <b>84</b></div><div>Away <b>77</b></div></a>",
+      "css": ".ds-match-card{box-sizing:border-box;font-family:\"Inter Variable\",Inter,system-ui,sans-serif;color:var(--color-base-content,oklch(95% 0.008 250));border-radius:var(--radius-field,0.375rem);font-variant-numeric:tabular-nums;display:grid;gap:.35rem;padding:.6rem .7rem;background:var(--color-base-200,oklch(15.5% 0.018 250));border:1px solid var(--color-base-300,oklch(27% 0.024 250));text-decoration:none;font-size:.85rem;font-weight:600;}.ds-match-card small,.ds-match-card div{display:flex;justify-content:space-between;gap:.5rem}.ds-match-card small{opacity:.7;margin-bottom:.15rem}.ds-match-card b{font:700 .95rem \"Barlow Condensed\",\"Arial Narrow\",sans-serif}.ds-match-card div:first-of-type b{color:var(--color-primary,oklch(70% 0.22 42))}.ds-match-card:hover{border-color:var(--color-primary,oklch(70% 0.22 42))}.ds-match-card:focus-visible{outline:2px solid currentColor;outline-offset:2px}.ds-match-card:active{opacity:.9}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Season Guide",
+    "overview": "A fan looking up a score should recognize the same teams, season and game when they open a comparison. Keep the route from a result to the box score easy to follow. Give older seasons the same care, using the stages and data available at the time.\n\nLet the task set the tone. On Home and Games, condensed headings and prominent scores make a quick check feel sporty and precise. In advanced statistics, let aligned figures, short labels and quiet dividers carry the comparison. Live hands off to a separate app during games. Broadcast styling belongs there.",
+    "keyCharacteristics": [
+      "Consistent season and round context across views.",
+      "Compact panels with clear score and team hierarchies.",
+      "Quieter tables as the depth of analysis increases."
+    ],
+    "rules": [],
+    "dos": [
+      "Do keep season, stage and round visible as fans move from scores to analysis.",
+      "Do align figures and preserve team identity when the table scrolls.",
+      "Do pair status colors with letters, labels or symbols."
+    ],
+    "donts": [
+      "Don't split every statistic into a separate card.",
+      "Don't turn missing figures into zeroes or imply that every season has the same coverage.",
+      "Don't carry broadcast effects into analytical tables or add heavy background blur."
+    ]
+  }
+}

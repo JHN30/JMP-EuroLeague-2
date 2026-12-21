@@ -365,7 +365,7 @@ function ComparisonsBody({
   }
 
   // The game page whose "Compare" button opened this comparison: while the comparison is still that game's, the way back is that game.
-  const [fromGame] = useState(() => location.state?.fromGame ?? null);
+  const fromGame = location.state?.fromGame;
 
   // Resolve player entities named only by personKey in the URL (teams
   // resolve synchronously above from the already-loaded team list).
@@ -456,7 +456,7 @@ function ComparisonsBody({
   // Changing the archive-level phase resets the view-level per-game/totals
   // mode, but not the selected teams/players being compared.
   function handlePhaseChange(code) {
-    setSelectedPhase(code);
+    setSelectedPhase(code, { state: location.state });
     setMode("perGame");
   }
 
@@ -560,13 +560,12 @@ function ComparisonsBody({
 
       <div className="mb-6 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
         <TabStrip
-          scrolling
           ariaLabel="Comparison section"
           level={1}
           panelId="comparison-section-panel"
           activeKey={section}
           onChange={setSection}
-          className="w-fit"
+          className="comparison-tabs w-fit flex-wrap"
           tabs={sections}
         />
         <div className="grid grid-cols-2 items-end gap-3 max-sm:w-full max-sm:[&_select]:w-full sm:flex sm:flex-wrap">

@@ -966,6 +966,11 @@ button {
   font-weight: 600;
   font-size: 0.85rem;
 }
+@media (max-width: 23rem) {
+  .game-team {
+    gap: 0.25rem;
+  }
+}
 .game-team .record {
   font-size: 0.75rem;
   opacity: 0.7;
@@ -2008,6 +2013,10 @@ button {
   .game-detail-tabs {
     --tab-text: 0.875rem;
     --tab-pad: 0.625rem;
+  }
+  .comparison-tabs {
+    --tab-text: 0.875rem;
+    --tab-pad: 0.5rem;
   }
 }
 @media (max-width: 39.999rem) {

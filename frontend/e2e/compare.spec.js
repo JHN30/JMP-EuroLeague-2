@@ -35,6 +35,25 @@ for (const source of ["Top scorers", "Rosters"]) {
   });
 }
 
+test("a phase change keeps the game return link on reload but a shared URL opens independently", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.goto("/2025/games/406");
+  await page.getByRole("link", { name: "Compare these teams this season" }).click();
+  const tabs = page.getByRole("tablist", { name: "Comparison section" });
+  await expect(tabs.getByRole("tab", { name: "Trends" })).toBeInViewport({ ratio: 1 });
+  expect(await tabs.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await page.getByLabel("Comparison phase").selectOption("RS");
+  await expect(page).toHaveURL(/phase=RS/);
+  const shared = page.url();
+  await page.reload();
+  const back = page.getByRole("link", { name: "Back to game", exact: true });
+  await expect(back).toHaveAttribute("href", "/2025/games/406");
+  await back.click();
+  await expect(page).toHaveURL(/\/2025\/games\/.+-406$/);
+  await page.goto(shared);
+  await expect(page.getByRole("link", { name: "Choose teams" })).toBeVisible();
+});
+
 test("a shared team comparison keeps its tab and phase until the picker opens", async ({ page }) => {
   const pair = "/2025/compare?teamA=OLY&teamB=PAN&phase=RS";
   await page.goto(pair + "&tab=rosters");

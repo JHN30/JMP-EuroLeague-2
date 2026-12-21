@@ -9,7 +9,7 @@ export function usePhaseParam(phases) {
   const isValid = phases.some((phase) => phase.code === requested);
   const phaseCode = isValid ? requested : (phases.find((phase) => phase.code === "RS")?.code ?? phases[0]?.code);
 
-  function setPhaseCode(code) {
+  function setPhaseCode(code, options) {
     setSearchParams((params) => {
       const next = new URLSearchParams(params);
       if (code) {
@@ -18,7 +18,7 @@ export function usePhaseParam(phases) {
         next.delete("phase");
       }
       return next;
-    });
+    }, options);
   }
 
   return [phaseCode, setPhaseCode];

@@ -26,6 +26,9 @@ test("Home game and highlight labels stay readable at phone and desktop widths",
     }
     const cards = page.locator(".match-card:visible");
     expect(await cards.evaluateAll(els => els.every(el => el.scrollWidth <= el.clientWidth))).toBe(true);
+    const names = cards.locator(".game-team > span.flex-1");
+    await expect(names.first()).toBeVisible();
+    expect(await names.evaluateAll(els => els.every(el => el.scrollWidth <= el.clientWidth))).toBe(true);
   }
 });
 

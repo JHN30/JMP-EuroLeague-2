@@ -98,7 +98,7 @@ Work through these in order. The decisions for F19 and F2 below supersede the al
 - [x] **F24 · Orange emphasis** - Improve light-theme contrast for “Top game”, awards and other small orange text.
 
   `$impeccable colorize F24 (Orange emphasis) from .impeccable/plan.md`
-- [ ] **F25 · Compare headings** - Remove the repeated “ANY TWO TEAMS” label above “Compare any two teams”.
+- [x] **F25 · Compare headings** - Remove the repeated “ANY TWO TEAMS” label above “Compare any two teams”.
 
   `$impeccable distill F25 (Compare headings) from .impeccable/plan.md`
 

@@ -23,22 +23,15 @@ function SideSkeleton({ alignEnd = false }) {
   );
 }
 
-// A section panel's kicker and title bars, as the Compare panels draw them.
-function PanelHeading({ titleClassName = "w-24" }) {
-  return (
-    <div className="mb-3 flex flex-col gap-2">
-      <div className="skeleton h-3 w-28" />
-      <div className={`skeleton my-0.5 h-6 max-w-full ${titleClassName}`} />
-    </div>
-  );
-}
-
 // The upcoming games panel, laid out as `CompareFixtures` lays it out: the round's name over its games as compact rows (home
 // club, date and time, away club), in two columns from lg.
 export function UpcomingGamesSkeleton() {
   return (
     <div aria-hidden="true" className="panel p-4">
-      <PanelHeading />
+      <div className="mb-3 flex flex-col gap-2">
+        <div className="skeleton h-3 w-28" />
+        <div className="skeleton my-0.5 h-6 w-24 max-w-full" />
+      </div>
       <ul className="grid gap-2 lg:grid-cols-2">
         {Array.from({ length: ROUND_GAMES }, (_, index) => (
           <li
@@ -628,7 +621,7 @@ export default function CompareSkeleton() {
       <div className="skeleton mb-6 h-11 w-36" />
       <div className="mb-6 flex flex-col gap-6">
         <div className="panel p-4">
-          <PanelHeading titleClassName="w-52" />
+          <div className="skeleton mb-3 h-7 w-52 max-w-full" />
           <PickersSkeleton />
         </div>
         {!players && <UpcomingGamesSkeleton />}

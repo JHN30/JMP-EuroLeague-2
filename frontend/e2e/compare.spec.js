@@ -86,6 +86,8 @@ test("custom pickers come first on phones for teams and players", async ({ page 
   for (const view of ["teams", "players"]) {
     await page.goto(`/2026/compare?view=${view}`);
     const panel = page.locator("#comparison-panel");
+    await expect(panel.getByRole("heading", { name: `Compare any two ${view}`, exact: true })).toBeVisible();
+    await expect(panel.getByText(/^any two (teams|players)$/i)).toHaveCount(0);
     await expect(panel.getByRole("button", { name: /^Compare .+ and / }).first()).toBeVisible();
     const first = panel.locator("button, input").first();
     await expect(first).toHaveAccessibleName(view === "teams" ? "Team A" : "Player A");

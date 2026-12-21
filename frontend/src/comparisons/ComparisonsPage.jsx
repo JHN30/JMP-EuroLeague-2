@@ -507,7 +507,6 @@ function ComparisonsBody({
           {view === "teams" ? (
             <div className="flex flex-col gap-6">
               <Panel className="p-4">
-                <p className="eyebrow mb-0.5">ANY TWO TEAMS</p>
                 <h2 className="panel-title mb-3">Compare any two teams</h2>
                 {teamPickers}
               </Panel>
@@ -516,7 +515,6 @@ function ComparisonsBody({
           ) : (
             <div className="flex flex-col gap-6">
               <Panel className="p-4">
-                <p className="eyebrow mb-0.5">ANY TWO PLAYERS</p>
                 <h2 className="panel-title mb-3">Compare any two players</h2>
                 {playerPickers}
               </Panel>

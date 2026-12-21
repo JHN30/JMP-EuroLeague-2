@@ -95,7 +95,7 @@ Work through these in order. The decisions for F19 and F2 below supersede the al
 - [x] **F15 · Finished seasons** - Hide the redundant Upcoming games panel once the season is confirmed complete. Preserve cancellation and unavailable-data messages.
 
   `$impeccable distill F15 (Finished seasons) from .impeccable/plan.md`
-- [ ] **F24 · Orange emphasis** - Improve light-theme contrast for “Top game”, awards and other small orange text.
+- [x] **F24 · Orange emphasis** - Improve light-theme contrast for “Top game”, awards and other small orange text.
 
   `$impeccable colorize F24 (Orange emphasis) from .impeccable/plan.md`
 - [ ] **F25 · Compare headings** - Remove the repeated “ANY TWO TEAMS” label above “Compare any two teams”.

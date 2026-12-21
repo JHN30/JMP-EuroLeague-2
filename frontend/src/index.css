@@ -16,6 +16,7 @@
   --color-base-300: oklch(27% 0.024 250);
   --color-base-content: oklch(95% 0.008 250);
   --color-primary: oklch(70% 0.22 42);
+  --primary-text: var(--color-primary);
   --color-primary-content: oklch(18% 0.05 42);
   --color-secondary: oklch(72% 0.15 210);
   --color-secondary-content: oklch(18% 0.03 210);
@@ -56,7 +57,8 @@
   --color-base-300: oklch(91% 0.012 250);
   --color-base-content: oklch(20% 0.02 250);
   --color-primary: oklch(56% 0.19 42);
-  --comparison-highlight: oklch(48% 0.16 42);
+  /* Small labels need a deeper orange on light panels and tinted cards. */
+  --primary-text: oklch(48% 0.16 42);
   --color-primary-content: oklch(99% 0.006 250);
   --color-secondary: oklch(52% 0.12 222);
   --color-secondary-content: oklch(99% 0.006 250);
@@ -326,7 +328,7 @@ button {
   }
 
   .eyebrow {
-    color: var(--color-primary);
+    color: var(--primary-text);
   }
 
   .micro-label {
@@ -932,7 +934,7 @@ button {
   box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--color-primary) 35%, transparent);
 }
 .match-card-featured-label {
-  color: var(--color-primary);
+  color: var(--primary-text);
   font-weight: 700;
 }
 /* Long round names can push the tip-off to a second line. */
@@ -976,7 +978,7 @@ button {
   font-size: 0.95rem;
 }
 .game-team.win .score {
-  color: var(--color-primary);
+  color: var(--primary-text);
 }
 /* A club's last five results, oldest first, as slim bars (Home's game cards and League table), narrow enough to leave the club's full
    name room beside it. */
@@ -1781,7 +1783,7 @@ button {
   font-size: 0.75rem;
 }
 .home-chips .kpi-chip-featured .label {
-  color: var(--color-primary);
+  color: var(--primary-text);
   opacity: 1;
 }
 /* Home's team and player cards, Standings' KPI cards and the Season overview's hero, leader, season-high and streak cards: the text
@@ -2274,7 +2276,7 @@ button {
 
 /* Keep the orange value readable on the comparison row's tinted fill. */
 .comparison-highlight {
-  color: var(--comparison-highlight, var(--color-primary));
+  color: var(--primary-text);
 }
 
 /* A dotted underline marks definitions available by touch, focus or hover. */
@@ -2348,7 +2350,7 @@ button {
   font-weight: 800;
   letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: var(--color-primary);
+  color: var(--primary-text);
 }
 .explained-section span {
   display: block;

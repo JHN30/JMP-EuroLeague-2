@@ -1,5 +1,18 @@
 import { test, expect } from "@playwright/test";
 import { HEIGHT, seasonSlug } from "./support/layout";
+import { textContrast } from "./support/contrast";
+
+async function checkEmphasis(page, labels) {
+  await page.addStyleTag({ content: "* { transition: none !important; }" });
+  for (const theme of ["light-euroleague", "dark-euroleague"]) {
+    await page.evaluate(name => { document.documentElement.dataset.theme = name; }, theme);
+    for (const label of labels) {
+      await expect(label).toBeVisible();
+      await expect(label).toHaveCSS("opacity", "1");
+      expect(await label.evaluate(textContrast), theme).toBeGreaterThanOrEqual(4.5);
+    }
+  }
+}
 
 // Home's live-data sections (the League table's form, Game of the round, Round in review and the player names), read against the API.
 const API = "http://localhost:3000/api/seasons";
@@ -123,6 +136,7 @@ test("Round in review shows the newest finished round's best games, each opening
   const pir = byMetric.get("pir");
   const featured = review.getByTestId("player-of-the-round");
   await expect(featured.locator(".label")).toHaveText("Player of the round");
+  await checkEmphasis(page, [featured.locator(".label"), page.locator(".game-team.win .score").first(), page.locator("main .eyebrow").first()]);
   await expect(featured.locator(".value")).toHaveText(String(Number(pir.value)));
   await expect(featured).toHaveAttribute("href", new RegExp(`${pir.gameCode}$`));
   const values = await review.locator(".kpi-chip .value").allTextContents();
@@ -193,6 +207,7 @@ test("Game of the round is the current round's biggest game, picked once for the
     await expect(badge).toContainText("★ Top game");
     await expect(badge.locator(".sr-only")).toHaveText(reason);
     await expect(badge).toHaveAttribute("title", reason);
+    await checkEmphasis(page, [badge]);
     await expect(featured.locator(".match-card-head")).not.toContainText(`Round ${round}`);
     const gameCode = Number((await featured.getAttribute("href")).split("-").at(-1));
     const pick = roundGames.find((game) => game.gameCode === gameCode);

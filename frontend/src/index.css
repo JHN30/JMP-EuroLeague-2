@@ -2026,6 +2026,11 @@ button {
     flex: none;
     white-space: nowrap;
   }
+  /* Keep all seven game sections visible in wrapped rows with full-height targets. */
+  .game-detail-tabs {
+    --tab-text: 0.875rem;
+    --tab-pad: 0.625rem;
+  }
 }
 @media (max-width: 39.999rem) {
   .tabs-scroll {

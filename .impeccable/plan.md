@@ -50,7 +50,7 @@ Work through these in order. The decisions for F19 and F2 below supersede the al
 - [x] **F16 · Invalid player links** - Explain which player failed to load, keep the valid selection visible and offer replacement or retry.
 
   `$impeccable harden F16 (Invalid player links) from .impeccable/plan.md`
-- [ ] **F18 · Mobile game tabs** - Make offscreen tabs discoverable, especially Team comparison, Shooting and Play-by-play.
+- [x] **F18 · Mobile game tabs** - Make offscreen tabs discoverable, especially Team comparison, Shooting and Play-by-play.
 
   `$impeccable adapt F18 (Mobile game tabs) from .impeccable/plan.md`
 

@@ -60,7 +60,9 @@ test("a played regular-season game shows both TV codes and positions, the score 
 
 test("each club's crest and name open its team page, and a side to be set is not a link", async ({ page }) => {
   const header = await openGame(page);
-  const links = header.getByRole("link");
+  await expect(header.getByRole("link")).toHaveCount(3);
+  await expect(header.getByRole("link", { name: "Compare these teams this season" })).toHaveAttribute("href", /\/compare\?/);
+  const links = header.locator('a[href*="/teams/"]');
   await expect(links).toHaveCount(2);
   await expect(links.nth(0)).toHaveAttribute("href", `/${SEASON}/teams/panathinaikos-aktor-athens-a`);
   await expect(links.nth(0)).toContainText("PAO");

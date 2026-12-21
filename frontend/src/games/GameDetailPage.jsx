@@ -688,7 +688,15 @@ export default function GameDetailPage() {
       <MatchupHeader game={game} officials={gameQuery.data?.officials} venue={gameQuery.data?.venue} seasonCode={seasonCode} localWon={localWon} roadWon={roadWon} />
       <CompetitionContext seasonCode={seasonCode} gameCode={game.gameCode} game={game} />
 
-      <TabStrip ariaLabel="Game detail" level={1} panelId="game-detail-panel" activeKey={tab} onChange={setTab} scrolling className="mb-4 lg:w-fit" tabs={tabs} />
+      <TabStrip
+        ariaLabel="Game detail"
+        level={1}
+        panelId="game-detail-panel"
+        activeKey={tab}
+        onChange={setTab}
+        className="game-detail-tabs mb-4 flex-wrap lg:w-fit"
+        tabs={tabs}
+      />
 
       <TabPanel id="game-detail-panel" focusKey={tab} scroll={false}>
         <m.div key={tab} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.25 }}>

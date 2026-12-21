@@ -121,6 +121,37 @@ test("an unplayed game shows only the Overview tab and does not request the box 
   expect(requests.some((pathname) => pathname.endsWith("/box-score"))).toBe(false);
 });
 
+test.describe("mobile game sections", () => {
+  test.use({ hasTouch: true });
+
+  test("all seven tabs are visible without sideways scrolling and support touch and keyboard", async ({ page }) => {
+    await page.goto("/2025/games/406?tab=play-by-play");
+    const strip = page.getByRole("tablist", { name: "Game detail" });
+    const tabs = strip.getByRole("tab");
+    await expect(tabs).toHaveCount(7);
+    await expect(tabs.last()).toHaveAttribute("aria-selected", "true");
+    for (const width of [1440, 768, 390, 320]) {
+      await page.setViewportSize({ width, height: 850 });
+      const layout = await strip.evaluate(el => ({
+        fits: el.scrollWidth <= el.clientWidth,
+        height: el.offsetHeight,
+        targets: [...el.children].every(tab => tab.offsetHeight >= 44 && tab.scrollWidth <= tab.clientWidth),
+      }));
+      expect(layout.fits && layout.targets).toBe(true);
+      expect(layout.height).toBeLessThanOrEqual(width >= 768 ? 44 : width >= 390 ? 88 : 132);
+    }
+    for (const name of ["Team comparison", "Shooting", "Play-by-play"]) {
+      const tab = strip.getByRole("tab", { name });
+      await tab.tap();
+      await expect(tab).toHaveAttribute("aria-selected", "true");
+    }
+    await tabs.last().press("Home");
+    await expect(tabs.first()).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(tabs.first()).toHaveAttribute("aria-selected", "true");
+  });
+});
+
 test("a shared game tab survives reload and falls back to Overview for an unknown key", async ({ page }) => {
   await page.goto("/2025/games/406?tab=shooting");
   await expect(page.getByRole("tab", { name: "Shooting" })).toHaveAttribute("aria-selected", "true");

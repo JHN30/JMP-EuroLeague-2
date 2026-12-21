@@ -449,8 +449,7 @@ function ComparisonsBody({
     </div>
   );
 
-  // Nothing chosen yet: the games of the coming round and the pickers for any two teams, or the round's star matchups, the suggested pairs and
-  // the pickers for any two players.
+  // Keep the pickers in place while the suggested comparisons load below.
   if (!bothSelected) {
     return (
       <m.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: EASE_OUT }}>
@@ -471,21 +470,21 @@ function ComparisonsBody({
         <div id="comparison-panel" className="mb-6">
           {view === "teams" ? (
             <div className="flex flex-col gap-6">
-              <CompareFixtures seasonCode={seasonCode} onPick={handlePickGame} />
               <Panel className="p-4">
                 <p className="eyebrow mb-0.5">ANY TWO TEAMS</p>
                 <h2 className="panel-title mb-3">Compare any two teams</h2>
                 {teamPickers}
               </Panel>
+              <CompareFixtures seasonCode={seasonCode} onPick={handlePickGame} />
             </div>
           ) : (
             <div className="flex flex-col gap-6">
-              <CompareSuggestions seasonCode={seasonCode} onPick={handlePickPlayers} />
               <Panel className="p-4">
                 <p className="eyebrow mb-0.5">ANY TWO PLAYERS</p>
                 <h2 className="panel-title mb-3">Compare any two players</h2>
                 {playerPickers}
               </Panel>
+              <CompareSuggestions seasonCode={seasonCode} onPick={handlePickPlayers} />
             </div>
           )}
         </div>

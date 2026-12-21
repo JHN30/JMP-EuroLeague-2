@@ -45,7 +45,20 @@ test("switching comparison types keeps keyboard focus on the selected tab", asyn
   await expect(tabs.getByRole("tab", { name: "Players" })).toBeFocused();
 });
 
-test("Compare opens on the games of a round, and a game opens the comparison of its two clubs", async ({ page }) => {
+test("custom pickers come first on phones for teams and players", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  for (const view of ["teams", "players"]) {
+    await page.goto(`/2026/compare?view=${view}`);
+    const panel = page.locator("#comparison-panel");
+    await expect(panel.getByRole("button", { name: /^Compare .+ and / }).first()).toBeVisible();
+    const first = panel.locator("button, input").first();
+    await expect(first).toHaveAccessibleName(view === "teams" ? "Team A" : "Player A");
+    await expect(first).toBeInViewport();
+    await expect(page.getByLabel(view === "teams" ? "Team B" : "Player B", { exact: true })).toBeInViewport();
+  }
+});
+
+test("Compare offers the games of a round, and a game opens the comparison of its two clubs", async ({ page }) => {
   const errors = [];
   page.on("console", (message) => {
     if (message.type() === "error" && !message.text().startsWith("Failed to load resource")) errors.push(message.text());
@@ -53,7 +66,6 @@ test("Compare opens on the games of a round, and a game opens the comparison of 
 
   // The current season has games still to play, so the coming round is on offer.
   await page.goto("/2026/compare");
-  // The games panel comes first, and the pickers for any two teams sit under it.
   await expect(page.getByText("UPCOMING GAMES")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Compare any two teams" })).toBeVisible();
   const games = page.getByRole("button", { name: /^Compare .+ and .+/ });

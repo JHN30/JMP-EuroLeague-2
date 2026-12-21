@@ -35,7 +35,7 @@ Work through these in order. The decisions for F19 and F2 below supersede the al
 
 #### Comparisons and navigation
 
-- [ ] **F7 · Custom comparisons** - Make the team and player pickers reachable above suggestions or through a direct jump.
+- [x] **F7 · Custom comparisons** - Make the team and player pickers reachable above suggestions or through a direct jump.
 
   `$impeccable layout F7 (Custom comparisons) from .impeccable/plan.md`
 - [ ] **F8 · Browser history** - Let Back restore the comparison picker after opening a pair.

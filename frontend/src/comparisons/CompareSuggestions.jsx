@@ -127,7 +127,7 @@ function SuggestionsSkeleton() {
   );
 }
 
-// Starting points for a player comparison, over the pickers: the best player of each side in every game of the coming round, then the top
+// Starting points below the pickers: the best player of each side in every game of the coming round, then the top
 // two of the season in a few stats. A pick hands both players up.
 export default function CompareSuggestions({ seasonCode, onPick }) {
   const { query, players } = useRankedPlayers(seasonCode);

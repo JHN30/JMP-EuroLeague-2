@@ -602,7 +602,7 @@ export function PlayerStatsSkeleton() {
 }
 
 // The whole page, laid out as `ComparisonsPage` lays it out: the landing (the header, the Teams and Players tabs, then the
-// upcoming games over the team pickers, or the player pickers alone), or, with both sides in the address, the opened
+// pickers above suggestions), or, with both sides in the address, the opened
 // comparison's top over its Overview.
 export default function CompareSkeleton() {
   const [searchParams] = useSearchParams();
@@ -626,19 +626,13 @@ export default function CompareSkeleton() {
       </div>
       {/* The Teams and Players tabs, as tall as the level-1 tab strip with its underline. */}
       <div className="skeleton mb-6 h-11 w-36" />
-      {players ? (
-        <div className="mb-6">
+      <div className="mb-6 flex flex-col gap-6">
+        <div className="panel p-4">
+          <PanelHeading titleClassName="w-52" />
           <PickersSkeleton />
         </div>
-      ) : (
-        <div className="mb-6 flex flex-col gap-6">
-          <UpcomingGamesSkeleton />
-          <div className="panel p-4">
-            <PanelHeading titleClassName="w-52" />
-            <PickersSkeleton />
-          </div>
-        </div>
-      )}
+        {!players && <UpcomingGamesSkeleton />}
+      </div>
     </div>
   );
 }

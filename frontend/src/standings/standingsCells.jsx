@@ -34,7 +34,7 @@ export function PositionCell({ position, qualified }) {
     <span className="position-cell inline-flex items-center gap-1">
       <span className={`rank ${position === 1 ? "rank-1" : ""}`}>{position ?? "-"}</span>
       {qualified ? (
-        <span className="badge badge-xs badge-secondary" title="Qualified">
+        <span className="badge badge-sm badge-secondary" title="Qualified">
           Q
         </span>
       ) : null}
@@ -53,7 +53,7 @@ export function FormCell({ form }) {
   return (
     <div className="flex gap-1" aria-label={label}>
       {sorted.map((f) => (
-        <ResultBadge key={f.resultOrdinal} won={f.result === "W" ? true : f.result === "L" ? false : null} size="xs" aria-hidden="true" />
+        <ResultBadge key={f.resultOrdinal} won={f.result === "W" ? true : f.result === "L" ? false : null} aria-hidden="true" />
       ))}
     </div>
   );
@@ -62,7 +62,7 @@ export function FormCell({ form }) {
 export function StandingsFooterBadges({ showQualification = true }) {
   return (
     <div className="flex flex-wrap items-center gap-2 px-1 py-2 text-xs text-base-content/70">
-      {showQualification ? <><span className="badge badge-outline badge-secondary badge-xs">Q</span><span>= qualified for the next stage.</span></> : null}
+      {showQualification ? <><span className="badge badge-outline badge-secondary badge-sm">Q</span><span>= qualified for the next stage.</span></> : null}
       <span>Row order follows the official source standings.</span>
       <span>PF, PA and DIFF count regulation time only, as in the official standings; overtime points are not included.</span>
     </div>

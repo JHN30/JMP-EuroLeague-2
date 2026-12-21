@@ -1,6 +1,18 @@
 import { test, expect } from "@playwright/test";
 import { HEIGHT } from "./support/layout";
 
+test("Home game and highlight labels stay readable at phone and desktop widths", async ({ page }) => {
+  await page.goto("/2026/home");
+  for (const width of [320, 1280]) {
+    await page.setViewportSize({ width, height: HEIGHT });
+    for (const selector of [".match-card-head", ".game-team .record", ".match-card-foot", ".status-chip.final", ".home-chips .label"]) {
+      await expect(page.locator(selector).first()).toHaveCSS("font-size", "12px");
+    }
+    const cards = page.locator(".match-card:visible");
+    expect(await cards.evaluateAll(els => els.every(el => el.scrollWidth <= el.clientWidth))).toBe(true);
+  }
+});
+
 test("Home tip-off times stay readable on narrow cards in both themes", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 800 });
   await page.goto("/2026/home");

@@ -47,7 +47,7 @@ function placeMoves(raceRounds) {
 
 // A club's move: "▲2" up, "▼1" down, a muted "–" when it held its place. The slot keeps its width, so every row's record lines up.
 function PlaceMove({ by, since }) {
-  const slot = "w-7 flex-none text-center text-[0.65rem] font-bold tabular-nums";
+  const slot = "w-7 flex-none text-center text-xs font-bold tabular-nums";
   // No comparison (first round, a group change, no race): blank. Held its place: a quiet dash, as the big tables mark it.
   if (by == null) return <span className={slot} />;
   if (by === 0) {

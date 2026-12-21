@@ -31,10 +31,14 @@ test("phone standings show the cutoff and ranked rows before expanding highlight
   const highlights = page.getByTestId("standings-kpi-strip");
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await expect(page.getByText(/Playoff cutoff #6/)).toBeVisible();
+  for (const selector of [".tier-row td", ".position-cell .badge", ".standings-table .result-badge"]) {
+    await expect(page.locator(selector).first()).toHaveCSS("font-size", "12px");
+  }
   await expect(highlights).toBeHidden();
   await expect(page.locator("main tbody tr").first()).toBeInViewport();
   await toggle.press("Enter");
   await expect(highlights).toBeVisible();
+  await expect(highlights.locator(".label").first()).toHaveCSS("font-size", "12px");
   await toggle.click();
   await expect(highlights).toBeHidden();
   await page.setViewportSize({ width: 1280, height: 800 });

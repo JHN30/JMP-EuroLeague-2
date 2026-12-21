@@ -30,6 +30,17 @@ test("the values both teams share are chips in the summary strip", async ({ page
   }
 });
 
+test("lower-is-better notes fit the metric column on phones and desktop", async ({ page }) => {
+  await openComparison(page);
+  const hint = row(page, "Ball and defense", "Turnovers").getByText("Lower is better", { exact: true });
+  for (const width of [320, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(hint).toHaveCSS("font-size", "12px");
+    await expect(hint).toHaveCSS("text-transform", "none");
+    expect(await hint.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  }
+});
+
 test("rows keep their values, highlights and lower-is-better notes", async ({ page }) => {
   await openComparison(page);
 

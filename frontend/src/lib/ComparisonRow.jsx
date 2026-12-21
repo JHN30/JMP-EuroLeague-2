@@ -95,7 +95,7 @@ export default function ComparisonRow({
         {side("a", aMissing, displayA, widthA, markerA, avgA, "start", noteA)}
         <div className="text-center leading-tight">
           <span className="micro-label text-base-content max-sm:tracking-normal">{tip ? <HeaderTip tip={tip}>{label}</HeaderTip> : label}</span>
-          {direction === "lower" ? <span className="muted block text-[0.6rem] tracking-wide uppercase">Lower is better</span> : null}
+          {direction === "lower" ? <span className="muted block text-xs">Lower is better</span> : null}
         </div>
         {side("b", bMissing, displayB, widthB, markerB, avgB, "end", noteB)}
       </Root>
@@ -115,7 +115,7 @@ export default function ComparisonRow({
           {tip ? <HeaderTip tip={tip}>{label}</HeaderTip> : label}
         </span>
         {direction === "lower" ? (
-          <span className="muted ml-2 text-[0.65rem] tracking-wide uppercase">Lower is better</span>
+          <span className="muted ml-2 inline-block text-xs">Lower is better</span>
         ) : null}
       </div>
       <div className={`grid grid-cols-2 ${dense ? "gap-3 max-sm:gap-2" : `gap-4 ${compact ? "max-sm:gap-2" : ""}`}`}>

@@ -83,7 +83,7 @@ Work through these in order. The decisions for F19 and F2 below supersede the al
 - [x] **F21 · First-place badge** - Improve contrast between the gold numeral and its light-theme background.
 
   `$impeccable colorize F21 (First-place badge) from .impeccable/plan.md`
-- [ ] **F22 · Game comparison hints** - Enlarge “Lower is better” from 9.6px.
+- [x] **F22 · Game comparison hints** - Enlarge “Lower is better” from 9.6px.
 
   `$impeccable typeset F22 (Game comparison hints) from .impeccable/plan.md`
 - [ ] **F23 · Highlighted statistics** - Improve text contrast on tinted comparison values.

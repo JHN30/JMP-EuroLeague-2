@@ -74,6 +74,12 @@ test("Compare offers the games of a round, and a game opens the comparison of it
   // Opening a game fills both pickers, home club first, and keeps the way back.
   await games.first().click();
   await expect(page).toHaveURL(/teamA=.+&teamB=.+&game=|game=.+/);
+  const gamePair = page.url();
+  await page.goBack();
+  await expect(page).toHaveURL("/2026/compare");
+  await expect(games.first()).toBeVisible();
+  await page.goForward();
+  await expect(page).toHaveURL(gamePair);
   // The clutter is gone: no pickers or type tabs, just the sections.
   const sections = page.getByRole("tablist", { name: "Comparison section" });
   await expect(sections.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true");
@@ -100,8 +106,15 @@ test("Compare offers the games of a round, and a game opens the comparison of it
   // The pickers are comboboxes: the first option clears the pick, so the first club is option 1.
   await page.getByRole("combobox", { name: "Team A" }).click();
   await page.getByRole("listbox", { name: "Team A" }).getByRole("option").nth(1).click();
+  await expect(page).toHaveURL(/teamA=/);
+  const firstPick = page.url();
   await page.getByRole("combobox", { name: "Team B" }).click();
   await page.getByRole("listbox", { name: "Team B" }).getByRole("option").nth(2).click();
+  await expect(sections).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(firstPick);
+  await expect(page.getByRole("combobox", { name: "Team B" })).toHaveText(/Select a team/);
+  await page.goForward();
   await expect(sections).toBeVisible();
 
   expect(errors).toEqual([]);
@@ -157,6 +170,11 @@ test("the Players tab suggests pairs of leaders and the round's star matchups, e
   await expect(page).toHaveURL(/view=players&playerA=[^&]+&playerB=[^&]+/);
   await expect(page.getByRole("tablist", { name: "Comparison section" })).toBeVisible();
   await expect(page.getByRole("region", { name: "Suggested pairs" })).toHaveCount(0);
+  await page.goBack();
+  await expect(page).toHaveURL("/2026/compare?view=players");
+  await expect(pairs).toHaveCount(4);
+  await page.goForward();
+  await expect(page.getByRole("tablist", { name: "Comparison section" })).toBeVisible();
   await page.getByRole("link", { name: "Back to Players" }).click();
   await expect(pairs).toHaveCount(4);
   if (next.length > 0) {

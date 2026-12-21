@@ -2,7 +2,6 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { m } from "motion/react";
 import { useLocation, useParams, useSearchParams } from "react-router";
-import { useLiveSearchParams } from "../lib/useLiveSearchParams";
 import AsyncState from "../lib/AsyncState";
 import LabelledSelect from "../lib/LabelledSelect";
 import Panel from "../lib/Panel";
@@ -324,7 +323,7 @@ function ComparisonsBody({
   playerB,
   gameCode,
 }) {
-  const [, setSearchParams] = useLiveSearchParams();
+  const [, setSearchParams] = useSearchParams();
   const location = useLocation();
   const [section, setSection] = useState("overview");
   const [mode, setMode] = useState("perGame");
@@ -359,29 +358,31 @@ function ComparisonsBody({
   const entityA = view === "teams" ? selectedTeam(teamA) : selectedPlayer(playerA, location.state?.pickedA, resolveAQuery.data?.player);
   const entityB = view === "teams" ? selectedTeam(teamB) : selectedPlayer(playerB, location.state?.pickedB, resolveBQuery.data?.player);
 
-  function persistEntities(nextView, a, b, fromGame = null) {
+  function persistEntities(nextView, a, b, game = null) {
     const state = nextView === "players" ? {
       pickedA: a === undefined ? entityA : a,
       pickedB: b === undefined ? entityB : b,
     } : null;
-    setSearchParams(
-      (params) => {
-        const next = new URLSearchParams(params);
-        next.set("view", nextView);
-        // A single pick leaves the other side undefined so a quick second pick keeps the first from the live URL.
-        const teams = nextView === "teams";
-        for (const [side, choice] of [["A", a], ["B", b]]) {
-          next.delete(teams ? `player${side}` : `team${side}`);
-          if (choice === undefined) continue;
-          const key = teams ? `team${side}` : `player${side}`;
-          if (choice?.id) next.set(key, choice.id);
-          else next.delete(key);
-        }
-        if (nextView === "teams" && fromGame) next.set("game", fromGame); else next.delete("game");
-        return next;
-      },
-      { replace: true, state },
-    );
+    // Read the live address so two quick picks keep both choices, even before the first render.
+    const next = new URLSearchParams(window.location.search);
+    next.set("view", nextView);
+    const teams = nextView === "teams";
+    const prefix = teams ? "team" : "player";
+    for (const [side, choice] of [["A", a], ["B", b]]) {
+      next.delete(teams ? `player${side}` : `team${side}`);
+      if (choice === undefined) continue;
+      const key = prefix + side;
+      if (choice?.id) next.set(key, choice.id);
+      else next.delete(key);
+    }
+    if (game) {
+      next.set("game", game.gameCode);
+      if (phases.some((phase) => phase.code === game.phaseCode)) next.set("phase", game.phaseCode);
+    } else next.delete("game");
+
+    // Back returns to the picker, including a first choice made by hand.
+    const opensPair = next.get(prefix + "A") && next.get(prefix + "B");
+    setSearchParams(next, { replace: !opensPair, state });
   }
 
   function handleViewChange(value) {
@@ -406,8 +407,7 @@ function ComparisonsBody({
     const asEntity = (team) => ({ id: team.clubCode, label: team.name ?? team.clubCode });
     const home = asEntity(game.localTeam);
     const road = asEntity(game.roadTeam);
-    if (game.phaseCode && game.phaseCode !== phaseCode && phases.some((phase) => phase.code === game.phaseCode)) handlePhaseChange(game.phaseCode);
-    persistEntities("teams", home, road, game.gameCode);
+    persistEntities("teams", home, road, game);
   }
 
   // A suggested pair or star matchup on the Players tab: both players at once, as a picked game opens its two clubs.

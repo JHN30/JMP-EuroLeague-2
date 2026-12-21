@@ -38,7 +38,7 @@ Work through these in order. The decisions for F19 and F2 below supersede the al
 - [x] **F7 · Custom comparisons** - Make the team and player pickers reachable above suggestions or through a direct jump.
 
   `$impeccable layout F7 (Custom comparisons) from .impeccable/plan.md`
-- [ ] **F8 · Browser history** - Let Back restore the comparison picker after opening a pair.
+- [x] **F8 · Browser history** - Let Back restore the comparison picker after opening a pair.
 
   `$impeccable harden F8 (Browser history) from .impeccable/plan.md`
 - [ ] **F9 · Shareable analysis tabs** - Preserve the selected Game or Compare tab in the URL across reloads and shared links.

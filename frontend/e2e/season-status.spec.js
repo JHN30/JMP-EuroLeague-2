@@ -20,7 +20,7 @@ test.describe("a finished season (2025)", () => {
   test("Home says the season has finished", async ({ page }) => {
     await page.goto("/2025/home");
     await expect(homeStatus(page)).toHaveText("The season has finished.", { timeout: 30_000 });
-    await expect(page.getByText("Season finished.")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Upcoming games" })).toHaveCount(0);
   });
 
   test("the Overview tells its four stages from its format, with each one's results", async ({ page }) => {
@@ -98,14 +98,15 @@ test.describe("a season with cancelled games (2021)", () => {
     await page.getByLabel("Selected season").first().selectOption("2021");
     await expect(page).toHaveURL(/\/2021\/standings$/);
     await expect(warning(page)).toHaveCount(0);
-    await page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "Home", exact: true }).click();
+    const home = page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "Home", exact: true });
+    await expect(home).toHaveAttribute("href", "/2021/home");
+    await home.click();
     await expect(warning(page)).toBeVisible();
   });
 
   test("Home shows no cancelled game as upcoming", async ({ page }) => {
     await page.goto("/2021/home");
-    const upcoming = page.locator("section", { has: page.getByRole("heading", { name: "Upcoming games" }) });
-    await expect(upcoming).toContainText("Season finished.", { timeout: 30_000 });
-    await expect(upcoming.getByRole("group", { name: "Upcoming games" })).toHaveCount(0);
+    await expect(homeStatus(page)).toContainText("The season has finished.", { timeout: 30_000 });
+    await expect(page.getByRole("heading", { name: "Upcoming games" })).toHaveCount(0);
   });
 });

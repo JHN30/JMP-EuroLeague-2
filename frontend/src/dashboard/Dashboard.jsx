@@ -102,6 +102,7 @@ export default function Dashboard() {
   // cancelled or is waiting for its next stage's fixtures: an empty schedule alone cannot prove the season is over.
   const formatQuery = useSeasonFormat(seasonCode);
   const format = formatQuery.data ?? null;
+  const finishedWithNoGames = formatQuery.isSuccess && format?.status === "completed" && nextQuery.isSuccess && nextQuery.data?.games?.length === 0;
   const nextStage = format?.stages.find((stage) => stage.code === nextGame?.phaseCode) ?? null;
   // Outside the regular season a round's own name ("Game 2", "Semifinal") comes from the phase's rounds, the same request as Games.
   const stageRoundsQuery = useQuery({
@@ -162,9 +163,11 @@ export default function Dashboard() {
           </nav>
         </PageHeader>
       </m.div>
-      <m.div variants={sectionItem}>
-        <UpcomingGames />
-      </m.div>
+      {!finishedWithNoGames && (
+        <m.div variants={sectionItem}>
+          <UpcomingGames />
+        </m.div>
+      )}
       <m.div variants={sectionItem} className="grid items-start gap-6 lg:grid-cols-2 lg:gap-4">
         <div id="standings" tabIndex={-1} className="min-w-0 scroll-mt-[calc(var(--app-nav-height)+1rem)]">
           <StandingsSnapshot height={resultsHeight} />

@@ -124,6 +124,19 @@ test.describe("the round line", () => {
     await page.goto(`/${slug}/home`);
     await expect(header(page)).toHaveText("Season overview", { timeout: 30_000 });
     await expect(statusLine(page)).toHaveText("The season has finished.");
+    await expect(page.getByRole("heading", { name: "Upcoming games" })).toHaveCount(0);
+  });
+
+  test("an unavailable schedule still offers retry on a completed season", async ({ page }) => {
+    const schedule = /\/api\/seasons\/[^/]+\/games\?(?=.*status=scheduled)/;
+    await page.route(schedule, route => route.fulfill({ status: 500, json: {} }));
+    await page.goto("/2025/home");
+    const panel = page.locator("section", { has: page.getByRole("heading", { name: "Upcoming games" }) });
+    await expect(panel).toContainText("Could not load this section.", { timeout: 20_000 });
+    await page.unroute(schedule);
+    await panel.getByRole("button", { name: "Retry" }).click();
+    await expect(statusLine(page)).toHaveText("The season has finished.");
+    await expect(panel).toHaveCount(0);
   });
 
   test("names the next stage, not the end of the season, when an ongoing season has nothing scheduled", async ({ page }) => {
@@ -133,6 +146,7 @@ test.describe("the round line", () => {
     await page.goto(`/${slug}/home`);
     await expect(header(page)).toHaveText("Season overview", { timeout: 30_000 });
     await expect(statusLine(page)).toHaveText("Play-In fixtures not published yet.");
+    await expect(page.getByRole("heading", { name: "Upcoming games" })).toBeVisible();
   });
 
   test("keeps today's header, with no line, when the games cannot be loaded", async ({ page }) => {

@@ -41,7 +41,8 @@ for (const { season, clubs, rsGames } of DIRECT_EIGHT_SEASONS.filter((entry) => 
 
     await test.step("completed Home and Overview", async () => {
       await visit("home");
-      await expect(page.getByText("Season finished.", { exact: true })).toBeVisible();
+      await expect(page.getByText("The season has finished.", { exact: true })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Upcoming games" })).toHaveCount(0);
       await visit("overview");
       const story = page.locator(".panel", { hasText: /Phase \d/, has: page.getByRole("heading", { name: "Regular Season", exact: true }) });
       // A finished stage's card shows its result, not how the stage works: the winner in first place and its record.

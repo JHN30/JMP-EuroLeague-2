@@ -38,6 +38,7 @@ for (const source of ["Top scorers", "Rosters"]) {
 test("Final Four tallies exclude postseason ratings and use separate rankings", async ({ page }) => {
   await page.goto("/2025/games/406");
   await page.getByRole("link", { name: "Compare these teams this season" }).click();
+  await expect(page.getByRole("region", { name: "Clubs compared" })).toContainText(/Listed home team: Olympiacos/);
   await expect(page.getByText(/Final Four rankings across 4 clubs on 9 measures/)).toBeVisible();
   await page.getByRole("tab", { name: "Statistics" }).click();
 
@@ -304,13 +305,11 @@ test("a game's comparison shows each club's place and record, the venue records,
   await expect(header.getByText(/^\d+(st|nd|rd|th) · \d+-\d+$/)).toHaveCount(2, { timeout: 30_000 });
   await expect(header.getByRole("link", { name: "Game preview" })).toBeVisible();
 
-  // Each club's home and away record under its last five, the one this game counts emphasised: the host's home, the visitor's away.
-  const form = page.locator(".panel", { has: page.getByRole("heading", { name: "Recent results and venue" }) });
+  await expect(header).toContainText("Listed home team");
+  const form = page.locator(".panel", { has: page.getByRole("heading", { name: "Recent results" }) });
   await expect(form.getByText(/^Home (\d+-\d+|—)$/)).toHaveCount(2, { timeout: 30_000 });
-  await expect(form.locator(".text-primary", { hasText: /^Home / })).toHaveCount(1);
-  await expect(form.locator(".text-primary", { hasText: /^Away / })).toHaveCount(1);
-  await expect(form.locator(".text-primary").first()).toHaveText(/^Home /);
-  await expect(form.getByRole("heading", { name: "Recent results and venue" })).toBeVisible();
+  await expect(form.locator(".text-primary").filter({ hasText: /^(Home|Away) / })).toHaveCount(0);
+  await expect(form.getByRole("heading", { name: "Recent results" })).toBeVisible();
   await expect(form.getByLabel(/^Streak: \d+ (win|wins|loss|losses)$/)).toHaveCount(2);
   await expect(page.getByRole("heading", { name: "Home record" })).toHaveCount(0);
 

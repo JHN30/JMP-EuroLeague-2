@@ -134,7 +134,7 @@ export default function CompareFixtures({ seasonCode, onPick }) {
   );
 }
 
-// What an opened comparison is about, for the page header: when it was opened from a game, which one (round, date and host), with the
+// What an opened comparison is about, for the page header: when it was opened from a game, which one (round, date and listed home side), with the
 // ways on to that game and, for two clubs, to their all-time record. `centred` puts it all on one centred line (wrapping when narrow),
 // under the two clubs of the team header.
 export function ComparisonContext({ seasonCode, gameCode, headToHeadTo, centred = false }) {
@@ -147,7 +147,7 @@ export function ComparisonContext({ seasonCode, gameCode, headToHeadTo, centred 
   const game = gameQuery.data?.game;
   if (!game && !headToHeadTo) return null;
   const when = game ? `${game.roundName ?? (game.roundNumber ? `Round ${game.roundNumber}` : game.phaseName)} · ${formatDateTime(game.scheduledAt)}` : null;
-  const host = game ? `Hosted by ${game.localTeam?.abbreviatedName ?? game.localTeam?.name}` : null;
+  const listedHome = game?.localTeam?.abbreviatedName ?? game?.localTeam?.name ?? game?.localTeam?.clubCode;
   const links = (
     <>
       {game ? (
@@ -167,7 +167,7 @@ export function ComparisonContext({ seasonCode, gameCode, headToHeadTo, centred 
       <div className="mt-3 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 border-t border-base-300 pt-3 text-center">
         {game ? (
           <p className="muted text-sm">
-            {when} · {host}
+            {when}{listedHome ? ` · Listed home team: ${listedHome}` : null}
           </p>
         ) : null}
         <div className="flex flex-wrap justify-center gap-2">{links}</div>
@@ -179,7 +179,7 @@ export function ComparisonContext({ seasonCode, gameCode, headToHeadTo, centred 
       {game ? (
         <>
           <p className="muted text-sm">{when}</p>
-          <p className="muted text-sm">{host}</p>
+          {listedHome ? <p className="muted text-sm">Listed home team: {listedHome}</p> : null}
         </>
       ) : null}
       <div className="mt-3 flex flex-wrap gap-2">{links}</div>

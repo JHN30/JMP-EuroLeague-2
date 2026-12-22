@@ -155,17 +155,15 @@ function StreakBadge({ streak }) {
   );
 }
 
-function VenueRecord({ label, record, counts }) {
+function VenueRecord({ label, record }) {
   return (
-    <span className={counts ? "font-bold text-primary" : undefined}>
+    <span>
       {label} <span className="tabular-nums">{record.wins + record.losses === 0 ? "—" : `${record.wins}-${record.losses}`}</span>
     </span>
   );
 }
 
-// One club's last five games over its home and away record; `counts` is the venue ("home" or "away") of the game the comparison
-// was opened from, whose record is the one that counts.
-function FormList({ games, club, seasonCode, counts }) {
+function FormList({ games, club, seasonCode }) {
   const clubCode = club.id;
   const last = games.slice(-5).reverse();
   const streak = currentStreak(games.map((game) => resultFor(game, clubCode)));
@@ -203,13 +201,13 @@ function FormList({ games, club, seasonCode, counts }) {
         </ul>
       )}
       <p className="muted mt-2 px-1 text-sm">
-        <VenueRecord label="Home" record={home} counts={counts === "home"} /> · <VenueRecord label="Away" record={away} counts={counts === "away"} />
+        <VenueRecord label="Home" record={home} /> · <VenueRecord label="Away" record={away} />
       </p>
     </div>
   );
 }
 
-function FormPanel({ seasonCode, phaseCode, entityA, entityB, hosted }) {
+function FormPanel({ seasonCode, phaseCode, entityA, entityB }) {
   const gamesA = useQuery({ queryKey: ["team-games", seasonCode, entityA.id], queryFn: () => getTeamGames(seasonCode, entityA.id, { limit: GAMES_LIMIT, order: "asc" }) });
   const gamesB = useQuery({ queryKey: ["team-games", seasonCode, entityB.id], queryFn: () => getTeamGames(seasonCode, entityB.id, { limit: GAMES_LIMIT, order: "asc" }) });
   if (gamesA.isPending || gamesB.isPending) return <Panel className="h-full p-4"><AsyncState status="loading" label="Loading recent form" skeleton={<TeamFormBodySkeleton />} /></Panel>;
@@ -224,14 +222,10 @@ function FormPanel({ seasonCode, phaseCode, entityA, entityB, hosted }) {
   const playedB = playedGames(gamesB.data.games ?? [], phaseCode);
   return (
     <Panel className="h-full p-4">
-      <PanelTitle
-        kicker="FORM"
-        title="Recent results and venue"
-        note={hosted ? `${entityA.label} host this game, so their home record and ${entityB.label}'s away record are the ones that count.` : null}
-      />
+      <PanelTitle kicker="FORM" title="Recent results" note="Home and away records follow the fixture listings." />
       <div className="grid grid-cols-[minmax(0,1fr)] gap-6 sm:grid-cols-2">
-        <FormList games={playedA} club={entityA} seasonCode={seasonCode} counts={hosted ? "home" : null} />
-        <FormList games={playedB} club={entityB} seasonCode={seasonCode} counts={hosted ? "away" : null} />
+        <FormList games={playedA} club={entityA} seasonCode={seasonCode} />
+        <FormList games={playedB} club={entityB} seasonCode={seasonCode} />
       </div>
     </Panel>
   );
@@ -412,7 +406,7 @@ export default function CompareTeamOverview({ seasonCode, phaseCode, phaseName, 
           </m.div>
         )}
         <m.div variants={sectionItem} className="lg:flex-1">
-          <FormPanel seasonCode={seasonCode} phaseCode={phaseCode} entityA={entityA} entityB={entityB} hosted={gameCode != null} />
+          <FormPanel seasonCode={seasonCode} phaseCode={phaseCode} entityA={entityA} entityB={entityB} />
         </m.div>
       </div>
       <div className="flex min-w-0 flex-col gap-6">

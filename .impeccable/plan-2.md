@@ -78,7 +78,7 @@ These are recommendations for later review. Check the current behavior before ch
 
 <a id="f7"></a>
 
-- [ ] **F7 · Home side and venue** — The listed home side is called the host and drives venue advice. Verify the venue or say “Listed home team” and omit the advice.
+- [x] **F7 · Home side and venue** — The listed home side is called the host and drives venue advice. Verify the venue or say “Listed home team” and omit the advice.
 
   `comparisons/CompareFixtures.jsx:150`, `CompareTeamOverview.jsx:229` · `$impeccable clarify F7 (Home side and venue) from .impeccable/plan-2.md`
 

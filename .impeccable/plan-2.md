@@ -114,7 +114,7 @@ These are recommendations for later review. Check the current behavior before ch
 
 <a id="f13"></a>
 
-- [ ] **F13 · Phone box scores** — Basic box-score totals are separated on phones. Lead with MIN, PTS, REB, AST and keep player names fixed.
+- [x] **F13 · Phone box scores** — Basic box-score totals are separated on phones. Lead with MIN, PTS, REB, AST and keep player names fixed.
 
   `games/GameDetailPage.jsx:207` · `$impeccable adapt F13 (Phone box scores) from .impeccable/plan-2.md`
 

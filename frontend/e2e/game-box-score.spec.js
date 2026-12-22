@@ -35,6 +35,12 @@ test("phone box scores keep the player name pinned through the last statistic", 
   for (const view of ["Traditional", "Advanced"]) {
     await page.getByRole("tab", { name: view, exact: true }).click();
     const table = page.locator(".box-score-table").first();
+    if (view === "Traditional") {
+      const headers = table.locator("thead th");
+      await expect(headers.nth(4)).toBeInViewport({ ratio: 1 });
+      expect((await headers.allTextContents()).slice(1, 5).map((text) => text.split(" ")[0])).toEqual(["MIN", "PTS", "REB", "AST"]);
+      await expect(table.locator("tfoot tr").first().locator("td").nth(3)).toHaveText("40");
+    }
     const name = table.locator(".box-score-name").first();
     await expect(name).toContainText("SAM STARTER");
     const before = await name.boundingBox();

@@ -1,3 +1,4 @@
+import { useMediaQuery } from "../lib/useMediaQuery";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { m } from "motion/react";
@@ -92,6 +93,12 @@ const BOX_SCORE_COLUMNS = [
   { label: "FD", render: (row) => formatCount(row.foulsReceived), highKey: "foulsReceived", teamKey: "foulsReceived" },
   { label: "+/-", render: (row) => formatSignedDiff(row.plusMinus), highKey: "plusMinus" },
   { label: "PIR", render: (row) => formatCount(row.valuation), highKey: "valuation", teamKey: "valuation" },
+];
+
+const PHONE_FIRST = ["MIN", "PTS", "REB", "AST"];
+const PHONE_COLUMNS = [
+  ...PHONE_FIRST.map((label) => BOX_SCORE_COLUMNS.find((column) => column.label === label)),
+  ...BOX_SCORE_COLUMNS.filter((column) => !PHONE_FIRST.includes(column.label)),
 ];
 
 const TEAM_LINE_TIP = "Team: rebounds, turnovers and other stats credited to the team rather than a player, such as a shot-clock violation";
@@ -304,7 +311,8 @@ function BoxScoreTab({ boxScore, game, seasonCode, localWon, roadWon, advancedQu
     [showAdvanced, advanced],
   );
   const shown = showAdvanced ? attachAdvanced(boxScore, advanced) : boxScore;
-  const columns = advancedView?.columns ?? BOX_SCORE_COLUMNS;
+  const phone = useMediaQuery("not (min-width: 40rem)");
+  const columns = advancedView?.columns ?? (phone ? PHONE_COLUMNS : BOX_SCORE_COLUMNS);
   const gameHighs = computeGameHighs(shown.playerStats, columns);
   const statsFor = (side, kind) => shown.teamStats.find((row) => row.side === side && row.statsKind === kind);
   const otherSide = (side) => (side === "local" ? "road" : "local");

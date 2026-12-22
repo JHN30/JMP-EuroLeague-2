@@ -117,7 +117,7 @@ function StatGroup({ title, rows, names, body }) {
   return (
     <section aria-label={title} className="mb-4">
       <div className={`${ROW_GRID} muted border-base-300 gap-y-0.5 border-b pb-1 text-xs font-semibold`}>
-        <h3 className="subhead text-base-content col-span-4 sm:col-span-1">{title}</h3>
+        <h2 className="subhead text-base-content col-span-4 sm:col-span-1">{title}</h2>
         <span aria-hidden="true" className={`col-span-2 col-start-1 text-center sm:col-start-3 ${SIDE_TEXT.a}`}>{names[0]}</span>
         <span aria-hidden="true" className={`col-span-2 col-start-3 text-center sm:col-start-5 ${SIDE_TEXT.b}`}>{names[1]}</span>
       </div>

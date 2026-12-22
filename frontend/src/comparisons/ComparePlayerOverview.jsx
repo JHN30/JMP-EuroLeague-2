@@ -142,7 +142,7 @@ function ProfilePanel({ pool, entityA, entityB, playerA, playerB }) {
   const haveB = axes.some((axis) => axis.b !== null);
   return (
     <Panel className="p-4">
-      <PanelHeader kicker="PERCENTILE 0-100" title="Profile" level="h3" />
+      <PanelHeader kicker="PERCENTILE 0-100" title="Profile" />
       {haveA || haveB ? (
         <>
           <CompareRadar axes={axes} labelA={chartNameA} labelB={chartNameB} />
@@ -229,7 +229,7 @@ function SeasonLinePanel({ pool, entityA, entityB, playerA, playerB }) {
   const [nameA, nameB] = shortNames(entityA, entityB, playerA, playerB);
   return (
     <Panel className="p-4">
-      <PanelHeader kicker="PER GAME" title="Season line" level="h3" />
+      <PanelHeader kicker="PER GAME" title="Season line" />
       <div aria-hidden="true" className={`${LINE_GRID} muted border-base-300 border-b pb-1 text-xs font-semibold`}>
         <span className="col-span-2 col-start-1 text-center sm:col-start-3">
           <span className={SIDE_TEXT.a}>{nameA}</span>
@@ -336,7 +336,7 @@ function FormList({ views, player, label, side, seasonCode }) {
 function FormPanel({ games, entityA, entityB, playerA, playerB, seasonCode }) {
   return (
     <Panel className="p-4">
-      <PanelHeader kicker={`LAST ${FORM_GAMES} GAMES`} title="Recent form" level="h3" />
+      <PanelHeader kicker={`LAST ${FORM_GAMES} GAMES`} title="Recent form" />
       {games.status !== "ready" ? (
         <GamesState games={games} skeleton={<PlayerFormBodySkeleton />} />
       ) : (
@@ -489,7 +489,7 @@ function MeetingsPanel({ games, entityA, entityB, playerA, playerB, seasonCode }
   }
   return (
     <Panel className="p-4">
-      <PanelHeader kicker="THIS SEASON" title="When they met" level="h3" />
+      <PanelHeader kicker="THIS SEASON" title="When they met" />
       {body}
     </Panel>
   );
@@ -547,7 +547,7 @@ function HighsPanel({ games, entityA, entityB, playerA, playerB, seasonCode }) {
   }
   return (
     <Panel className="p-4">
-      <PanelHeader kicker="BEST GAMES" title="Season highs" level="h3" />
+      <PanelHeader kicker="BEST GAMES" title="Season highs" />
       {body}
     </Panel>
   );

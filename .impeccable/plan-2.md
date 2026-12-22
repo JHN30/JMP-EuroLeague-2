@@ -168,7 +168,7 @@ These are recommendations for later review. Check the current behavior before ch
 
 <a id="f23"></a>
 
-- [ ] **F23 · Comparison heading levels** — Peer sections jump from H1 to H3. Use H2 for the main panels.
+- [x] **F23 · Comparison heading levels** — Peer sections jump from H1 to H3. Use H2 for the main panels.
 
   `comparisons/CompareTeamOverview.jsx:35` · `$impeccable polish F23 (Comparison heading levels) from .impeccable/plan-2.md`
 

@@ -176,7 +176,7 @@ test("Compare offers the games of a round, and a game opens the comparison of it
   // The clutter is gone: no pickers or type tabs, just the sections.
   const sections = page.getByRole("tablist", { name: "Comparison section" });
   await expect(sections.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByText("Where each club is stronger")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Where each club is stronger", level: 2 })).toBeVisible();
 
   // The statistics put the two clubs side by side with their places in the league.
   await sections.getByRole("tab", { name: "Statistics" }).click();
@@ -223,11 +223,11 @@ test("two players open a comparison with a profile, one Statistics tab with the 
   await page.goto(`/2025/compare?view=players&playerA=${players[0].personKey}&playerB=${players[1].personKey}&tab=rosters`);
   const sections = page.getByRole("tablist", { name: "Comparison section" });
   await expect(sections.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByRole("heading", { name: "Season line" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Season line", level: 2 })).toBeVisible();
 
   await expect(sections.getByRole("tab", { name: "Advanced" })).toHaveCount(0);
   await sections.getByRole("tab", { name: "Statistics" }).click();
-  await expect(page.getByRole("heading", { name: "Per 100 possessions" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Per 100 possessions", level: 2 })).toBeVisible();
 
   await page.getByRole("link", { name: "Choose players" }).click();
   await expect(page.getByLabel("Player A")).toBeVisible();
@@ -318,7 +318,7 @@ test("a game's comparison shows each club's place and record, the venue records,
   const form = page.locator(".panel", { has: page.getByRole("heading", { name: "Recent results" }) });
   await expect(form.getByText(/^Home (\d+-\d+|—)$/)).toHaveCount(2, { timeout: 30_000 });
   await expect(form.locator(".text-primary").filter({ hasText: /^(Home|Away) / })).toHaveCount(0);
-  await expect(form.getByRole("heading", { name: "Recent results" })).toBeVisible();
+  await expect(form.getByRole("heading", { name: "Recent results", level: 2 })).toBeVisible();
   await expect(form.getByLabel(/^Streak: \d+ (win|wins|loss|losses)$/)).toHaveCount(2);
   await expect(page.getByRole("heading", { name: "Home record" })).toHaveCount(0);
 

@@ -36,7 +36,7 @@ function PanelTitle({ kicker, title, note, action = null }) {
     <div className="mb-3 flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
       <div className="min-w-0">
         <p className="eyebrow mb-0.5">{kicker}</p>
-        <h3 className="panel-title">{title}</h3>
+        <h2 className="panel-title">{title}</h2>
         {note ? <p className="muted mt-1 text-sm">{note}</p> : null}
       </div>
       {action}

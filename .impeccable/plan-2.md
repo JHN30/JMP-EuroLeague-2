@@ -194,7 +194,7 @@ These are recommendations for later review. Check the current behavior before ch
 
 <a id="f26"></a>
 
-- [ ] **F26 · Officials’ names** — An official’s surname wraps alone. Prefer wrapping between people when each name fits.
+- [x] **F26 · Officials’ names** — An official’s surname wraps alone. Prefer wrapping between people when each name fits.
 
   `games/MatchupHeader.jsx:163` · `$impeccable typeset F26 (Officials’ names) from .impeccable/plan-2.md`
 

@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { gameRoundLabel } from "../lib/phaseSummary";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
@@ -161,7 +162,18 @@ export default function MatchupHeader({ game, officials = [], venue = null, seas
         items={[
           { label: "Arena", value: arenaValue(venue, !attendance) },
           { label: "Attendance", value: attendance },
-          { label: "Officials", value: officials.map((official) => displayName(official.name)).join(", "), wide: true },
+          {
+            label: "Officials",
+            wide: true,
+            value: officials.length > 0 && officials.map((official, index) => (
+              <Fragment key={official.number}>
+                {index > 0 ? " " : null}
+                <span className="inline-block max-w-full wrap-anywhere">
+                  {displayName(official.name)}{index < officials.length - 1 ? "," : ""}
+                </span>
+              </Fragment>
+            )),
+          },
         ]}
       />
     </Panel>

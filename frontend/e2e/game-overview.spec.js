@@ -54,6 +54,18 @@ test("a played game names its officials in the header, as players are named, on 
   await page.goto("/2025/games/1");
   await expect(page.getByRole("heading", { name: "Score by period" })).toBeVisible({ timeout: 30_000 });
   await expect(officialsInHeader(page)).toHaveText("Damir Javor, Jordi Aliaga, Guido Giovannetti");
+  const names = officialsInHeader(page).locator("span");
+  await expect(names).toHaveText(["Damir Javor,", "Jordi Aliaga,", "Guido Giovannetti"]);
+  for (const width of [320, 390, 640, 1280]) {
+    await page.setViewportSize({ width, height: 850 });
+    await page.evaluate(() => document.fonts.ready);
+    const lines = await names.evaluateAll(nodes => nodes.map(node => {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      return new Set(Array.from(range.getClientRects(), rect => rect.top)).size;
+    }));
+    expect(lines).toEqual([1, 1, 1]);
+  }
   // In the header, not in an Overview section of their own.
   await expect(page.getByRole("heading", { name: "Game officials" })).toHaveCount(0);
   await page.getByRole("tab", { name: "Box score", exact: true }).click();

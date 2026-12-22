@@ -162,7 +162,7 @@ These are recommendations for later review. Check the current behavior before ch
 
 <a id="f22"></a>
 
-- [ ] **F22 · Inactive tab contrast** — Inactive light-theme tabs use 50% text, roughly 3.3:1 on the sampled pale background. Increase contrast and keep the active underline.
+- [x] **F22 · Inactive tab contrast** — Inactive light-theme tabs use 50% text, roughly 3.3:1 on the sampled pale background. Increase contrast and keep the active underline.
 
   `index.css:1895`, `lib/TabStrip.jsx` · `$impeccable colorize F22 (Inactive tab contrast) from .impeccable/plan-2.md`
 

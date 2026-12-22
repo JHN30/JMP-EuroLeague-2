@@ -1898,6 +1898,9 @@ button {
   font-size: var(--tab-text, 0.875rem);
   transition: color 0.2s ease;
 }
+.tabs[class*="tab-level-"]:not(.round-strip *) .tab:where([aria-selected="false"]:enabled) {
+  color: color-mix(in srgb, var(--color-base-content) 70%, transparent);
+}
 .tabs[class*="tab-level-"]:not(.round-strip *) .tab::after {
   content: "";
   position: absolute;

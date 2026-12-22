@@ -27,6 +27,11 @@ for (const width of [320, 1280]) {
 test("phone standings show the cutoff and ranked rows before expanding highlights", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 740 });
   await page.goto("/2025/standings");
+  const title = page.getByRole("heading", { level: 1, name: "Standings", exact: true });
+  await expect(title).toBeVisible();
+  await expect(title.locator("..").locator(".eyebrow")).toHaveCount(0);
+  const phase = page.getByRole("tablist", { name: "Phase", exact: true });
+  await expect(phase.getByRole("tab", { selected: true })).toHaveText("Regular Season");
   const toggle = page.getByRole("button", { name: "Highlights", exact: true });
   const highlights = page.getByTestId("standings-kpi-strip");
   await expect(toggle).toHaveAttribute("aria-expanded", "false");

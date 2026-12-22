@@ -169,7 +169,7 @@ export default function StandingsPage() {
 
   return (
     <div>
-      <PageHeader kicker="SEASON" title="Standings" />
+      <PageHeader title="Standings" />
       {mode === "advanced" ? null : (
         <TabStrip
           ariaLabel="Phase"

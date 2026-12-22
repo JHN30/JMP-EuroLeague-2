@@ -12,7 +12,7 @@ export default function PageHeader({ kicker, title, description, media, stacked 
       <div className={`flex flex-wrap items-center gap-4 ${centred ? "max-sm:flex-col max-sm:text-center" : ""}`}>
         {media ?? null}
         <div className={`min-w-0 flex-1 ${centred ? "max-sm:w-full max-sm:flex-none" : ""}`}>
-          <p className="eyebrow mb-1">{kicker}</p>
+          {kicker ? <p className="eyebrow mb-1">{kicker}</p> : null}
           <h1 className="page-title break-words">{title}</h1>
           {description ?? null}
         </div>

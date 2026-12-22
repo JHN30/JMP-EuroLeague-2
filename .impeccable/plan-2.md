@@ -212,6 +212,6 @@ These are recommendations for later review. Check the current behavior before ch
 
 <a id="f29"></a>
 
-- [ ] **F29 · Standings title** — “Season” adds little above Standings. Remove it or use the selected phase.
+- [x] **F29 · Standings title** — “Season” adds little above Standings. Remove it or use the selected phase.
 
   `standings/StandingsPage.jsx:172` · `$impeccable distill F29 (Standings title) from .impeccable/plan-2.md`

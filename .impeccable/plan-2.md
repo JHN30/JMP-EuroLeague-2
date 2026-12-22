@@ -182,7 +182,7 @@ These are recommendations for later review. Check the current behavior before ch
 
 <a id="f24"></a>
 
-- [ ] **F24 · Head-to-head label** — Mobile “HEAD-TO-HEAD” shrinks to 9.6px. Use the 12px label style or omit it.
+- [x] **F24 · Head-to-head label** — Mobile “HEAD-TO-HEAD” shrinks to 9.6px. Use the 12px label style or omit it.
 
   `comparisons/TeamPairHeader.jsx:55` · `$impeccable typeset F24 (Head-to-head label) from .impeccable/plan-2.md`
 

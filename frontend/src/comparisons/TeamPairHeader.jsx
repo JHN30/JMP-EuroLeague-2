@@ -64,7 +64,7 @@ export default function TeamPairHeader({ seasonCode, phaseCode, phaseName, kicke
         <Side seasonCode={seasonCode} phaseName={phaseName} grouped={grouped} team={teamA} standing={standingOf(teamA)} />
         <div className="flex flex-col items-center">
           {tablePhase ? (
-            <p className="eyebrow text-center max-sm:text-[0.6rem]">{kicker}</p>
+            <p className="eyebrow text-center">{kicker}</p>
           ) : (
             <p className="micro-label max-w-24 text-center text-balance">{phaseName}</p>
           )}

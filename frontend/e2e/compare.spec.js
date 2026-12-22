@@ -294,7 +294,15 @@ test("a team comparison names both clubs in a header over every section, each op
   // One header: the page's heading names both clubs, and there is no second header panel above it.
   await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(/^Compare .+ and .+$/);
-  await expect(header.getByText("HEAD-TO-HEAD", { exact: true })).toBeVisible();
+  const label = header.getByText("HEAD-TO-HEAD", { exact: true });
+  for (const width of [320, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(label).toHaveCSS("font-size", "12px");
+    await expect(label).toBeInViewport({ ratio: 1 });
+    const [left, middle, right] = await Promise.all([links.nth(0), label, links.nth(1)].map(item => item.boundingBox()));
+    expect(left.x + left.width).toBeLessThanOrEqual(middle.x);
+    expect(right.x).toBeGreaterThanOrEqual(middle.x + middle.width);
+  }
 
   for (const section of ["Statistics", "Rosters", "Trends", "Overview"]) {
     await page.getByRole("tab", { name: section, exact: true }).click();

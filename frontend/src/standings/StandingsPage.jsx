@@ -203,6 +203,13 @@ export default function StandingsPage() {
           )
         ) : (
           <div className="flex flex-col gap-4">
+            {seasonCode === "2021" && phaseCode === "RS" ? (
+              <aside aria-label="Corrected standings" className="rounded-box border border-base-300 bg-base-200/40 p-3 text-sm text-pretty">
+                <strong>Corrected standings.</strong> Results against CSKA Moscow, UNICS Kazan and Zenit St Petersburg were removed
+                after their exclusion. The final regular-season table covers 15 eligible clubs with 28 counted games each.
+                Archived games and individual statistics can include those results.
+              </aside>
+            ) : null}
             {mode === "table" || (mode === "advanced" && format?.status === "cancelled") ? <CompetitionContext seasonCode={seasonCode} phaseCode={phaseCode} roundNumber={round} /> : null}
             {mode === "advanced" || grouped ? null : (
               <StandingsKpiStrip

@@ -84,7 +84,7 @@ These are recommendations for later review. Check the current behavior before ch
 
 <a id="f8"></a>
 
-- [ ] **F8 · Corrected standings** — The 2021–22 correction is absent on direct Standings visits. Explain the three exclusions and 28 counted games beside the table.
+- [x] **F8 · Corrected standings** — The 2021–22 correction is absent on direct Standings visits. Explain the three exclusions and 28 counted games beside the table.
 
   `season/SeasonLayout.jsx:210`, `lib/seasonFormat.js:30` · `$impeccable clarify F8 (Corrected standings) from .impeccable/plan-2.md`
 

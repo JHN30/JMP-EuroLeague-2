@@ -99,8 +99,14 @@ test("corrected standings, retained race, team form and remaining fixtures have 
   await page.goto("/2021/overview");
   await expect(page.getByText(/15 eligible clubs remained, with 28 counted/)).toBeVisible();
   await page.goto("/2021/standings");
+  const correction = page.getByRole("complementary", { name: "Corrected standings" });
+  await expect(correction).toContainText("CSKA Moscow, UNICS Kazan and Zenit St Petersburg");
+  await expect(correction).toContainText("15 eligible clubs with 28 counted games each");
   await expect(warning(page)).toHaveCount(0);
   await expect(context(page)).toHaveCount(0);
+  await page.goto("/2022/standings");
+  await expect(page.getByRole("heading", { name: "Standings", exact: true })).toBeVisible();
+  await expect(correction).toHaveCount(0);
   await page.goto("/2021/teams/BAR?phase=RS");
   await expect(page.getByText("Remaining", { exact: true }).locator("..")).toHaveText("Remaining0");
   await expect(page.getByText("Played", { exact: true }).locator("..")).toHaveText("Played28");

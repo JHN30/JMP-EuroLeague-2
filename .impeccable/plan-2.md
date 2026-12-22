@@ -126,7 +126,7 @@ These are recommendations for later review. Check the current behavior before ch
 
 <a id="f16"></a>
 
-- [ ] **F16 · Player list history** — Back clears search, filters and paging. Restore list state from the address or history entry.
+- [x] **F16 · Player list history** — Back clears search, filters and paging. Restore list state from the address or history entry.
 
   `players/PlayersPage.jsx:85` · `$impeccable harden F16 (Player list history) from .impeccable/plan-2.md`
 

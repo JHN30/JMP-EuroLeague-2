@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useLiveSearchParams } from "../lib/useLiveSearchParams";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { m } from "motion/react";
 import { Link, useParams } from "react-router";
@@ -82,10 +83,17 @@ function emptyMessage(search, filtered) {
 export default function PlayersPage() {
   useDocumentTitle("Players");
   const { seasonCode } = useParams();
-  const [search, setSearch] = useState("");
-  const [club, setClub] = useState("");
-  const [position, setPosition] = useState("");
-  const [offset, setOffset] = useState(0);
+  const [params, setParams] = useLiveSearchParams();
+  // Keep controlled inputs synchronous while the router replaces this list entry.
+  const [{ search, club, position, offset }, setList] = useState(() => {
+    const page = Number(params.get("page"));
+    return {
+      search: params.get("search") ?? "",
+      club: params.get("club") ?? "",
+      position: POSITIONS.includes(params.get("position")) ? params.get("position") : "",
+      offset: Number.isInteger(page) && page > 0 && (page - 1) * PAGE_SIZE <= 10000 ? (page - 1) * PAGE_SIZE : 0,
+    };
+  });
   // The list asks for a name once typing pauses, not for every key.
   const debouncedSearch = useDebouncedValue(search);
   const summaryRef = useRef(null);
@@ -93,16 +101,27 @@ export default function PlayersPage() {
   const queryClient = useQueryClient();
 
   // Any change of the search or a filter starts again from the first page.
-  function changeFilter(setter) {
+  function changeFilter(key) {
     return (event) => {
-      setter(event.target.value);
-      setOffset(0);
+      const value = event.target.value;
+      setList((list) => ({ ...list, [key]: value, offset: 0 }));
+      setParams((next) => {
+        if (value) next.set(key, value);
+        else next.delete(key);
+        next.delete("page");
+        return next;
+      }, { replace: true });
     };
   }
 
   function changePage(next) {
     pageChanged.current = true;
-    setOffset(next);
+    setList((list) => ({ ...list, offset: next }));
+    setParams((params) => {
+      if (next) params.set("page", String(next / PAGE_SIZE + 1));
+      else params.delete("page");
+      return params;
+    }, { replace: true });
   }
 
   // An empty later page means the list changed since its earlier pages were loaded, so they are asked for again.
@@ -157,10 +176,10 @@ export default function PlayersPage() {
           label="Search players"
           placeholder="Search by name"
           value={search}
-          onChange={changeFilter(setSearch)}
+          onChange={changeFilter("search")}
           className="min-w-0 max-sm:max-w-none sm:flex-1"
         />
-        <select aria-label="Club" className="select select-bordered select-sm min-w-0 max-sm:flex-1 sm:w-48" value={club} onChange={changeFilter(setClub)}>
+        <select aria-label="Club" className="select select-bordered select-sm min-w-0 max-sm:flex-1 sm:w-48" value={club} onChange={changeFilter("club")}>
           <option value="">All clubs</option>
           {teams.map((team) => (
             <option key={team.clubCode} value={team.clubCode}>
@@ -168,7 +187,7 @@ export default function PlayersPage() {
             </option>
           ))}
         </select>
-        <select aria-label="Position" className="select select-bordered select-sm min-w-0 max-sm:flex-1 sm:w-36" value={position} onChange={changeFilter(setPosition)}>
+        <select aria-label="Position" className="select select-bordered select-sm min-w-0 max-sm:flex-1 sm:w-36" value={position} onChange={changeFilter("position")}>
           <option value="">All positions</option>
           {POSITIONS.map((name) => (
             <option key={name} value={name}>

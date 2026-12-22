@@ -229,3 +229,31 @@ test("the players endpoint filters by club and position and refuses a bad filter
   expect(badClub.status()).toBe(400);
   expect((await badClub.json()).error.code).toBe("INVALID_CLUB_FILTER");
 });
+
+test("Back restores the player search, filters and second page", async ({ page }) => {
+  const { slug } = await liveSeason(page);
+  await pagedList(page);
+  await page.goto(`/${slug}/players`);
+  const club = page.getByLabel("Club", { exact: true });
+  const position = page.getByLabel("Position", { exact: true });
+  const search = page.getByRole("searchbox", { name: "Search players" });
+  await club.selectOption({ index: 1 });
+  const code = await club.inputValue();
+  await position.selectOption("Guard");
+  await search.pressSequentially("smith");
+  await expect(search).toHaveValue("smith");
+  await page.getByRole("button", { name: "Next page" }).click();
+  const range = page.getByText(/^Showing 61-120 of 200 players/);
+  await expect(range).toBeVisible();
+  const list = page.url();
+  await cards(page).first().click();
+  await expect(page).toHaveURL(/players\//);
+  await page.goBack();
+  await expect(page).toHaveURL(list);
+  await expect(range).toBeVisible();
+  await page.reload();
+  await expect(search).toHaveValue("smith");
+  await expect(position).toHaveValue("Guard");
+  await expect(club).toHaveValue(code);
+  await expect(range).toBeVisible();
+});

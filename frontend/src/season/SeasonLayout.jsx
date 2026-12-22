@@ -1,6 +1,6 @@
 import { Suspense, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link, Navigate, Outlet, useLocation, useParams } from "react-router";
+import { Link, Navigate, Outlet, useLocation, useNavigate, useParams } from "react-router";
 import { getSeasons } from "../lib/api";
 import { isLegacySeasonCode, seasonSlug } from "../lib/seasonSlug";
 import AsyncState from "../lib/AsyncState";
@@ -57,7 +57,9 @@ import { isPlainClick, useBackLinkClick } from "../lib/historyTrail";
 import RouteErrorBoundary from "../ErrorBoundary";
 import SiteFooter from "../lib/SiteFooter";
 import { THEMES } from "../lib/useThemePreference";
-import { useDefaultSeasonCode } from "./useDefaultSeasonCode";
+import CompactFilterSelect from "../lib/CompactFilterSelect";
+import Panel from "../lib/Panel";
+import { useDocumentTitle } from "../lib/useDocumentTitle";
 import SeasonSelector from "./SeasonSelector";
 import { formatSeasonLabel } from "../lib/format";
 import NavBar from "./NavBar";
@@ -99,6 +101,34 @@ function ThemeToggle({ themePreference }) {
   );
 }
 
+function UnavailableSeason({ seasonCode, seasons }) {
+  const navigate = useNavigate();
+  useDocumentTitle("Season unavailable");
+  return (
+    <main className="grid min-h-screen place-items-center p-3 sm:p-6">
+      <Panel as="section" className="w-full min-w-0 max-w-md p-5">
+        <h1 className="page-title mb-2 wrap-anywhere">{formatSeasonLabel(seasonCode)} is unavailable</h1>
+        <p className="muted mb-5">This season is missing from the archive. Choose another season to open its Home page.</p>
+        <label className="flex flex-col gap-1 text-sm font-semibold">
+          Season archive
+          <CompactFilterSelect
+            label="Season archive"
+            className="touch-target w-full"
+            defaultValue=""
+            onChange={(event) => navigate(`/${event.target.value}/home`)}
+          >
+            <option value="" disabled>Choose a season</option>
+            {seasons.map((season) => (
+              <option key={season.seasonCode} value={season.seasonCode}>{formatSeasonLabel(season.seasonCode)}</option>
+            ))}
+          </CompactFilterSelect>
+        </label>
+        <Link to="/" className="btn btn-primary mt-4 min-h-11 w-full">Current season Home</Link>
+      </Panel>
+    </main>
+  );
+}
+
 export default function SeasonLayout({ themePreference }) {
   const { seasonCode } = useParams();
   const location = useLocation();
@@ -112,9 +142,8 @@ export default function SeasonLayout({ themePreference }) {
   // already open stays open, and only a first load without any catalog shows the full-screen loading or error state.
   const catalog = seasonsQuery.data;
   const isSupported = catalog?.seasons.some((season) => season.seasonCode === seasonCode) ?? false;
-  const defaultSeasonQuery = useDefaultSeasonCode(catalog !== undefined && !isSupported && !legacy);
 
-  if (legacy) {
+  if (legacy && catalog?.seasons.some((season) => season.seasonCode === seasonSlug(seasonCode))) {
     const segments = location.pathname.split("/");
     segments[1] = seasonSlug(seasonCode);
     return <Navigate replace to={{ pathname: segments.join("/"), search: location.search, hash: location.hash }} />;
@@ -130,31 +159,8 @@ export default function SeasonLayout({ themePreference }) {
     );
   }
 
-  if (!isSupported) {
-    if (defaultSeasonQuery.isLoading) return <AsyncState status="loading" label="Loading seasons" fullScreen />;
-
-    if (defaultSeasonQuery.isError) {
-      return (
-        <AsyncState status="error" fullScreen
-          message="Could not load seasons. Check your connection and try again."
-          onRetry={() => defaultSeasonQuery.refetch()}
-        />
-      );
-    }
-
-    if (!defaultSeasonQuery.data) {
-      return <AsyncState status="error" fullScreen message="No seasons are currently available." />;
-    }
-
-    const segments = location.pathname.split("/");
-    segments[1] = defaultSeasonQuery.data;
-    return (
-      <Navigate
-        replace
-        to={{ pathname: segments.join("/") || "/", search: location.search, hash: location.hash }}
-      />
-    );
-  }
+  if (!catalog.seasons.length) return <AsyncState status="error" fullScreen message="No seasons are currently available." />;
+  if (!isSupported) return <UnavailableSeason seasonCode={seasonCode} seasons={catalog.seasons} />;
 
   return (
     <BackTargetContext.Provider value={setBackTarget}>

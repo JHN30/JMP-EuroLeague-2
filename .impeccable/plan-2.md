@@ -46,7 +46,7 @@ These are recommendations for later review. Check the current behavior before ch
 
 <a id="f2"></a>
 
-- [ ] **F2 · Unavailable season links** — An unavailable season reuses its game number in the current year. Show the unavailable season and explicit destinations. The address `/1999/games/1` opened a 2026 game. Keep intentional season switches from a game going to the selected Home.
+- [x] **F2 · Unavailable season links** — An unavailable season reuses its game number in the current year. Show the unavailable season and explicit destinations. The address `/1999/games/1` opened a 2026 game. Keep intentional season switches from a game going to the selected Home.
 
   `season/SeasonLayout.jsx:142` · `$impeccable harden F2 (Unavailable season links) from .impeccable/plan-2.md`
 

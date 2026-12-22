@@ -174,7 +174,9 @@ test.describe("URL state and the season switcher", () => {
     await expect(page).toHaveURL(/\/2005\/postseason$/);
     await expect(page.getByText(/are the champions/)).toBeVisible({ timeout: TIMEOUT });
     await page.goto("/2027/home");
-    // A season the database does not hold falls back to the current one.
+    await expect(page.getByRole("heading", { name: "2027-28 is unavailable" })).toBeVisible();
+    await expect(page).toHaveURL("/2027/home");
+    await page.getByRole("link", { name: "Current season Home" }).click();
     await expect(page).toHaveURL(/\/2026\/home$/, { timeout: TIMEOUT });
   });
 });

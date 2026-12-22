@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AnimatePresence, m } from "motion/react";
 import { NavLink, useLocation, useParams } from "react-router";
 import { EASE_OUT } from "../lib/motion";
@@ -76,6 +76,11 @@ export default function SiteMenu({ children }) {
     return () => widerThanMobile.removeEventListener("change", handleChange);
   }, []);
 
+  // AnimatePresence keeps the fading panel mounted. Its controls must leave the tab order immediately.
+  useLayoutEffect(() => {
+    if (panelRef.current) panelRef.current.inert = !open;
+  }, [open]);
+
   useEffect(() => {
     if (!open) return undefined;
     const handleKeyDown = (event) => {
@@ -83,8 +88,15 @@ export default function SiteMenu({ children }) {
       if (panelRef.current?.contains(document.activeElement)) buttonRef.current?.focus();
       setOpen(false);
     };
+    const handleFocus = (event) => {
+      if (event.target !== buttonRef.current && !panelRef.current?.contains(event.target)) setOpen(false);
+    };
+    document.addEventListener("focusin", handleFocus);
     document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("focusin", handleFocus);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
   }, [open]);
 
   const fade = { duration: reduced ? 0 : 0.2, ease: EASE_OUT };

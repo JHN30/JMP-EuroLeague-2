@@ -30,3 +30,35 @@ test("the phone menu opens, navigates to a page and closes", async ({ page }) =>
   await expect(page.getByTestId("page-name")).toHaveText("Teams");
   await expect(menu).toHaveAttribute("aria-expanded", "false");
 });
+
+test("Tab leaves the phone menu in both directions and Escape restores the trigger", async ({ page }) => {
+  await page.goto("/2025/teams");
+  const menu = page.getByRole("button", { name: "Menu", exact: true });
+  const first = page.locator("#site-menu a").first();
+  const theme = page.getByRole("button", { name: /^Switch to/ });
+  await expect(page.locator('main a[href*="/teams/"]').first()).toBeVisible();
+  await menu.focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Tab");
+  await expect(first).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.locator("main :focus")).toBeInViewport();
+
+  await menu.focus();
+  await page.keyboard.press("Enter");
+  await theme.focus();
+  await page.keyboard.press("Space");
+  await expect(menu).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("Tab");
+  await expect(menu).toHaveAttribute("aria-expanded", "false");
+  await expect(page.locator("main :focus")).toBeInViewport();
+  await expect(page.locator("#site-menu")).toHaveCount(0);
+
+  await menu.focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Shift+Tab");
+  await expect(menu).toHaveAttribute("aria-expanded", "false");
+  await expect(page.locator("header a:focus")).toBeInViewport();
+});

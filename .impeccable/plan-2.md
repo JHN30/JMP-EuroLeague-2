@@ -52,7 +52,7 @@ These are recommendations for later review. Check the current behavior before ch
 
 <a id="f3"></a>
 
-- [ ] **F3 · Keyboard focus in the mobile menu** — Tab moves behind the open panel. Close on focus exit or contain focus and restore it.
+- [x] **F3 · Keyboard focus in the mobile menu** — Tab moves behind the open panel. Close on focus exit or contain focus and restore it.
 
   `season/SiteMenu.jsx:63` · `$impeccable harden F3 (Keyboard focus in the mobile menu) from .impeccable/plan-2.md`
 

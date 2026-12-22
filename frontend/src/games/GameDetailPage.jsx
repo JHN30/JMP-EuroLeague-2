@@ -321,7 +321,7 @@ function BoxScoreTab({ boxScore, game, seasonCode, localWon, roadWon, advancedQu
   return (
     <m.div className="flex flex-col gap-6" variants={sectionContainer} initial="hidden" animate="show">
       <TabStrip ariaLabel="Box score view" panelId="box-score-tables" activeKey={view} onChange={setView} className="w-fit" tabs={BOX_SCORE_VIEWS} />
-      <div id="box-score-tables" className="flex flex-col gap-6">
+      <TabPanel id="box-score-tables" focusKey={view} scroll={false} className="flex flex-col gap-6">
         {view === "advanced" && advancedQuery.isLoading ? (
           <AsyncState status="loading" label="Loading advanced stats" skeleton={<BoxScoreTablesSkeleton />} />
         ) : view === "advanced" && advancedQuery.isError ? (
@@ -345,7 +345,7 @@ function BoxScoreTab({ boxScore, game, seasonCode, localWon, roadWon, advancedQu
             />
           ))
         )}
-      </div>
+      </TabPanel>
     </m.div>
   );
 }

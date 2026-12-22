@@ -147,3 +147,16 @@ test("a side whose team row has nothing to show gets no Team line", async ({ pag
   await expect(page.locator("tfoot").nth(0).locator("tr")).toHaveCount(1);
   await expect(page.locator("tfoot").nth(1).locator("tr")).toHaveCount(1);
 });
+
+test("box score panels follow keyboard selection and have unique tab IDs", async ({ page }) => {
+  await mockApi(page, { advanced: ADVANCED });
+  await page.goto(`/${SEASON}/games/1`);
+  await page.getByRole("tab", { name: "Box score" }).press("Enter");
+  await expect(page.getByRole("tabpanel", { name: "Box score", exact: true })).toBeFocused();
+  await expect(page.getByRole("tabpanel", { name: "Traditional" })).toBeVisible();
+  await page.getByRole("tab", { name: "Advanced" }).press("Enter");
+  await expect(page.getByRole("tabpanel", { name: "Advanced" })).toBeFocused();
+  const ids = await page.getByRole("tab").evaluateAll((tabs) => tabs.map((tab) => tab.id));
+  expect(new Set(ids).size).toBe(ids.length);
+  expect(ids).not.toContain("");
+});

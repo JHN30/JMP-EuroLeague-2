@@ -71,10 +71,10 @@
 **Suggested fix:** Filter null metrics before limiting and include the final tie-break columns in the SQL order.
 **Resolution:**
 
-### F-18 [P3] open - Shared tab panels lack accessible names tied to their tabs
+### F-18 [P3] fixed - Shared tab panels lack accessible names tied to their tabs
 
 **File:** frontend/src/lib/TabStrip.jsx:103
 **Found:** 2026-12-02 by /audit (scope: full; lens: quality)
 **Why it matters:** The shared component moves focus to a `tabpanel` but does not give it an accessible name or reference the active tab. Screen-reader users can lose the context of the panel they just opened.
 **Suggested fix:** Use panel-scoped tab IDs and label each shared panel from its active tab.
-**Resolution:**
+**Resolution:** Round 2 F17 gives each strip unique IDs and names panels from the selected tabs before focus. Pending audit verification.

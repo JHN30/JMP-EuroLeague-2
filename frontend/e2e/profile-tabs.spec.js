@@ -21,3 +21,10 @@ for (const profile of ["Team", "Player"]) {
     await expect(all).toHaveAttribute("aria-selected", "true");
   });
 }
+
+test("team panels use both selected labels when phase and section share a panel", async ({ page }) => {
+  await page.goto("/2025/teams/OLY?phase=RS");
+  await expect(page.locator("#team-panel")).toHaveAccessibleName(/Overview Regular Season/i);
+  await page.getByRole("tab", { name: "Roster", exact: true }).click();
+  await expect(page.locator("#team-panel")).toHaveAccessibleName("Roster");
+});

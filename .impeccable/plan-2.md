@@ -132,7 +132,7 @@ These are recommendations for later review. Check the current behavior before ch
 
 <a id="f17"></a>
 
-- [ ] **F17 · Accessible tab panels** — Focus lands on an unnamed tab panel, confirmed in Box score. Use unique tab IDs and label each panel from its selected tab.
+- [x] **F17 · Accessible tab panels** — Focus lands on an unnamed tab panel, confirmed in Box score. Use unique tab IDs and label each panel from its selected tab.
 
   `lib/TabStrip.jsx:103` · `$impeccable harden F17 (Accessible tab panels) from .impeccable/plan-2.md`
 

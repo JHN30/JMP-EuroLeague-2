@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useCentredSelection } from "./useCentredSelection";
 
 function nextIndexFor(key, currentIndex, enabledCount) {
@@ -18,6 +18,7 @@ function nextIndexFor(key, currentIndex, enabledCount) {
 // `scrolling` is for a strip with more tabs than a narrow screen holds: below the lg breakpoint it stays one row that scrolls on
 // its own and keeps the active tab in the middle of it.
 export function TabStrip({ ariaLabel, tabs, activeKey, onChange, panelId, level = 3, scrolling = false, className = "" }) {
+  const stripId = useId();
   const [focusedKey, setFocusedKey] = useState(activeKey);
   const [lastActiveKey, setLastActiveKey] = useState(activeKey);
   const buttonRefs = useRef({});
@@ -61,7 +62,7 @@ export function TabStrip({ ariaLabel, tabs, activeKey, onChange, panelId, level 
             }}
             role="tab"
             type="button"
-            id={`tab-${tab.key}`}
+            id={`${stripId}-tab-${tab.key}`}
             aria-selected={isActive}
             aria-controls={panelId}
             aria-disabled={tab.disabled || undefined}
@@ -89,13 +90,19 @@ export function TabStrip({ ariaLabel, tabs, activeKey, onChange, panelId, level 
 // scrolling to it would only hide the controls above it.
 export function TabPanel({ id, focusKey, scroll = true, className = "", children }) {
   const ref = useRef(null);
-  const isFirstRender = useRef(true);
+  const previousKey = useRef(focusKey);
+
+  // A section and a phase strip can control the same panel. Link both before moving focus.
+  useLayoutEffect(() => {
+    const selected = document.querySelectorAll(`[role="tab"][aria-controls="${CSS.escape(id)}"][aria-selected="true"]`);
+    const labels = Array.from(selected, (tab) => tab.id).filter(Boolean);
+    if (labels.length) ref.current.setAttribute("aria-labelledby", labels.join(" "));
+    else ref.current.removeAttribute("aria-labelledby");
+  });
 
   useEffect(() => {
-    if (isFirstRender.current) {
-      isFirstRender.current = false;
-      return;
-    }
+    if (previousKey.current === focusKey) return;
+    previousKey.current = focusKey;
     ref.current?.focus({ preventScroll: !scroll });
   }, [focusKey, scroll]);
 

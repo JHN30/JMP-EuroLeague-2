@@ -70,7 +70,7 @@ These are recommendations for later review. Check the current behavior before ch
 
 <a id="f6"></a>
 
-- [ ] **F6 · Group and phase labels** — Regular-season positions lack phase and group context. Name the stage and group next to each rank. Check OLY and PAN in 2005–06 and game 406 in the 2025–26 Final Four.
+- [x] **F6 · Group and phase labels** — Regular-season positions lack phase and group context. Name the stage and group next to each rank. Check OLY and PAN in 2005–06 and game 406 in the 2025–26 Final Four.
 
   `comparisons/TeamPairHeader.jsx:25` · `$impeccable clarify F6 (Group and phase labels) from .impeccable/plan-2.md`
 

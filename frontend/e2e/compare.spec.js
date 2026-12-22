@@ -349,3 +349,23 @@ for (const [tab, endpoint, missing] of [
     if (tab === "overview") await expect(page.getByText(/on 16 measures/)).toBeVisible();
   });
 }
+
+test("the header tracks both clubs' historical groups and drops table ranks in the Final Four", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 820 });
+  const header = page.getByRole("region", { name: "Clubs compared" });
+  const phase = page.getByLabel("Comparison phase");
+  await page.goto("/2005/compare?teamA=OLY&teamB=PAN&phase=RS");
+  await expect(header).toContainText(/Regular Season Group B\s*5th · 7-7/);
+  await expect(header).toContainText(/Regular Season Group C\s*1st · 12-2/);
+  await phase.selectOption("TS");
+  await expect(header).toContainText(/Top 16 Group D\s*2nd · 4-2/);
+  await expect(header).toContainText(/Top 16 Group G\s*1st · 3-3/);
+  await expect(header).not.toContainText("Regular Season");
+
+  await page.goto("/2025/compare?teamA=OLY&teamB=MAD&phase=RS");
+  await expect(header).toContainText(/Regular Season\s*1st · 26-12/);
+  await expect(header).not.toContainText("Group");
+  await phase.selectOption("FF");
+  await expect(header).toContainText("Final Four");
+  await expect(header).not.toContainText(/Regular Season|\d+(st|nd|rd|th) ·/);
+});

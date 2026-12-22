@@ -548,7 +548,7 @@ function ComparisonsBody({
         <BackLink to={`/${seasonCode}/compare?view=${view}`} action={view === "teams" ? "Choose teams" : "Choose players"} onBack={handleBack} />
       )}
       {headerTeams ? (
-        <TeamPairHeader seasonCode={seasonCode} kicker="HEAD-TO-HEAD" teamA={headerTeams[0]} teamB={headerTeams[1]}>
+        <TeamPairHeader seasonCode={seasonCode} phaseCode={phaseCode} phaseName={phaseName} kicker="HEAD-TO-HEAD" teamA={headerTeams[0]} teamB={headerTeams[1]}>
           <ComparisonContext seasonCode={seasonCode} gameCode={gameCode} headToHeadTo={headToHeadTo} centred />
         </TeamPairHeader>
       ) : (

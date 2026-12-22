@@ -2,7 +2,7 @@ import { useMediaQuery } from "../lib/useMediaQuery";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { m } from "motion/react";
-import { useParams } from "react-router";
+import { Link, useParams } from "react-router";
 import { useAnalysisTab } from "../lib/useAnalysisTab";
 import { getBoxScore, getGame, getGameAdvanced, getGameLineups, getGameTeamFlow, getPlayByPlay, getShots } from "../lib/api";
 import AsyncState from "../lib/AsyncState";
@@ -16,6 +16,7 @@ import {
   formatMinutes,
   formatPeriod,
   formatSignedDiff,
+  formatSeasonLabel,
 } from "../lib/format";
 import HeaderTip from "../lib/HeaderTip";
 import LabelledSelect from "../lib/LabelledSelect";
@@ -666,7 +667,12 @@ export default function GameDetailPage() {
       <div>
         <BackLink to={`/${seasonCode}/games`} label="Games" />
         {notFound ? (
-          <EmptyText>Game not found.</EmptyText>
+          <EmptyText>
+            <span>Game not found.</span>{" "}
+            <Link className="link link-primary" to={`/${seasonCode}/games`}>
+              Browse all games for {formatSeasonLabel(seasonCode)}
+            </Link>
+          </EmptyText>
         ) : (
           <AsyncState status="error" message="Could not load this game." onRetry={() => gameQuery.refetch()} />
         )}

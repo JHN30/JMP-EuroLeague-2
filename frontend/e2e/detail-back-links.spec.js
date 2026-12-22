@@ -48,3 +48,12 @@ test("the not-found states keep the back link", async ({ page }) => {
     await expect(back(page, section)).toHaveAttribute("href", `/${slug}/${section.toLowerCase()}`);
   }
 });
+
+test("a missing game offers the season schedule inline on phones", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.goto("/2025/games/999999");
+  const link = page.getByRole("link", { name: "Browse all games for 2025-26" });
+  await expect(link).toHaveAttribute("href", "/2025/games");
+  await link.click();
+  await expect(page).toHaveURL((url) => url.pathname === "/2025/games");
+});

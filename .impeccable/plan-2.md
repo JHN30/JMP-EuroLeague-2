@@ -120,7 +120,7 @@ These are recommendations for later review. Check the current behavior before ch
 
 <a id="f15"></a>
 
-- [ ] **F15 · Game not found** — “Game not found” leaves recovery to the header. Name the season and link directly to its Games list.
+- [x] **F15 · Game not found** — “Game not found” leaves recovery to the header. Name the season and link directly to its Games list.
 
   `games/GameDetailPage.jsx:659` · `$impeccable clarify F15 (Game not found) from .impeccable/plan-2.md`
 

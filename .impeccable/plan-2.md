@@ -150,7 +150,7 @@ These are recommendations for later review. Check the current behavior before ch
 
 <a id="f20"></a>
 
-- [ ] **F20 · Unknown team links** — An unknown team code silently empties its slot. Identify the missing club and preserve the valid pick.
+- [x] **F20 · Unknown team links** — An unknown team code silently empties its slot. Identify the missing club and preserve the valid pick.
 
   `comparisons/ComparisonsPage.jsx:357` · `$impeccable harden F20 (Unknown team links) from .impeccable/plan-2.md`
 

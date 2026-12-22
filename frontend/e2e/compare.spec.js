@@ -426,3 +426,19 @@ test("a duplicate team link keeps one pick and asks for another opponent", async
   await page.getByRole("option", { name: /Real Madrid/ }).click();
   await expect(page).toHaveURL("/2025/compare?teamA=MAD&view=teams");
 });
+
+for (const side of ["A", "B"]) {
+  test(`an unknown team in slot ${side} can be replaced without losing the other club`, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 740 });
+    const other = side === "A" ? "B" : "A";
+    await page.goto(`/2025/compare?team${side}=ZZZ&team${other}=OLY`);
+    const notice = page.getByText(`Team ${side} (ZZZ) is unavailable this season.`);
+    await expect(notice).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "Team " + other })).toContainText("Olympiacos");
+    await page.getByRole("combobox", { name: "Team " + side }).click();
+    await page.getByRole("option", { name: /Real Madrid/ }).click();
+    await expect(page.getByRole("region", { name: "Clubs compared" })).toBeVisible();
+    await expect(notice).toHaveCount(0);
+    await expect(page).toHaveURL(url => url.searchParams.get("team" + other) === "OLY" && url.searchParams.get("team" + side) === "MAD");
+  });
+}

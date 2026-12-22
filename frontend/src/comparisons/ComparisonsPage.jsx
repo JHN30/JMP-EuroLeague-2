@@ -523,6 +523,13 @@ function ComparisonsBody({
             <div className="flex flex-col gap-6">
               <Panel className="p-4">
                 <h2 className="panel-title mb-3">Compare any two teams</h2>
+                {[[teamA, entityA, "A"], [teamB, entityB, "B"]].map(([code, team, side]) =>
+                  code && !team && !duplicateTeam ? (
+                    <p key={side} role="status" className="mb-3 text-sm wrap-anywhere">
+                      Team {side} ({code}) is unavailable this season. Choose another club.
+                    </p>
+                  ) : null
+                )}
                 {duplicateTeam ? (
                   <p role="status" className="mb-3 text-sm">Both picks were {entityA.label}. Choose a different opponent for Team B.</p>
                 ) : null}

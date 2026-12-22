@@ -206,7 +206,7 @@ These are recommendations for later review. Check the current behavior before ch
 
 <a id="f28"></a>
 
-- [ ] **F28 · Latest scores title** — “Results” repeats “Latest scores”. Keep “Latest scores” and its jump target.
+- [x] **F28 · Latest scores title** — “Results” repeats “Latest scores”. Keep “Latest scores” and its jump target.
 
   `dashboard/RecentResults.jsx:190` · `$impeccable distill F28 (Latest scores title) from .impeccable/plan-2.md`
 

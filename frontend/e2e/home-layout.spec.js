@@ -59,15 +59,15 @@ test("Home shortcuts focus each section below the sticky header on phones", asyn
   await page.goto("/2026/home");
   const shortcuts = page.getByRole("navigation", { name: "Home shortcuts" });
   await expect(page.locator(".match-card").first()).toBeVisible();
-  const standings = page.locator("#standings .panel-header");
-  await expect(standings.getByRole("heading", { level: 2 })).toHaveText("League table");
-  await expect(standings).toHaveText("League table");
-  for (const name of ["Latest scores", "Standings"]) {
+  for (const [name, title] of [["Latest scores", "Latest scores"], ["Standings", "League table"]]) {
     const link = shortcuts.getByRole("link", { name });
     await link.focus();
     await link.press("Enter");
     const target = page.locator(await link.getAttribute("href"));
     await expect(target).toBeFocused();
+    const header = target.locator(".panel-header");
+    await expect(header.getByRole("heading", { level: 2 })).toHaveText(title);
+    await expect(header).toHaveText(title);
     await expect.poll(async () => (await target.boundingBox()).y).toBeGreaterThanOrEqual(await page.locator(".app-nav").evaluate(el => el.offsetHeight));
     await expect(target).toBeInViewport();
   }

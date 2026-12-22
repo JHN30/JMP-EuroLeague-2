@@ -64,7 +64,7 @@ These are recommendations for later review. Check the current behavior before ch
 
 <a id="f5"></a>
 
-- [ ] **F5 · Partial comparison results** — Advanced loading or failure silently changes the verdict. Track all contributing queries and label partial data with Retry. With the advanced request returning 503, the same matchup showed 5–4 across nine measures instead of 10–6 across sixteen.
+- [x] **F5 · Partial comparison results** — Advanced loading or failure silently changes the verdict. Track all contributing queries and label partial data with Retry. With the advanced request returning 503, the same matchup showed 5–4 across nine measures instead of 10–6 across sixteen.
 
   `leaders/teamData.js:141`, `comparisons/CompareTeamOverview.jsx:81` · `$impeccable harden F5 (Partial comparison results) from .impeccable/plan-2.md`
 

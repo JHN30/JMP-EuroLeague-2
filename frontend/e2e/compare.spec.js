@@ -320,3 +320,32 @@ test("a game's comparison shows each club's place and record, the venue records,
   await expect(meetings.getByText("This game")).toHaveCount(1);
 });
 
+
+for (const [tab, endpoint, missing] of [
+  ["overview", "advanced/standings*", "advanced measures"],
+  ["statistics", "phases/RS/standings", "wins and win percentage"],
+]) {
+  test(`team ${tab} withholds an incomplete tally until ${missing} load`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    let fail = true;
+    const gate = Promise.withResolvers();
+    await page.route(`**/seasons/2025/${endpoint}`, async (route) => {
+      await gate.promise;
+      return fail ? route.fulfill({ status: 503, json: {} }) : route.continue();
+    });
+    await page.goto(`/2025/compare?teamA=OLY&teamB=MAD&phase=RS&tab=${tab}`);
+    const tally = tab === "overview" ? page.getByText("Where each club is stronger") : page.getByTestId("stats-summary");
+    await expect(page.getByText(new RegExp("Loading .*" + missing))).toBeVisible();
+    await expect(tally).toHaveCount(0);
+    gate.resolve();
+    const error = page.getByRole("alert").filter({ hasText: missing });
+    await expect(error).toBeVisible({ timeout: 15000 });
+    await expect(tally).toHaveCount(0);
+    if (tab === "statistics") await expect(page.locator("li").filter({ hasText: "Point differential" }).first()).toBeVisible();
+    fail = false;
+    await error.getByRole("button", { name: "Retry" }).click();
+    await expect(tally).toBeVisible();
+    await expect(error).toHaveCount(0);
+    if (tab === "overview") await expect(page.getByText(/on 16 measures/)).toBeVisible();
+  });
+}

@@ -1,3 +1,4 @@
+import ComparisonStatus from "./ComparisonStatus";
 import { useQuery } from "@tanstack/react-query";
 import { m } from "motion/react";
 import { Link } from "react-router";
@@ -405,7 +406,9 @@ export default function CompareTeamOverview({ seasonCode, phaseCode, phaseName, 
           <AsyncState status="error" message="Could not load the matchup." onRetry={source.refetch} />
         ) : (
           <m.div variants={sectionItem}>
-            <EdgesPanel source={source} phaseName={phaseName} entityA={entityA} entityB={entityB} />
+            <ComparisonStatus ratings={source.phaseRatings}>
+              <EdgesPanel source={source} phaseName={phaseName} entityA={entityA} entityB={entityB} />
+            </ComparisonStatus>
           </m.div>
         )}
         <m.div variants={sectionItem} className="lg:flex-1">

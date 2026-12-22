@@ -121,7 +121,7 @@ export function useTeamRows(seasonCode, phaseCode, { separatePostseason = false 
   const split = separatePostseason && scope === "PS";
   const statsQuery = useQuery({ queryKey: ["league-team-stats", seasonCode, phaseCode], queryFn: () => getLeagueTeamStats(seasonCode, phaseCode), enabled: Boolean(phaseCode) });
   const advancedQuery = useQuery({ queryKey: ["advanced-standings-team-overview", seasonCode, scope], queryFn: () => getAdvancedStandings(seasonCode, { scope }), enabled: Boolean(phaseCode) && scope !== null });
-  const standingsQuery = useQuery({ queryKey: ["standings", seasonCode, phaseCode], queryFn: () => getSeasonStandings(seasonCode, phaseCode), enabled: Boolean(phaseCode) });
+  const standingsQuery = useQuery({ queryKey: ["standings", seasonCode, phaseCode], queryFn: () => getSeasonStandings(seasonCode, phaseCode), enabled: Boolean(phaseCode) && !split });
   const teamsQuery = useQuery({ queryKey: ["teams", seasonCode], queryFn: () => getSeasonTeams(seasonCode) });
 
   const teamInfo = new Map((teamsQuery.data?.teams ?? []).map((team) => [team.clubCode, team]));
@@ -143,6 +143,9 @@ export function useTeamRows(seasonCode, phaseCode, { separatePostseason = false 
   });
   return {
     rows,
+    phaseRatings: !split && scope !== null ? advancedQuery : null,
+    phaseStandings: split ? null : standingsQuery,
+    postseasonRatings: split ? advancedQuery : null,
     postseasonRows: split ? ratings.map((advanced) => ({ clubCode: advanced.clubCode, advanced })) : [],
     isLoading: statsQuery.isLoading || teamsQuery.isLoading,
     isError: statsQuery.isError,

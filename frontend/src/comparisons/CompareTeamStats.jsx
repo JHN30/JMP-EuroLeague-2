@@ -1,3 +1,4 @@
+import ComparisonStatus from "./ComparisonStatus";
 import { m } from "motion/react";
 import AsyncState from "../lib/AsyncState";
 import { TeamStatsSkeleton } from "./CompareSkeleton";
@@ -191,15 +192,17 @@ export default function CompareTeamStats({ seasonCode, phaseCode, phaseName, ent
     <div className="flex flex-col gap-6">
       <Panel as="section" aria-label="Statistics compared" className="p-4">
         <PanelHeader compact title={`${phaseName} · Per game`} />
-        <p className="mb-1 text-sm" data-testid="stats-summary">
-          <span className="inline-block">
-            <b>{entityA.label}</b> better on <b className="tabular-nums">{count("a")}</b>
-          </span>{" · "}
-          <span className="inline-block">
-            <b>{entityB.label}</b> better on <b className="tabular-nums">{count("b")}</b>
-          </span>
-          {level ? ` · ${level} level` : ""}
-        </p>
+        <ComparisonStatus ratings={source.phaseRatings} standings={source.phaseStandings}>
+          <p className="mb-1 text-sm" data-testid="stats-summary">
+            <span className="inline-block">
+              <b>{entityA.label}</b> better on <b className="tabular-nums">{count("a")}</b>
+            </span>{" · "}
+            <span className="inline-block">
+              <b>{entityB.label}</b> better on <b className="tabular-nums">{count("b")}</b>
+            </span>
+            {level ? ` · ${level} level` : ""}
+          </p>
+        </ComparisonStatus>
         <p className="muted text-xs text-pretty">
           {sample(entityA, rowA.stats.gamesPlayed)} · {sample(entityB, rowB.stats.gamesPlayed)} · Overtime included.
         </p>
@@ -210,7 +213,9 @@ export default function CompareTeamStats({ seasonCode, phaseCode, phaseName, ent
         {source.unadjusted ? <p className="muted text-xs text-pretty">{UNADJUSTED_NOTE}</p> : null}
         <StatGrid key={phaseCode} groups={groups} rows={source.rows} entityA={entityA} entityB={entityB} />
       </Panel>
-      {source.postseasonRows.length > 0 && <PostseasonStats rows={source.postseasonRows} entityA={entityA} entityB={entityB} />}
+      <ComparisonStatus postseason={source.postseasonRatings}>
+        {source.postseasonRows.length > 0 && <PostseasonStats rows={source.postseasonRows} entityA={entityA} entityB={entityB} />}
+      </ComparisonStatus>
     </div>
   );
 }

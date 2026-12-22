@@ -142,7 +142,7 @@ function computeGameHighs(playerStats, columns) {
 }
 
 // Keep the jersey and name pinned on phones. Larger screens also show the portrait.
-function BoxScorePlayer({ player, seasonCode }) {
+function BoxScorePlayer({ player, seasonCode, phaseCode }) {
   const [photoFailed, setPhotoFailed] = useState(false);
   const hasPhoto = Boolean(player.headshotUrl) && !photoFailed;
 
@@ -165,6 +165,7 @@ function BoxScorePlayer({ player, seasonCode }) {
         <div className="flex items-center gap-1 max-sm:block">
           <PlayerLink
             seasonCode={seasonCode}
+            phaseCode={phaseCode}
             player={player}
             noComma
             className="max-w-32 truncate sm:max-w-48 max-sm:overflow-visible max-sm:whitespace-normal max-sm:[overflow-wrap:break-word]"
@@ -183,7 +184,7 @@ function BoxScorePlayer({ player, seasonCode }) {
   );
 }
 
-function BoxScoreTable({ players, teamTotal, teamRow, team, won, seasonCode, gameHighs, columns, groups }) {
+function BoxScoreTable({ players, teamTotal, teamRow, team, won, seasonCode, phaseCode, gameHighs, columns, groups }) {
   const rows = players.filter((row) => row.side === teamTotal?.side);
   const { played, didNotPlay } = orderRoster(rows);
   const name = teamName(team);
@@ -231,7 +232,7 @@ function BoxScoreTable({ players, teamTotal, teamRow, team, won, seasonCode, gam
                 {played.map((player) => (
                   <AnimatedRow key={player.personKey}>
                     <td>
-                      <BoxScorePlayer player={player} seasonCode={seasonCode} />
+                      <BoxScorePlayer player={player} seasonCode={seasonCode} phaseCode={phaseCode} />
                     </td>
                     {columns.map((column) => {
                       const high = gameHighs[column.label];
@@ -278,7 +279,7 @@ function BoxScoreTable({ players, teamTotal, teamRow, team, won, seasonCode, gam
               {didNotPlay.map((player, index) => (
                 <span key={player.personKey}>
                   {index > 0 ? ", " : ""}
-                  <PlayerLink seasonCode={seasonCode} player={player} noComma />
+                  <PlayerLink seasonCode={seasonCode} phaseCode={phaseCode} player={player} noComma />
                 </span>
               ))}
             </p>
@@ -328,6 +329,7 @@ function BoxScoreTab({ boxScore, game, seasonCode, localWon, roadWon, advancedQu
               team={side === "local" ? game.localTeam : game.roadTeam}
               won={side === "local" ? localWon : roadWon}
               seasonCode={seasonCode}
+              phaseCode={game.phaseCode}
               gameHighs={gameHighs}
               columns={columns}
               groups={advancedView?.groups}

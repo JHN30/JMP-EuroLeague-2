@@ -211,8 +211,8 @@ function FormDelta({ label, recent, season, compare }) {
       <span className="micro-label">{label}</span>
       <span className="text-xl font-bold tabular-nums">{formatPerGame(recent)}</span>
       {delta !== null ? (
-        <span className={`text-xs font-semibold tabular-nums ${tone}`} title="Against the season average">
-          {delta === 0 ? "same as season" : formatSignedDecimal(delta)}
+        <span className={`text-xs font-semibold tabular-nums ${tone}`} title="Against the phase average">
+          {delta === 0 ? "same as phase" : formatSignedDecimal(delta)}
         </span>
       ) : null}
     </div>
@@ -258,7 +258,7 @@ function FormBar({ game, seasonCode, height }) {
   );
 }
 
-function FormPanel({ gamesQuery, own, seasonCode }) {
+function FormPanel({ gamesQuery, own, seasonCode, phaseCode }) {
   let body;
   let kicker = `LAST ${FORM_GAMES} GAMES`;
   if (gamesQuery.isPending) {
@@ -266,9 +266,9 @@ function FormPanel({ gamesQuery, own, seasonCode }) {
   } else if (gamesQuery.isError) {
     body = <AsyncState status="error" message="Could not load the recent games." onRetry={() => gamesQuery.refetch()} />;
   } else {
-    const games = playedGames(gamesQuery.data.games ?? []);
+    const games = playedGames((gamesQuery.data.games ?? []).filter((game) => game.phaseCode === phaseCode));
     const recent = games.slice(-FORM_GAMES);
-    // With ten games or fewer the recent games are the whole season, so there is nothing to compare them with.
+    // With ten games or fewer the recent games are the whole phase, so there is nothing to compare them with.
     const compare = games.length > recent.length;
     if (!compare) kicker = recent.length === 1 ? "THE ONLY GAME" : `ALL ${recent.length} GAMES`;
     if (recent.length === 0) {
@@ -419,13 +419,12 @@ function ShootingPanel({ own, players, personKey }) {
 
 // ---- The tab ----
 
-export default function PlayerOverviewSection({ leaderboardQuery, gamesQuery, personKey, seasonCode }) {
+export default function PlayerOverviewSection({ leaderboardQuery, gamesQuery, own, personKey, seasonCode, phaseCode }) {
   if (leaderboardQuery.isPending) return <AsyncState status="loading" label="Loading league rankings" skeleton={<PlayerOverviewSkeleton />} />;
   if (leaderboardQuery.isError) {
     return <AsyncState status="error" message="Could not load league rankings." onRetry={() => leaderboardQuery.refetch()} />;
   }
   const players = leaderboardQuery.data;
-  const own = players.find((player) => player.personKey === personKey);
   if (!own) return <EmptyText>No recorded stats for this player in this phase yet.</EmptyText>;
   const axes = profileAxes(players, personKey);
   // A player who can't be ranked yet has no radar to draw, so recent form takes the whole row.
@@ -444,7 +443,7 @@ export default function PlayerOverviewSection({ leaderboardQuery, gamesQuery, pe
       </m.section>
       <m.section className={`grid grid-cols-1 gap-4 ${hasProfile ? "lg:grid-cols-2" : ""}`} variants={sectionItem} aria-label="Profile and form">
         {hasProfile ? <ProfilePanel axes={axes} /> : null}
-        <FormPanel gamesQuery={gamesQuery} own={own} seasonCode={seasonCode} />
+        <FormPanel gamesQuery={gamesQuery} own={own} seasonCode={seasonCode} phaseCode={phaseCode} />
       </m.section>
       <m.section variants={sectionItem} aria-label="Shooting">
         <ShootingPanel own={own} players={players} personKey={personKey} />

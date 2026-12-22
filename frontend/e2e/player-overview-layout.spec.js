@@ -81,3 +81,25 @@ test("a player the API does not know shows the not-found page", async ({ page })
   await page.goto(href);
   await expect(page.getByText("Player not found.")).toBeVisible({ timeout: 30_000 });
 });
+
+test("a box score opens the player's phase and Overview switches the sample and form together", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: HEIGHT });
+  await page.goto("/2025/games/406");
+  await page.getByRole("tab", { name: "Box score", exact: true }).click();
+  await page.getByRole("link", { name: /Vezenkov/i }).first().click();
+  const phase = page.getByLabel("Player phase");
+  const points = page.getByRole("region", { name: "Season line" }).getByTitle("Points per game");
+  const form = page.getByRole("region", { name: "Profile and form" }).locator("ol li");
+  await expect(page).toHaveURL(/phase=FF/);
+  await expect(phase).toHaveValue("FF");
+  await expect(page.getByText("Per game · 2 games")).toBeVisible();
+  await expect(points).toContainText("14.0");
+  await expect(form).toHaveCount(2);
+  await page.reload();
+  await expect(phase).toHaveValue("FF");
+  await phase.selectOption("RS");
+  await expect(page).toHaveURL(/phase=RS/);
+  await expect(page.getByText("Per game · 34 games")).toBeVisible();
+  await expect(points).toContainText("19.4");
+  await expect(form).toHaveCount(10);
+});

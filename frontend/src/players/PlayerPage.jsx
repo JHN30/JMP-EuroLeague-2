@@ -8,6 +8,8 @@ import {
   getPlayerRegistrations,
   getPlayerSeasonStats,
 } from "../lib/api";
+import { toNumber } from "../lib/number";
+import LabelledSelect from "../lib/LabelledSelect";
 import AsyncState from "../lib/AsyncState";
 import { SkeletonShooting } from "../lib/Skeleton";
 import PlayerPageSkeleton from "./PlayerPageSkeleton";
@@ -96,6 +98,9 @@ export default function PlayerPage() {
     enabled: playerQuery.isSuccess && Boolean(phaseCode) && section === "overview",
   });
 
+  const own = leaderboardQuery.data?.find((entry) => entry.personKey === personKey);
+  const gamesPlayed = toNumber(own?.traditional?.gamesPlayed);
+
   if (playerQuery.isLoading) return <AsyncState status="loading" label="Loading the player" skeleton={<PlayerPageSkeleton />} />;
 
   if (playerQuery.isError) {
@@ -143,7 +148,29 @@ export default function PlayerPage() {
         />
         <TabPanel id="player-detail-panel" focusKey={section} scroll={false}>
           {section === "overview" ? (
-            <PlayerOverviewSection leaderboardQuery={leaderboardQuery} gamesQuery={gamesQuery} personKey={personKey} seasonCode={seasonCode} />
+            phasesQuery.isError ? (
+              <AsyncState status="error" message="Could not load player phases." onRetry={() => phasesQuery.refetch()} />
+            ) : phasesQuery.isSuccess && !phases.length ? (
+              <EmptyText>No phases available for this season.</EmptyText>
+            ) : (
+              <>
+                {phaseCode ? (
+                  <div className="mb-4 flex flex-wrap items-end gap-x-4 gap-y-2">
+                    <LabelledSelect label="Phase" ariaLabel="Player phase" value={phaseCode} onChange={(event) => setPhaseCode(event.target.value)}>
+                      {phases.map((phase) => (
+                        <option key={phase.code} value={phase.code}>{phase.name ?? phase.code}</option>
+                      ))}
+                    </LabelledSelect>
+                    {gamesPlayed != null ? (
+                      <p className="muted py-1.5 text-sm tabular-nums" role="status">
+                        Per game · {gamesPlayed} {gamesPlayed === 1 ? "game" : "games"}
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
+                <PlayerOverviewSection leaderboardQuery={leaderboardQuery} gamesQuery={gamesQuery} own={own} personKey={personKey} seasonCode={seasonCode} phaseCode={phaseCode} />
+              </>
+            )
           ) : section === "seasons" ? (
             <PlayerCareerSection personKey={personKey} seasonCode={seasonCode} />
           ) : section === "statistics" ? (

@@ -58,7 +58,7 @@ These are recommendations for later review. Check the current behavior before ch
 
 <a id="f4"></a>
 
-- [ ] **F4 · Player phase from a box score** — The profile loses the game phase and hides the sample. Pass the phase and show a labeled selector and game count. Vezenkov showed 34 games and 19.4 PTS in the regular season versus 2 games and 14.0 in the Final Four.
+- [x] **F4 · Player phase from a box score** — The profile loses the game phase and hides the sample. Pass the phase and show a labeled selector and game count. Vezenkov showed 34 games and 19.4 PTS in the regular season versus 2 games and 14.0 in the Final Four.
 
   `games/PlayerLink.jsx:10`, `players/PlayerPage.jsx:78` · `$impeccable clarify F4 (Player phase from a box score) from .impeccable/plan-2.md`
 

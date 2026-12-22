@@ -96,7 +96,7 @@ These are recommendations for later review. Check the current behavior before ch
 
 <a id="f10"></a>
 
-- [ ] **F10 · Record eligibility** — “23 of 34” reads as universal. The 38-game minimum is 26. Explain two thirds rounded up, historical Top 16 inclusion and each season’s minimum.
+- [x] **F10 · Record eligibility** — “23 of 34” reads as universal. The 38-game minimum is 26. Explain two thirds rounded up, historical Top 16 inclusion and each season’s minimum.
 
   `records/RecordsPage.jsx:26` · `$impeccable clarify F10 (Record eligibility) from .impeccable/plan-2.md`
 

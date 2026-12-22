@@ -171,7 +171,10 @@ export function SeasonList({ seasons, overallKey }) {
     <ul className="divide-y divide-base-300">
       {seasons.map(({ record, setRecord, gain }) => (
         <li key={`best-${record.seasonCode}`} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 py-3 sm:flex">
-          <span className="muted w-16 flex-none text-sm font-semibold tabular-nums max-sm:order-1">{record.season}</span>
+          <span className="muted w-24 flex-none text-sm font-semibold tabular-nums max-sm:order-1">
+            {record.season}
+            {record.minGames ? <span className="block text-xs font-normal">Min. {record.minGames} games</span> : null}
+          </span>
           <div className="min-w-0 flex-1 max-sm:order-3 max-sm:col-span-2">
             <Holder record={record} short />
           </div>

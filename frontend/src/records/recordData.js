@@ -143,6 +143,7 @@ export function describeRecord(family, format, row) {
     lineCrestUrl: isClub ? null : (row.clubImageUrl ?? null),
     seasonCode: row.seasonCode,
     season: formatSeasonLabel(row.seasonCode),
+    minGames: row.minGames,
     date: row.scheduledAt ? formatDate(row.scheduledAt) : null,
     gameCode: row.gameCode ?? null,
     gameTo: row.gameCode ? gamePath(slug, { gameCode: row.gameCode }) : null,

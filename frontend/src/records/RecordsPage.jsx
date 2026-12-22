@@ -22,8 +22,8 @@ import { DEFAULT_FAMILY, DEFAULT_METRIC, FAMILIES, GROUPS, allMetrics, describeR
 const PANEL_ID = "records-panel";
 
 // Who a record counts, said once on the record book (the API's rule in backend/src/db/season-records.ts).
-const RULE_NOTE =
-  "Per-game and rate records count players and clubs with at least 67% of their season's regular-season games (23 of 34), and player rates also 10+ minutes a game. Totals and single games count everyone.";
+const GAME_MINIMUM = "two thirds of the regular-season schedule, rounded up (23 of 34 games or 26 of 38). This includes the Top 16 in seasons that had one.";
+const RULE_NOTE = `Per-game and rate records require at least ${GAME_MINIMUM} Player rates also require 10+ minutes per game. Totals and single games count everyone.`;
 
 const PER_CHOICES = [
   { key: "total", label: "Totals" },
@@ -61,7 +61,7 @@ function RecordsContent({ data, seasonCode, unique, onUniqueChange }) {
       {data.minGames || data.lowerIsBetter || data.volume ? (
         <p className="muted mb-3 text-xs">
           {data.lowerIsBetter ? <span>Lower is better. </span> : null}
-          {data.minGames ? `Counts ${holders} with at least 67% of their season's regular-season games.` : null}
+          {data.minGames ? `For ${holders}, the minimum is ${GAME_MINIMUM}` : null}
           {data.volume ? <span> Also needs {data.volume}.</span> : null}
         </p>
       ) : null}

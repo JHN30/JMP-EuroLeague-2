@@ -102,7 +102,7 @@ async function mockApi(page, { rows = {}, delay = {}, fail = false } = {}) {
     const lists = family in rows || !LISTS[family] ? { bySeason: data[family], progression: data[family] } : LISTS[family];
     // Per game: the same rows over 30 games, so the values have decimals; a player or club needs two thirds of the season's regular-season games (23 of 34).
     if (url.searchParams.get("per") === "game") {
-      const perGame = (list) => list.map((row) => ({ ...row, numericValue: row.numericValue / 30 }));
+      const perGame = (list) => list.map((row) => ({ ...row, minGames: 26, numericValue: row.numericValue / 30 }));
       const json = { label: "Points per game", metric, group: "traditional", per: "game", minGames: 23, format: "decimal", lowerIsBetter: false, volume: null };
       return route.fulfill({ json: { ...json, records: perGame(data[family]), bySeason: perGame(lists.bySeason), progression: perGame(lists.progression) } });
     }
@@ -303,12 +303,15 @@ test("totals or per game: offered for the season records of the traditional metr
   await expect.poll(() => asked.at(-1)).toBe("game");
   await expect(page.getByText(/^Ranked by Points per game/)).toBeVisible();
   await expect(page.locator("ol").first().locator("> li").first()).toContainText("27.3");
-  await expect(page.getByText("Counts players with at least 67% of their season's regular-season games.")).toBeVisible();
+  await expect(page.getByText("For players, the minimum is two thirds of the regular-season schedule, rounded up (23 of 34 games or 26 of 38). This includes the Top 16 in seasons that had one.")).toBeVisible();
+
+  await page.getByText(/Show every season/).click();
+  await expect(page.getByText("Min. 26 games").first()).toBeVisible();
 
   // Team seasons keep it, with the clubs' minimum; Player games has no per-game view, so the choice goes and so does `per`.
   await tab(page, "Team seasons").click();
   await expect(page).toHaveURL(/[?&]per=game\b/);
-  await expect(page.getByText("Counts clubs with at least 67% of their season's regular-season games.")).toBeVisible();
+  await expect(page.getByText("For clubs, the minimum is two thirds of the regular-season schedule, rounded up (23 of 34 games or 26 of 38). This includes the Top 16 in seasons that had one.")).toBeVisible();
   await tab(page, "Player games").click();
   await expect(page).not.toHaveURL(/per=/);
   await expect(choice).toHaveCount(0);
@@ -338,7 +341,7 @@ test("the record book: the headline records of every type, each opening its deta
   // The header says once who the records count.
   await expect(
     page.getByText(
-      "Per-game and rate records count players and clubs with at least 67% of their season's regular-season games (23 of 34), and player rates also 10+ minutes a game. Totals and single games count everyone.",
+      "Per-game and rate records require at least two thirds of the regular-season schedule, rounded up (23 of 34 games or 26 of 38). This includes the Top 16 in seasons that had one. Player rates also require 10+ minutes per game. Totals and single games count everyone.",
     ),
   ).toBeVisible();
   // Each type is a panel of rows; its heading carries the type's description as a tip instead of a line under it.
@@ -415,11 +418,11 @@ test("a player rate says the minutes and shots it needs beyond games, and Win Sh
   await mockApi(page);
   await page.goto("/2026/records?metric=trueShootingPct");
   await expect(
-    page.getByText("Counts players with at least 67% of their season's regular-season games. Also needs 10+ minutes and 5+ field goal attempts a game."),
+    page.getByText("For players, the minimum is two thirds of the regular-season schedule, rounded up (23 of 34 games or 26 of 38). This includes the Top 16 in seasons that had one. Also needs 10+ minutes and 5+ field goal attempts a game."),
   ).toBeVisible();
   await expect(page.locator("ol").first().locator("> li").first()).toContainText("77.7%");
   await page.goto("/2026/records?metric=winSharesPer40");
-  await expect(page.getByText("Counts players with at least 67% of their season's regular-season games.")).toBeVisible();
+  await expect(page.getByText("For players, the minimum is two thirds of the regular-season schedule, rounded up (23 of 34 games or 26 of 38). This includes the Top 16 in seasons that had one.")).toBeVisible();
   await expect(page.getByText("Also needs 10+ minutes a game.")).toBeVisible();
   await expect(page.locator("ol").first().locator("> li").first()).toContainText("0.351");
 });

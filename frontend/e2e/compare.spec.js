@@ -407,3 +407,22 @@ test("a linked game must match both teams in either order", async ({ page }) => 
   await expect(clubs).toContainText("Listed home team: Olympiacos");
   await expect(page.getByRole("link", { name: "Game overview" })).toBeVisible();
 });
+
+test("a duplicate team link keeps one pick and asks for another opponent", async ({ page }) => {
+  const path = "/2025/compare?teamA=OLY&teamB=OLY&game=406";
+  await page.goto(path);
+  await expect(page.getByText(/Choose a different opponent/)).toBeVisible();
+  const first = page.getByRole("combobox", { name: "Team A" });
+  const second = page.getByRole("combobox", { name: "Team B" });
+  await expect(first).toContainText("Olympiacos");
+  await expect(second).toContainText("Select a team");
+  await second.click();
+  await expect(page.getByRole("option", { name: /Olympiacos/ })).toHaveCount(0);
+  await page.getByRole("option", { name: /Real Madrid/ }).click();
+  await expect(page).toHaveURL("/2025/compare?teamA=OLY&teamB=MAD&view=teams");
+  await expect(page.getByRole("region", { name: "Clubs compared" })).toBeVisible();
+  await page.goto(path);
+  await first.click();
+  await page.getByRole("option", { name: /Real Madrid/ }).click();
+  await expect(page).toHaveURL("/2025/compare?teamA=MAD&view=teams");
+});

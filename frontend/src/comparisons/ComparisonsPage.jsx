@@ -390,7 +390,8 @@ function ComparisonsBody({
   }
 
   const entityA = view === "teams" ? selectedTeam(teamA) : selectedPlayer(playerA, location.state?.pickedA, resolveAQuery.data?.player);
-  const entityB = view === "teams" ? selectedTeam(teamB) : selectedPlayer(playerB, location.state?.pickedB, resolveBQuery.data?.player);
+  const duplicateTeam = view === "teams" && entityA && teamA === teamB;
+  const entityB = view === "teams" ? selectedTeam(duplicateTeam ? null : teamB) : selectedPlayer(playerB, location.state?.pickedB, resolveBQuery.data?.player);
 
   const gameQuery = useQuery({
     queryKey: ["game", seasonCode, requestedGame],
@@ -439,7 +440,7 @@ function ComparisonsBody({
   }
 
   function handleSelectA(next) {
-    persistEntities(view, next, undefined);
+    persistEntities(view, next, duplicateTeam ? null : undefined);
   }
 
   function handleSelectB(next) {
@@ -522,6 +523,9 @@ function ComparisonsBody({
             <div className="flex flex-col gap-6">
               <Panel className="p-4">
                 <h2 className="panel-title mb-3">Compare any two teams</h2>
+                {duplicateTeam ? (
+                  <p role="status" className="mb-3 text-sm">Both picks were {entityA.label}. Choose a different opponent for Team B.</p>
+                ) : null}
                 {teamPickers}
               </Panel>
               <CompareFixtures seasonCode={seasonCode} onPick={handlePickGame} />

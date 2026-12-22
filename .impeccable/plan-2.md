@@ -144,7 +144,7 @@ These are recommendations for later review. Check the current behavior before ch
 
 <a id="f19"></a>
 
-- [ ] **F19 · Duplicate team links** — An edited link opens OLY versus itself. Keep one selection and request a different opponent.
+- [x] **F19 · Duplicate team links** — An edited link opens OLY versus itself. Keep one selection and request a different opponent.
 
   `comparisons/ComparisonsPage.jsx:463` · `$impeccable harden F19 (Duplicate team links) from .impeccable/plan-2.md`
 

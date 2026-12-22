@@ -64,6 +64,7 @@ export default function PlayerHero({ player, registrations, stats, seasonCode })
   const gamesStarted = toNumber(stats?.traditional?.gamesStarted ?? stats?.misc?.gamesStarted);
   const wins = toNumber(stats?.misc?.wins);
   const losses = toNumber(stats?.misc?.losses);
+  const initials = [first, last].map((part) => part.charAt(0)).join("").toUpperCase();
   const photoUrl = player.imageUrl ?? stats?.playerImageUrl ?? null;
   // The registrations arrive on their own request; until then the club the player is listed with stands in for them.
   const clubs =
@@ -74,9 +75,22 @@ export default function PlayerHero({ player, registrations, stats, seasonCode })
 
   return (
     // Below sm everything is centred in one column under the portrait; from sm the portrait is the left side of the whole panel.
-    <Panel as="section" className="relative mb-6 grid overflow-hidden sm:grid-cols-[11rem_1fr]">
+    <Panel as="section" className="relative mb-6 grid overflow-hidden sm:grid-cols-[auto_minmax(0,1fr)]">
       <div aria-hidden="true" className="absolute inset-x-0 top-0 z-10 h-0.5 bg-primary" />
-      <PlayerPortrait imageUrl={photoUrl} className="max-sm:mx-auto max-sm:mt-5 max-sm:aspect-4/5 max-sm:w-36 max-sm:rounded-box sm:row-span-2 sm:w-full" sizes="(max-width: 639px) 144px, 176px" eager />
+      <PlayerPortrait
+        imageUrl={photoUrl}
+        className="max-sm:mx-auto max-sm:mt-5 max-sm:aspect-4/5 max-sm:w-36 max-sm:rounded-box sm:row-span-2 sm:w-44"
+        sizes="(max-width: 639px) 144px, 176px"
+        eager
+        fallback={
+          <span
+            aria-hidden="true"
+            className="font-display mt-5 grid size-14 place-items-center rounded-full bg-base-200 text-2xl font-bold max-sm:mx-auto sm:row-span-2 sm:ml-5 sm:size-20 sm:text-3xl"
+          >
+            {initials || player.dorsal}
+          </span>
+        }
+      />
       <m.div className="min-w-0 p-3 pb-0 max-sm:text-center sm:p-5 sm:pb-0" variants={sectionContainer} initial="hidden" animate="show">
         <m.div className="flex flex-col items-center gap-1 sm:flex-row sm:items-start sm:justify-between sm:gap-3" variants={sectionItem}>
           <div className="min-w-0">

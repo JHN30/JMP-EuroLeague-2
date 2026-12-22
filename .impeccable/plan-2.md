@@ -176,7 +176,7 @@ These are recommendations for later review. Check the current behavior before ch
 
 <a id="f14"></a>
 
-- [ ] **F14 · Missing portraits** — A failed portrait leaves a 144×180 silhouette above the name. Use compact initials or the shirt number on failure.
+- [x] **F14 · Missing portraits** — A failed portrait leaves a 144×180 silhouette above the name. Use compact initials or the shirt number on failure.
 
   `players/PlayerHero.jsx:79` · `$impeccable adapt F14 (Missing portraits) from .impeccable/plan-2.md`
 

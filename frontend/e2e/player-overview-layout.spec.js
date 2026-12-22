@@ -103,3 +103,33 @@ test("a box score opens the player's phase and Overview switches the sample and 
   await expect(points).toContainText("19.4");
   await expect(form).toHaveCount(10);
 });
+
+for (const photo of ["missing", "failed", "loaded"]) {
+  test(`profile portrait layout when the photo is ${photo}`, async ({ page }) => {
+    const { href } = await firstPlayer(page);
+    const imageUrl = photo === "missing" ? null : "/test-portrait.svg";
+    await patched(page, PLAYER, ({ player }) => Object.assign(player, { name: "Jones, Carlik", imageUrl }));
+    await patched(page, LEADERBOARD, ({ players }) => {
+      for (const row of players) row.playerImageUrl = null;
+    });
+    await page.route("**/test-portrait.svg", route => photo === "failed" ? route.abort() : route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="144" height="180"><rect width="144" height="180" /></svg>',
+    }));
+    await openPlayer(page, href);
+    const initials = hero(page).getByText("CJ", { exact: true });
+    const image = hero(page).locator('img[src="/test-portrait.svg"]');
+    for (const width of [320, 1280]) {
+      await page.setViewportSize({ width, height: HEIGHT });
+      if (photo === "loaded") {
+        await expect(image).toHaveCSS("width", width === 320 ? "144px" : "176px");
+        await expect(initials).toHaveCount(0);
+      } else {
+        await expect(initials).toHaveCSS("height", width === 320 ? "56px" : "80px");
+        await expect(image).toHaveCount(0);
+      }
+      await expect(hero(page).getByRole("heading", { level: 1 })).toContainText("Jones");
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    }
+  });
+}

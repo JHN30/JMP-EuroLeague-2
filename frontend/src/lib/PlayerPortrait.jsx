@@ -16,14 +16,15 @@ export function Silhouette() {
   );
 }
 
-// The portrait when there is one and it loads, otherwise only the silhouette, never the two together. While the photo
+// The portrait when there is one and it loads, otherwise the caller's fallback or the silhouette. While the photo
 // downloads a shimmer holds its place, then the photo opens in over it. It fills its parent's height, so the caller sets
 // the width (and a parent with `group` makes the photo zoom on hover). `sizes` tells the browser that width, so it downloads the
 // smallest copy that stays sharp; `eager` loads it at once (the player page's own portrait).
-export default function PlayerPortrait({ imageUrl, className = "w-24 sm:w-28", sizes = "(max-width: 639px) 96px, 112px", eager = false }) {
+export default function PlayerPortrait({ imageUrl, fallback, className = "w-24 sm:w-28", sizes = "(max-width: 639px) 96px, 112px", eager = false }) {
   const [loadedUrl, setLoadedUrl] = useState(null);
   const [failedUrl, setFailedUrl] = useState(null);
   const showPhoto = Boolean(imageUrl) && failedUrl !== imageUrl;
+  if (!showPhoto && fallback) return fallback;
   const loading = showPhoto && loadedUrl !== imageUrl;
 
   return (

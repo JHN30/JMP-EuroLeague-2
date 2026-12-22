@@ -2,7 +2,7 @@ import { gameRoundLabel } from "../lib/phaseSummary";
 import { useQuery } from "@tanstack/react-query";
 import { m } from "motion/react";
 import { Link } from "react-router";
-import { getGame, getSeasonStandings } from "../lib/api";
+import { getSeasonStandings } from "../lib/api";
 import AsyncState from "../lib/AsyncState";
 import { UpcomingGamesSkeleton } from "./CompareSkeleton";
 import { useUpcomingRound } from "./useUpcomingRound";
@@ -138,14 +138,7 @@ export default function CompareFixtures({ seasonCode, onPick }) {
 // What an opened comparison is about, for the page header: when it was opened from a game, which one (round, date and listed home side), with the
 // ways on to that game and, for two clubs, to their all-time record. `centred` puts it all on one centred line (wrapping when narrow),
 // under the two clubs of the team header.
-export function ComparisonContext({ seasonCode, gameCode, headToHeadTo, centred = false }) {
-  const gameQuery = useQuery({
-    queryKey: ["game", seasonCode, gameCode],
-    queryFn: () => getGame(seasonCode, gameCode),
-    enabled: Boolean(gameCode),
-    retry: false,
-  });
-  const game = gameQuery.data?.game;
+export function ComparisonContext({ seasonCode, game, headToHeadTo, centred = false }) {
   if (!game && !headToHeadTo) return null;
   const when = game ? `${gameRoundLabel(game)} · ${formatDateTime(game.scheduledAt)}` : null;
   const listedHome = game?.localTeam?.abbreviatedName ?? game?.localTeam?.name ?? game?.localTeam?.clubCode;

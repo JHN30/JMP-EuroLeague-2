@@ -138,7 +138,7 @@ These are recommendations for later review. Check the current behavior before ch
 
 <a id="f18"></a>
 
-- [ ] **F18 · Mismatched game links** — An edited OLY–PAN link with `game=406` attaches an OLY–MAD game. Verify both clubs before showing game context.
+- [x] **F18 · Mismatched game links** — An edited OLY–PAN link with `game=406` attaches an OLY–MAD game. Verify both clubs before showing game context.
 
   `comparisons/CompareFixtures.jsx:140` · `$impeccable harden F18 (Mismatched game links) from .impeccable/plan-2.md`
 

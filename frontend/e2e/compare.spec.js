@@ -396,3 +396,14 @@ test.describe("matchup definitions", () => {
     await expect(metric).toHaveAccessibleDescription(definition);
   });
 });
+
+test("a linked game must match both teams in either order", async ({ page }) => {
+  await page.goto("/2025/compare?teamA=OLY&teamB=PAN&game=406");
+  await expect(page.getByText(/linked game was between different teams/)).toBeVisible();
+  const clubs = page.getByRole("region", { name: "Clubs compared" });
+  await expect(clubs).not.toContainText("Listed home team");
+  await expect(page.getByRole("link", { name: "Game overview" })).toHaveCount(0);
+  await page.goto("/2025/compare?teamA=MAD&teamB=OLY&game=406");
+  await expect(clubs).toContainText("Listed home team: Olympiacos");
+  await expect(page.getByRole("link", { name: "Game overview" })).toBeVisible();
+});

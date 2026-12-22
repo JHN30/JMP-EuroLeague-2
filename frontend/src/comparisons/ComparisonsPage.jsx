@@ -28,6 +28,7 @@ import CompareTeamTrends from "./CompareTeamTrends";
 import ComparePlayerTrends from "./ComparePlayerTrends";
 import CompareTeamStats from "./CompareTeamStats";
 import {
+  getGame,
   getLeaderStats,
   getPhases,
   getPlayer,
@@ -339,7 +340,7 @@ function ComparisonsBody({
   teamB,
   playerA,
   playerB,
-  gameCode,
+  gameCode: requestedGame,
 }) {
   const [, setSearchParams] = useSearchParams();
   const location = useLocation();
@@ -390,6 +391,19 @@ function ComparisonsBody({
 
   const entityA = view === "teams" ? selectedTeam(teamA) : selectedPlayer(playerA, location.state?.pickedA, resolveAQuery.data?.player);
   const entityB = view === "teams" ? selectedTeam(teamB) : selectedPlayer(playerB, location.state?.pickedB, resolveBQuery.data?.player);
+
+  const gameQuery = useQuery({
+    queryKey: ["game", seasonCode, requestedGame],
+    queryFn: () => getGame(seasonCode, requestedGame),
+    enabled: view === "teams" && Boolean(entityA && entityB) && /^\d+$/.test(requestedGame),
+    retry: false,
+  });
+  const candidate = gameQuery.data?.game;
+  const local = candidate?.localTeam?.clubCode;
+  const road = candidate?.roadTeam?.clubCode;
+  const matches = (teamA === local && teamB === road) || (teamA === road && teamB === local);
+  const game = view === "teams" && matches ? candidate : null;
+  const gameCode = game?.gameCode;
 
   function persistEntities(nextView, a, b, game = null) {
     const state = nextView === "players" ? {
@@ -542,6 +556,9 @@ function ComparisonsBody({
   // A comparison is open: only what it needs, the way back, the sections and the statistics phase.
   return (
     <m.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: EASE_OUT }}>
+      {view === "teams" && candidate && !matches ? (
+        <p role="status" className="muted mb-3 text-sm">The linked game was between different teams. Showing the selected clubs.</p>
+      ) : null}
       {cameFromGame ? (
         <BackLink to={gamePath(seasonCode, { gameCode: fromGame })} action="Back to game" />
       ) : (
@@ -549,13 +566,13 @@ function ComparisonsBody({
       )}
       {headerTeams ? (
         <TeamPairHeader seasonCode={seasonCode} phaseCode={phaseCode} phaseName={phaseName} kicker="HEAD-TO-HEAD" teamA={headerTeams[0]} teamB={headerTeams[1]}>
-          <ComparisonContext seasonCode={seasonCode} gameCode={gameCode} headToHeadTo={headToHeadTo} centred />
+          <ComparisonContext seasonCode={seasonCode} game={game} headToHeadTo={headToHeadTo} centred />
         </TeamPairHeader>
       ) : (
         <PageHeader
           kicker="HEAD-TO-HEAD"
           title="Compare"
-          description={<ComparisonContext seasonCode={seasonCode} gameCode={gameCode} headToHeadTo={headToHeadTo} />}
+          description={<ComparisonContext seasonCode={seasonCode} game={game} headToHeadTo={headToHeadTo} />}
         />
       )}
 

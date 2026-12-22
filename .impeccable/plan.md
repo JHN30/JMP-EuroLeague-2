@@ -1,5 +1,26 @@
 # JMP EuroLeague improvement plan
 
+## Round 2 - frontend follow-up
+
+The local critique `2026-12-21T23-36-07Z__frontend-src` scored **25/40**. Its [29 findings and page reviews](plan-2.md) have their own checklist because the IDs restart at F1. Use the Round 2 links below for new work. Check off each verified fix once in `plan-2.md`.
+
+### Work order
+
+Follow the critique's priority order, one fix at a time. Check the same pairing before and after each comparison change.
+
+| Priority | Finding | What to verify |
+|---|---|---|
+| 1 | [F1 · Final Four statistics](plan-2.md#f1) | Open 2025 game 406. Only Final Four measures count in Overview and Statistics. Show postseason ratings separately with their own games and ranks. |
+| 2 | [F5 · Partial results](plan-2.md#f5) | Delay and fail the advanced request, then retry. A partial tally must never look complete. |
+| 3 | [F2 · Unavailable seasons](plan-2.md#f2) | Keep `/1999/games/1` in place and offer recovery. Deliberate season changes still open Home. |
+| 4 | [F4 · Player phase](plan-2.md#f4) | Follow Vezenkov from game 406 to his two-game Final Four sample. Switch to the regular season and check the label and count. |
+| 5 | [F3 · Mobile menu focus](plan-2.md#f3) | Tab in both directions and close with Escape. Focus stays visible throughout. |
+| 6 | [F6 · Group and phase labels](plan-2.md#f6) | Compare 2005 OLY and PAN, then the 2025 finalists. Each rank identifies its stage and any group. |
+
+Continue with the [16 minor findings](plan-2.md#f7) and [7 polish items](plan-2.md#f14) in checklist order. Verify each affected flow on phone and desktop in both themes. Repeat the frontend critique after the round.
+
+## Round 1 - completed
+
 The [21 December 2026 critique](critique-baseline.md) scored **26/40** and identified **25 findings**. Complete the 6 major findings first, then the remaining 19. Check off each item after verifying the change. Finding IDs match the original report.
 
 The plan covers the main web app. Preserve its existing visual identity and give historical seasons the same care as the current season. The separate Live broadcast app is outside scope.

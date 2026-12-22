@@ -1,8 +1,8 @@
 # JMP EuroLeague improvement plan · Round 2
 
-The 22 December 2026 frontend critique scored **25/40**. All **29 findings** are open for future review, with 6 major, 16 minor and 7 polish items. No blockers were found.
+The 22 December 2026 frontend critique scored **25/40**. It identified **29 findings**, with 6 major, 16 minor and 7 polish items. No blockers were found.
 
-This checklist is independent of the [completed first plan](plan.md). The finding numbers restart at F1. Include `.impeccable/plan-2.md` in commands to distinguish the two rounds.
+Follow the [work order in the main plan](plan.md#work-order) and track completion here. The finding numbers restart at F1. Include `.impeccable/plan-2.md` in commands to distinguish the two rounds.
 
 ## Review one page at a time
 
@@ -38,7 +38,9 @@ These are recommendations for later review. Check the current behavior before ch
 
 <a id="f1"></a>
 
-- [ ] **F1 · Final Four statistics** — Final Four figures and postseason ratings feed one verdict. Separate scopes and count only like-for-like measures. Check 2025 game 406. The Final Four differential was +12.5, while postseason margin of victory was +19.8.
+- [x] **F1 · Final Four statistics** — Final Four figures and postseason ratings feed one verdict. Separate scopes and count only like-for-like measures. Check 2025 game 406. The Final Four differential was +12.5, while postseason margin of victory was +19.8.
+
+  **Verified locally.** For OLY vs MAD from game 406, the original comparison counted 16 measures and showed 24 to 13. Using the Final Four alone gives **9 measures** in Overview and **13 to 10** in Statistics. Both clubs played two games in that phase. Postseason ranks cover ten clubs, with five games for OLY and six for MAD.
 
   `leaders/teamData.js:118`, `teams/teamLeague.js:9` · `$impeccable harden F1 (Final Four statistics) from .impeccable/plan-2.md`
 

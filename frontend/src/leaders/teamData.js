@@ -115,15 +115,18 @@ export function formatTeamValue(stat, value, mode) {
 
 // One row per club for the phase: totals, advanced ratings and record, joined on the club code. A source that does not have
 // the phase (there is no knockout standings table) just leaves its stats empty.
-export function useTeamRows(seasonCode, phaseCode) {
+export function useTeamRows(seasonCode, phaseCode, { separatePostseason = false } = {}) {
   const scope = advancedScopeForPhase(phaseCode);
+  // Knockout comparisons need the entire postseason field for ratings, including clubs outside this phase.
+  const split = separatePostseason && scope === "PS";
   const statsQuery = useQuery({ queryKey: ["league-team-stats", seasonCode, phaseCode], queryFn: () => getLeagueTeamStats(seasonCode, phaseCode), enabled: Boolean(phaseCode) });
   const advancedQuery = useQuery({ queryKey: ["advanced-standings-team-overview", seasonCode, scope], queryFn: () => getAdvancedStandings(seasonCode, { scope }), enabled: Boolean(phaseCode) && scope !== null });
   const standingsQuery = useQuery({ queryKey: ["standings", seasonCode, phaseCode], queryFn: () => getSeasonStandings(seasonCode, phaseCode), enabled: Boolean(phaseCode) });
   const teamsQuery = useQuery({ queryKey: ["teams", seasonCode], queryFn: () => getSeasonTeams(seasonCode) });
 
   const teamInfo = new Map((teamsQuery.data?.teams ?? []).map((team) => [team.clubCode, team]));
-  const advancedRows = new Map((advancedQuery.data?.standings ?? []).map((row) => [row.clubCode, row]));
+  const ratings = advancedQuery.data?.standings ?? [];
+  const advancedRows = new Map(split ? [] : ratings.map((row) => [row.clubCode, row]));
   const standingRows = new Map((standingsQuery.data?.standings ?? []).map((row) => [row.clubCode, row]));
   const rows = (statsQuery.data?.teams ?? []).map((stats) => {
     const info = teamInfo.get(stats.clubCode);
@@ -140,13 +143,14 @@ export function useTeamRows(seasonCode, phaseCode) {
   });
   return {
     rows,
+    postseasonRows: split ? ratings.map((advanced) => ({ clubCode: advanced.clubCode, advanced })) : [],
     isLoading: statsQuery.isLoading || teamsQuery.isLoading,
     isError: statsQuery.isError,
     refetch: () => statsQuery.refetch(),
     hasStandings: standingRows.size > 0,
     hasAdvanced: advancedRows.size > 0,
     // Clubs that played in separate groups have not faced one schedule, so the source leaves the opponent-adjusted ratings empty.
-    unadjusted: [...advancedRows.values()].some((row) => row.connected === false),
+    unadjusted: !split && ratings.some((row) => row.connected === false),
   };
 }
 

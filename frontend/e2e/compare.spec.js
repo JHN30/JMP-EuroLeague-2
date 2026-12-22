@@ -35,6 +35,32 @@ for (const source of ["Top scorers", "Rosters"]) {
   });
 }
 
+test("Final Four tallies exclude postseason ratings and use separate rankings", async ({ page }) => {
+  await page.goto("/2025/games/406");
+  await page.getByRole("link", { name: "Compare these teams this season" }).click();
+  await expect(page.getByText(/Final Four rankings across 4 clubs on 9 measures/)).toBeVisible();
+  await page.getByRole("tab", { name: "Statistics" }).click();
+
+  const phase = page.getByRole("region", { name: "Statistics compared" });
+  const postseason = page.getByRole("region", { name: "Postseason ratings" });
+  await expect(postseason).toContainText("Olympiacos 5 games · Real 6 games · 10 postseason clubs");
+  const margin = postseason.locator("li").filter({ hasText: "Margin of victory" });
+  await expect(margin).toContainText("+19.8");
+  await expect(margin.getByTitle("1st of 10 clubs")).toBeVisible();
+  await expect(phase).toContainText("Olympiacos 2 games · Real 2 games");
+  await expect(phase.getByTestId("stats-summary")).toHaveText(/better on 13 · .+ better on 10$/);
+  await expect(phase.getByText("Margin of victory")).toHaveCount(0);
+  const differential = phase.locator("li").filter({ hasText: "Point differential" });
+  await expect(differential).toContainText("+12.5");
+  await expect(differential.getByTitle("1st of 4 clubs")).toBeVisible();
+
+  await page.getByLabel("Comparison phase").selectOption("RS");
+  await expect(phase.getByText("Margin of victory")).toBeVisible();
+  await expect(postseason).toHaveCount(0);
+  await page.getByRole("tab", { name: "Overview" }).click();
+  await expect(page.getByText(/Regular Season rankings across 20 clubs on 16 measures/)).toBeVisible();
+});
+
 test("a phase change keeps the game return link on reload but a shared URL opens independently", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 740 });
   await page.goto("/2025/games/406");

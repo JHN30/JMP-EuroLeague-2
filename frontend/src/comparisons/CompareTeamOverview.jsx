@@ -78,7 +78,7 @@ function EdgeColumn({ row, label, leads, edges, side }) {
   );
 }
 
-function EdgesPanel({ source, entityA, entityB }) {
+function EdgesPanel({ source, phaseName, entityA, entityB }) {
   const rowA = source.rows.find((row) => row.clubCode === entityA.id);
   const rowB = source.rows.find((row) => row.clubCode === entityB.id);
   const edges = edgesBetween(source.rows, entityA.id, entityB.id);
@@ -96,7 +96,7 @@ function EdgesPanel({ source, entityA, entityB }) {
       <PanelTitle
         kicker="MATCHUP EDGES"
         title="Where each club is stronger"
-        note={`Their places among the ${source.rows.length} clubs on ${edges.length} measures of how a team plays${tied ? `; ${tied} are level` : ""}.${source.unadjusted ? " The clubs played in separate groups, so these are raw numbers, not adjusted for schedule." : ""}`}
+        note={`${phaseName} rankings across ${source.rows.length} clubs on ${edges.length} measures${tied ? ` (${tied} level)` : ""}.${source.unadjusted ? " The clubs played in separate groups, so these are raw numbers, not adjusted for schedule." : ""}`}
       />
       <div className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2">
         <EdgeColumn row={rowA} label={entityA.label} leads={aLeads.length} edges={biggest(aLeads, 1)} side="a" />
@@ -393,9 +393,9 @@ function MeetingsPanel({ seasonCode, entityA, entityB, gameCode }) {
 
 // The preview of a pairing: where each club is stronger in the league, how they have been playing, who to watch and how
 // they have met this season and last. From lg the first two sit beside the last two, both columns ending on one line. `gameCode` is the game it was opened from, if any.
-export default function CompareTeamOverview({ seasonCode, phaseCode, entityA: pickedA, entityB: pickedB, gameCode }) {
+export default function CompareTeamOverview({ seasonCode, phaseCode, phaseName, entityA: pickedA, entityB: pickedB, gameCode }) {
   const [entityA, entityB] = useClubEntities(seasonCode, pickedA, pickedB);
-  const source = useTeamRows(seasonCode, phaseCode);
+  const source = useTeamRows(seasonCode, phaseCode, { separatePostseason: true });
   return (
     <m.div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-2" variants={sectionContainer} initial="hidden" animate="show">
       <div className="flex min-w-0 flex-col gap-6">
@@ -405,7 +405,7 @@ export default function CompareTeamOverview({ seasonCode, phaseCode, entityA: pi
           <AsyncState status="error" message="Could not load the matchup." onRetry={source.refetch} />
         ) : (
           <m.div variants={sectionItem}>
-            <EdgesPanel source={source} entityA={entityA} entityB={entityB} />
+            <EdgesPanel source={source} phaseName={phaseName} entityA={entityA} entityB={entityB} />
           </m.div>
         )}
         <m.div variants={sectionItem} className="lg:flex-1">

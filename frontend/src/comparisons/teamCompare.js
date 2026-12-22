@@ -61,8 +61,8 @@ const FAMILY_ORDER = {
 };
 
 // Every team statistic of a family the source can show, in the comparison's order.
-export function statsOfFamily(family, usableFn, source) {
-  const stats = TEAM_STATS.filter((stat) => stat.family === family && usableFn(stat, source));
+export function statsOfFamily(family, include) {
+  const stats = TEAM_STATS.filter((stat) => stat.family === family && include(stat));
   const order = FAMILY_ORDER[family];
   if (!order) return stats;
   const place = (stat) => (order.includes(stat.key) ? order.indexOf(stat.key) : order.length);

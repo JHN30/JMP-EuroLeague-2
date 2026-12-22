@@ -536,6 +536,7 @@ function ComparisonsBody({
     view === "teams"
       ? `/${seasonCode}/compare/head-to-head?teamA=${encodeURIComponent(entityA.id)}&teamB=${encodeURIComponent(entityB.id)}`
       : null;
+  const phaseName = phases.find((phase) => phase.code === phaseCode)?.name ?? phaseCode;
   const cameFromGame = fromGame != null && view === "teams" && String(gameCode) === String(fromGame);
 
   // A comparison is open: only what it needs, the way back, the sections and the statistics phase.
@@ -588,13 +589,13 @@ function ComparisonsBody({
       <TabPanel id="comparison-section-panel" focusKey={section} scroll={false}>
         {section === "overview" ? (
           view === "teams" ? (
-            <CompareTeamOverview seasonCode={seasonCode} phaseCode={phaseCode} entityA={entityA} entityB={entityB} gameCode={gameCode} />
+            <CompareTeamOverview seasonCode={seasonCode} phaseCode={phaseCode} phaseName={phaseName} entityA={entityA} entityB={entityB} gameCode={gameCode} />
           ) : (
             <ComparePlayerOverview seasonCode={seasonCode} phaseCode={phaseCode} entityA={entityA} entityB={entityB} />
           )
         ) : section === "statistics" ? (
           view === "teams" ? (
-            <CompareTeamStats seasonCode={seasonCode} phaseCode={phaseCode} entityA={entityA} entityB={entityB} />
+            <CompareTeamStats seasonCode={seasonCode} phaseCode={phaseCode} phaseName={phaseName} entityA={entityA} entityB={entityB} />
           ) : (
             <ComparePlayerStats seasonCode={seasonCode} phaseCode={phaseCode} mode={mode} entityA={entityA} entityB={entityB} />
           )

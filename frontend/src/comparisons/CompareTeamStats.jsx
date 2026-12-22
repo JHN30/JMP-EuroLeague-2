@@ -120,11 +120,61 @@ function StatGroup({ group, rows, entityA, entityB }) {
   );
 }
 
+function comparisonGroups(rows, entityA, entityB, include) {
+  return STAT_FAMILY_ORDER.map((family) => ({
+    family,
+    rows: statsOfFamily(family, include)
+      .map((stat) => {
+        const a = placeOn(rows, stat, entityA.id);
+        const b = placeOn(rows, stat, entityB.id);
+        return { stat, a, b, better: betterSide(stat, a?.value ?? null, b?.value ?? null) };
+      })
+      .filter((row) => row.a || row.b),
+  })).filter((group) => group.rows.length > 0);
+}
+
+function StatGrid({ groups, rows, entityA, entityB }) {
+  return (
+    <div className="mt-4 grid gap-x-10 gap-y-6 xl:grid-cols-2">
+      {[true, false].map((left) => (
+        <div key={String(left)} className="flex min-w-0 flex-col gap-6">
+          {groups
+            .filter((group) => LEFT_FAMILIES.has(group.family) === left)
+            .map((group) => (
+              <StatGroup key={group.family} group={group} rows={rows} entityA={entityA} entityB={entityB} />
+            ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function sample(entity, games) {
+  if (games == null) return `${entity.label} game count unavailable`;
+  return `${entity.label} ${games} ${Number(games) === 1 ? "game" : "games"}`;
+}
+
+function PostseasonStats({ rows, entityA, entityB }) {
+  const groups = comparisonGroups(rows, entityA, entityB, (stat) => stat.needs === "advanced");
+  if (!groups.length) return null;
+  const games = (entity) => rows.find((row) => row.clubCode === entity.id)?.advanced.gamesPlayed;
+  return (
+    <Panel as="section" aria-label="Postseason ratings" className="p-4">
+      <PanelHeader compact title="Postseason ratings" />
+      <p className="text-sm text-pretty">These ratings cover the full postseason. The phase tally above excludes them.</p>
+      <p className="muted text-xs text-pretty">
+        {sample(entityA, games(entityA))} · {sample(entityB, games(entityB))} · <span className="whitespace-nowrap">{rows.length} postseason clubs</span>
+      </p>
+      <StatGrid groups={groups} rows={rows} entityA={entityA} entityB={entityB} />
+    </Panel>
+  );
+}
+
 // Every team statistic of the phase, the two clubs side by side on one line each: their places among the league's clubs, their
 // numbers and a butterfly of bars, the better side in the primary colour. The families sit in two columns from xl.
-export default function CompareTeamStats({ seasonCode, phaseCode, entityA: pickedA, entityB: pickedB }) {
+export default function CompareTeamStats({ seasonCode, phaseCode, phaseName, entityA: pickedA, entityB: pickedB }) {
   const [entityA, entityB] = useClubEntities(seasonCode, pickedA, pickedB);
-  const source = useTeamRows(seasonCode, phaseCode);
+  const source = useTeamRows(seasonCode, phaseCode, { separatePostseason: true });
   if (source.isLoading) return <AsyncState status="loading" label="Loading the comparison" skeleton={<TeamStatsSkeleton />} />;
   if (source.isError) return <AsyncState status="error" message="Could not load the comparison." onRetry={source.refetch} />;
 
@@ -132,46 +182,35 @@ export default function CompareTeamStats({ seasonCode, phaseCode, entityA: picke
   const rowB = source.rows.find((row) => row.clubCode === entityB.id);
   if (!rowA || !rowB) return <EmptyText>These clubs have no statistics in this phase yet.</EmptyText>;
 
-  const groups = STAT_FAMILY_ORDER.map((family) => ({
-    family,
-    rows: statsOfFamily(family, usable, source)
-      .map((stat) => {
-        const a = placeOn(source.rows, stat, entityA.id);
-        const b = placeOn(source.rows, stat, entityB.id);
-        return { stat, a, b, better: betterSide(stat, a?.value ?? null, b?.value ?? null) };
-      })
-      .filter((row) => row.a || row.b),
-  })).filter((group) => group.rows.length > 0);
+  const groups = comparisonGroups(source.rows, entityA, entityB, (stat) => usable(stat, source));
   const all = groups.flatMap((group) => group.rows);
   const count = (side) => all.filter((row) => row.better === side).length;
   const level = count("level");
 
   return (
-    <Panel as="section" aria-label="Statistics compared" className="p-4">
-      <PanelHeader compact level="h2" kicker="STATISTICS" title="Per game, side by side" />
-      <p className="mb-1 text-sm" data-testid="stats-summary">
-        <b>{entityA.label}</b> better on <b className="tabular-nums">{count("a")}</b> · <b>{entityB.label}</b> better on{" "}
-        <b className="tabular-nums">{count("b")}</b>
-        {level ? ` · ${level} level` : ""}
-      </p>
-      <p className="muted text-xs">
-        Per game, overtime counted. Beside each number: the club&apos;s place among the {source.rows.length} clubs (green top third, red bottom
-        third); a full bar is the league&apos;s best. ↓ marks a number where lower is better.
-      </p>
-      <ForfeitStatsNote seasonCode={seasonCode} phaseCode={phaseCode} clubCodes={[entityA.id, entityB.id]} className="muted text-xs" />
-      {source.unadjusted ? <p className="muted text-xs">{UNADJUSTED_NOTE}</p> : null}
-      {/* Two columns from xl (efficiency to shooting on the left); one column in the same order below. */}
-      <div className="mt-4 grid gap-x-10 gap-y-6 xl:grid-cols-2">
-        {[true, false].map((left) => (
-          <div key={String(left)} className="flex min-w-0 flex-col gap-6">
-            {groups
-              .filter((group) => LEFT_FAMILIES.has(group.family) === left)
-              .map((group) => (
-                <StatGroup key={`${phaseCode}-${group.family}`} group={group} rows={source.rows} entityA={entityA} entityB={entityB} />
-              ))}
-          </div>
-        ))}
-      </div>
-    </Panel>
+    <div className="flex flex-col gap-6">
+      <Panel as="section" aria-label="Statistics compared" className="p-4">
+        <PanelHeader compact title={`${phaseName} · Per game`} />
+        <p className="mb-1 text-sm" data-testid="stats-summary">
+          <span className="inline-block">
+            <b>{entityA.label}</b> better on <b className="tabular-nums">{count("a")}</b>
+          </span>{" · "}
+          <span className="inline-block">
+            <b>{entityB.label}</b> better on <b className="tabular-nums">{count("b")}</b>
+          </span>
+          {level ? ` · ${level} level` : ""}
+        </p>
+        <p className="muted text-xs text-pretty">
+          {sample(entityA, rowA.stats.gamesPlayed)} · {sample(entityB, rowB.stats.gamesPlayed)} · Overtime included.
+        </p>
+        <p className="muted text-xs text-pretty">
+          Ranks among {source.rows.length} clubs. Green marks the top third, red the bottom third. A full bar is best. ↓ means lower is better.
+        </p>
+        <ForfeitStatsNote seasonCode={seasonCode} phaseCode={phaseCode} clubCodes={[entityA.id, entityB.id]} className="muted text-xs" />
+        {source.unadjusted ? <p className="muted text-xs text-pretty">{UNADJUSTED_NOTE}</p> : null}
+        <StatGrid key={phaseCode} groups={groups} rows={source.rows} entityA={entityA} entityB={entityB} />
+      </Panel>
+      {source.postseasonRows.length > 0 && <PostseasonStats rows={source.postseasonRows} entityA={entityA} entityB={entityB} />}
+    </div>
   );
 }

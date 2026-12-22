@@ -1,3 +1,4 @@
+import { gameRoundLabel } from "../lib/phaseSummary";
 import { useQuery } from "@tanstack/react-query";
 import { m } from "motion/react";
 import { Link } from "react-router";
@@ -146,7 +147,7 @@ export function ComparisonContext({ seasonCode, gameCode, headToHeadTo, centred 
   });
   const game = gameQuery.data?.game;
   if (!game && !headToHeadTo) return null;
-  const when = game ? `${game.roundName ?? (game.roundNumber ? `Round ${game.roundNumber}` : game.phaseName)} · ${formatDateTime(game.scheduledAt)}` : null;
+  const when = game ? `${gameRoundLabel(game)} · ${formatDateTime(game.scheduledAt)}` : null;
   const listedHome = game?.localTeam?.abbreviatedName ?? game?.localTeam?.name ?? game?.localTeam?.clubCode;
   const links = (
     <>

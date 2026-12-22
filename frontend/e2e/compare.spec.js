@@ -35,9 +35,18 @@ for (const source of ["Top scorers", "Rosters"]) {
   });
 }
 
+test("a semifinal does not get the championship label", async ({ page }) => {
+  await page.goto("/2025/games/405");
+  await expect(page.getByRole("link", { name: "Compare these teams this season" })).toBeVisible();
+  await expect(page.getByText(/Championship game/)).toHaveCount(0);
+});
+
 test("Final Four tallies exclude postseason ratings and use separate rankings", async ({ page }) => {
   await page.goto("/2025/games/406");
+  const final = page.getByText(/Final Four · Championship game · Round 47/);
+  await expect(final).toBeVisible();
   await page.getByRole("link", { name: "Compare these teams this season" }).click();
+  await expect(page.getByRole("region", { name: "Clubs compared" })).toContainText("Final Four · Championship game · Round 47");
   await expect(page.getByRole("region", { name: "Clubs compared" })).toContainText(/Listed home team: Olympiacos/);
   await expect(page.getByText(/Final Four rankings across 4 clubs on 9 measures/)).toBeVisible();
   await page.getByRole("tab", { name: "Statistics" }).click();

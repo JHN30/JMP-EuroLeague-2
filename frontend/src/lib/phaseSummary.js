@@ -31,3 +31,12 @@ export function isChampionshipLabel(label) {
   if (text.includes("3rd") || text.includes("third") || text.includes("placement")) return false;
   return text.includes("final");
 }
+
+export function gameRoundLabel(game) {
+  const round = game.roundName ?? (game.roundNumber ? `Round ${game.roundNumber}` : game.phaseName);
+  if (game.phaseCode !== "FF") return round;
+  const stage = [game.groupName, game.roundName].filter(Boolean).join(" ").replace(/final four/gi, "");
+  if (!isChampionshipLabel(stage)) return round;
+  const label = "Final Four · Championship game";
+  return game.roundNumber ? `${label} · Round ${game.roundNumber}` : label;
+}

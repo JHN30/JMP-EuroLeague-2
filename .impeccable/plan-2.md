@@ -90,7 +90,7 @@ These are recommendations for later review. Check the current behavior before ch
 
 <a id="f9"></a>
 
-- [ ] **F9 · Championship labels** — The championship becomes “Round 47”. Show “Final Four · Championship game” when known and retain the round.
+- [x] **F9 · Championship labels** — The championship becomes “Round 47”. Show “Final Four · Championship game” when known and retain the round.
 
   `games/MatchupHeader.jsx:124`, `comparisons/CompareFixtures.jsx:149` · `$impeccable clarify F9 (Championship labels) from .impeccable/plan-2.md`
 

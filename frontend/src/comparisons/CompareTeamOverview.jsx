@@ -1,3 +1,4 @@
+import { gameRoundLabel } from "../lib/phaseSummary";
 import ComparisonStatus from "./ComparisonStatus";
 import { useQuery } from "@tanstack/react-query";
 import { m } from "motion/react";
@@ -333,7 +334,7 @@ function MeetingList({ seasonCode, title, meetings, entityA, entityB, gameCode =
             <li key={game.gameCode} className="border-b border-base-300 last:border-0">
               <Link to={gamePath(seasonCode, game)} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-field px-1 py-2 hover:bg-base-200">
                 <span className="muted text-sm">
-                  {game.roundName ?? (game.roundNumber ? `Round ${game.roundNumber}` : game.phaseName)} · {formatShortDate(game.scheduledAt)}
+                  {gameRoundLabel(game)} · {formatShortDate(game.scheduledAt)}
                   {current && game.played ? thisGame : null}
                 </span>
                 <span className="text-sm">

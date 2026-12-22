@@ -1,3 +1,4 @@
+import { gameRoundLabel } from "../lib/phaseSummary";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { getSeasonStandings } from "../lib/api";
@@ -121,7 +122,7 @@ export default function MatchupHeader({ game, officials = [], venue = null, seas
   const positionOf = (team) => ((game.phaseCode === "RS" || groupedStage) && team?.clubCode ? (entries.get(team.clubCode)?.basic?.position ?? null) : null);
   const groupPlaceOf = (team) => (groupedStage && team?.clubCode ? groupPositionLabel(entries.get(team.clubCode)) : null);
   const attendance = game.played && venue?.attendance ? formatCount(venue.attendance) : null;
-  const round = eliminationStageLabel(format, game) ?? game.roundName ?? (game.roundNumber ? `Round ${game.roundNumber}` : game.phaseName);
+  const round = eliminationStageLabel(format, game) ?? gameRoundLabel(game);
 
   return (
     <Panel as="section" className="relative mb-6 overflow-hidden p-4 sm:p-5">

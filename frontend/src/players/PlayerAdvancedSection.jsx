@@ -1,3 +1,4 @@
+import { useProfileScope } from "../lib/useProfileTabs";
 import { useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { m } from "motion/react";
@@ -694,7 +695,7 @@ function ImpactSection({ onOff, rapm, ranks }) {
 }
 
 export default function PlayerAdvancedSection({ seasonCode, personKey }) {
-  const [scope, setScope] = useState(null);
+  const [scope, setScope] = useProfileScope(SCOPE_LABELS);
 
   const query = useQuery({
     queryKey: ["player-advanced", seasonCode, personKey, scope],

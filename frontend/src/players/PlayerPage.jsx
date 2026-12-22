@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useProfileSection } from "../lib/useProfileTabs";
 import { useQuery } from "@tanstack/react-query";
 import { useParams } from "react-router";
 import {
@@ -51,10 +51,19 @@ function PlayerShootingTab({ seasonCode, phaseCode, phaseName, player, gamesQuer
   );
 }
 
+const SECTIONS = [
+  { key: "overview", label: "Overview" },
+  { key: "seasons", label: "Season by season" },
+  { key: "statistics", label: "Statistics" },
+  { key: "advanced", label: "Advanced" },
+  { key: "shooting", label: "Shooting" },
+  { key: "games", label: "Games" },
+];
+
 export default function PlayerPage() {
   const { seasonCode, personKey: playerSegment } = useParams();
   const personKey = codeFromSegment(playerSegment);
-  const [section, setSection] = useState("overview");
+  const [section, setSection] = useProfileSection(SECTIONS);
 
   const playerQuery = useQuery({
     queryKey: ["player", seasonCode, personKey],
@@ -137,14 +146,7 @@ export default function PlayerPage() {
           activeKey={section}
           onChange={setSection}
           className="mb-4 w-fit"
-          tabs={[
-            { key: "overview", label: "Overview" },
-            { key: "seasons", label: "Season by season" },
-            { key: "statistics", label: "Statistics" },
-            { key: "advanced", label: "Advanced" },
-            { key: "shooting", label: "Shooting" },
-            { key: "games", label: "Games" },
-          ]}
+          tabs={SECTIONS}
         />
         <TabPanel id="player-detail-panel" focusKey={section} scroll={false}>
           {section === "overview" ? (

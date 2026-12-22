@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useProfileSection } from "../lib/useProfileTabs";
 import { useQuery } from "@tanstack/react-query";
 import { m } from "motion/react";
 import { Link, useParams } from "react-router";
@@ -541,7 +541,7 @@ const SECTIONS = [
 export default function TeamPage() {
   const { seasonCode, clubCode: teamSegment } = useParams();
   const clubCode = codeFromSegment(teamSegment);
-  const [section, setSection] = useState("overview");
+  const [section, setSection] = useProfileSection(SECTIONS);
 
   const teamQuery = useQuery({
     queryKey: ["team", seasonCode, clubCode],

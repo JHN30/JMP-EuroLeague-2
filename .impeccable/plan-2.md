@@ -102,7 +102,7 @@ These are recommendations for later review. Check the current behavior before ch
 
 <a id="f11"></a>
 
-- [ ] **F11 · Shareable profile tabs** — Advanced tabs disappear on reload or share. Persist section and scope as Game and Compare do.
+- [x] **F11 · Shareable profile tabs** — Advanced tabs disappear on reload or share. Persist section and scope as Game and Compare do.
 
   `teams/TeamPage.jsx:544`, `players/PlayerPage.jsx:55` · `$impeccable harden F11 (Shareable profile tabs) from .impeccable/plan-2.md`
 

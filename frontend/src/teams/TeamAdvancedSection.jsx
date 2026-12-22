@@ -1,3 +1,4 @@
+import { useProfileScope } from "../lib/useProfileTabs";
 import { useMemo, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { m } from "motion/react";
@@ -900,7 +901,7 @@ function LineupsCard({ seasonCode, clubCode, scope }) {
 }
 
 export default function TeamAdvancedSection({ seasonCode, clubCode }) {
-  const [scope, setScope] = useState(null);
+  const [scope, setScope] = useProfileScope(SCOPE_LABELS);
 
   const query = useQuery({
     queryKey: ["team-advanced", seasonCode, clubCode, scope],

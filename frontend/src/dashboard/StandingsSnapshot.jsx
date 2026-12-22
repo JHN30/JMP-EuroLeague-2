@@ -117,7 +117,6 @@ export default function StandingsSnapshot({ height }) {
 
   return (
     <WidgetPanel
-      kicker="STANDINGS"
       compact
       title={grouped ? "Group tables" : "League table"}
       isLoading={query.isLoading}

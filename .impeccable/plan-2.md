@@ -200,7 +200,7 @@ These are recommendations for later review. Check the current behavior before ch
 
 <a id="f27"></a>
 
-- [ ] **F27 · Home standings title** — “Standings” and “League table” repeat the same cue. Keep the clearer single heading.
+- [x] **F27 · Home standings title** — “Standings” and “League table” repeat the same cue. Keep the clearer single heading.
 
   `dashboard/StandingsSnapshot.jsx:122` · `$impeccable distill F27 (Home standings title) from .impeccable/plan-2.md`
 

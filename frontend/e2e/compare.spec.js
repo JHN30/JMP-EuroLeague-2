@@ -2,12 +2,13 @@ import { test, expect } from "@playwright/test";
 
 for (const source of ["Top scorers", "Rosters"]) {
   test(`${source} opens the linked players and keeps the comparison in sync with browser history`, async ({ page }) => {
-    if (source === "Rosters") await page.setViewportSize({ width: 390, height: 844 });
+    await page.setViewportSize({ width: 390, height: 844 });
     const teamsUrl = "/2026/compare?teamA=BES&teamB=ULK&game=181";
     await page.goto(teamsUrl);
     const clubs = page.getByRole("region", { name: "Clubs compared" });
     await expect(clubs).toBeVisible();
     if (source === "Rosters") await page.getByRole("tab", { name: "Rosters" }).click();
+    else await expect(page.getByText("Top three scorers per team by points per game", { exact: true })).toBeVisible();
 
     const matchup = page.locator('main a[href*="/compare?view=players&playerA="]').first();
     const playersUrl = new URL(await matchup.getAttribute("href"), page.url());

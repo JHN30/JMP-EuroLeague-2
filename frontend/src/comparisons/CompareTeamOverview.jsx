@@ -37,7 +37,7 @@ function PanelTitle({ kicker, title, note, action = null }) {
       <div className="min-w-0">
         <p className="eyebrow mb-0.5">{kicker}</p>
         <h2 className="panel-title">{title}</h2>
-        {note ? <p className="muted mt-1 text-sm">{note}</p> : null}
+        {note ? <p className="muted mt-1 text-sm text-pretty">{note}</p> : null}
       </div>
       {action}
     </div>
@@ -296,7 +296,7 @@ function WatchPanel({ seasonCode, phaseCode, entityA, entityB }) {
       <PanelTitle
         kicker="PLAYERS TO WATCH"
         title="Top scorers"
-        note="The three highest scorers of each club, per game."
+        note="Top three scorers per team by points per game"
         action={
           lead ? (
             <Link to={`/${seasonCode}/compare?view=players&playerA=${encodeURIComponent(lead[0].personKey)}&playerB=${encodeURIComponent(lead[1].personKey)}`} className="btn btn-outline btn-sm h-auto max-w-full py-1.5 text-center whitespace-normal">

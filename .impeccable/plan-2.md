@@ -188,7 +188,7 @@ These are recommendations for later review. Check the current behavior before ch
 
 <a id="f25"></a>
 
-- [ ] **F25 · Scorer note** — The scorer note leaves “game.” alone. Use “Top three scorers per team by points per game”.
+- [x] **F25 · Scorer note** — The scorer note leaves “game.” alone. Use “Top three scorers per team by points per game”.
 
   `comparisons/CompareTeamOverview.jsx:300` · `$impeccable clarify F25 (Scorer note) from .impeccable/plan-2.md`
 

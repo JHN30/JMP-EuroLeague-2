@@ -1,3 +1,5 @@
+import { TEAM_STAT_TIPS } from "./statTips";
+import HeaderTip from "../lib/HeaderTip";
 import { gameRoundLabel } from "../lib/phaseSummary";
 import ComparisonStatus from "./ComparisonStatus";
 import { useQuery } from "@tanstack/react-query";
@@ -61,12 +63,13 @@ function EdgeColumn({ row, label, leads, edges, side }) {
       ) : (
         <ul className="flex flex-col gap-1.5">
           {edges.map((edge) => {
+            const tip = edge.stat.tip ?? TEAM_STAT_TIPS[edge.stat.key];
             const own = side === "a" ? edge.a : edge.b;
             const other = side === "a" ? edge.b : edge.a;
             return (
               <li key={edge.stat.key} className="flex items-baseline justify-between gap-3 text-sm">
-                <span className="min-w-0" title={edge.stat.tip}>
-                  {edge.stat.label}
+                <span className="min-w-0">
+                  {tip ? <HeaderTip tip={tip}>{edge.stat.label}</HeaderTip> : edge.stat.label}
                 </span>
                 <span className="flex-none tabular-nums">
                   <b className="text-primary inline-block min-w-[3ch] text-right">#{own.rank}</b> <span className="muted text-xs">vs #{other.rank}</span>

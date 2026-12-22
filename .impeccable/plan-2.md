@@ -108,7 +108,7 @@ These are recommendations for later review. Check the current behavior before ch
 
 <a id="f12"></a>
 
-- [ ] **F12 · Metric definitions** — Matchup terms use hover-only titles. Reuse the tappable, keyboard-accessible Statistics definitions.
+- [x] **F12 · Metric definitions** — Matchup terms use hover-only titles. Reuse the tappable, keyboard-accessible Statistics definitions.
 
   `comparisons/CompareTeamOverview.jsx:66` · `$impeccable adapt F12 (Metric definitions) from .impeccable/plan-2.md`
 

@@ -377,3 +377,22 @@ test("the header tracks both clubs' historical groups and drops table ranks in t
   await expect(header).toContainText("Final Four");
   await expect(header).not.toContainText(/Regular Season|\d+(st|nd|rd|th) ·/);
 });
+
+test.describe("matchup definitions", () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test("touch and focus expose the same definition", async ({ page }) => {
+    await page.goto("/2025/compare?teamA=OLY&teamB=PAN&phase=RS");
+    const metric = page.locator("main li .header-tip-label").first();
+    await metric.tap();
+    const tip = page.getByRole("tooltip");
+    await expect(tip).toBeVisible();
+    const definition = await tip.innerText();
+    expect(definition.length).toBeGreaterThan(10);
+    await metric.tap();
+    await expect(tip).toHaveCount(0);
+    await metric.focus();
+    await expect(tip).toHaveText(definition);
+    await expect(metric).toHaveAccessibleDescription(definition);
+  });
+});

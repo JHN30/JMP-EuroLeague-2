@@ -66,7 +66,7 @@ export function useCanonicalPath(path) {
   const navigate = useNavigate();
   useEffect(() => {
     if (path && location.pathname !== path) {
-      navigate({ pathname: path, search: location.search, hash: location.hash }, { replace: true });
+      navigate({ pathname: path, search: location.search, hash: location.hash }, { replace: true, state: location.state });
     }
-  }, [path, location.pathname, location.search, location.hash, navigate]);
+  }, [path, location.pathname, location.search, location.hash, location.state, navigate]);
 }

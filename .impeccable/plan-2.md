@@ -156,7 +156,7 @@ These are recommendations for later review. Check the current behavior before ch
 
 <a id="f21"></a>
 
-- [ ] **F21 · Unknown phase links** — `phase=XYZ` silently shows regular-season data. Explain the fallback and align the address with the displayed phase.
+- [x] **F21 · Unknown phase links** — `phase=XYZ` silently shows regular-season data. Explain the fallback and align the address with the displayed phase.
 
   `lib/usePhaseParam.js:9` · `$impeccable harden F21 (Unknown phase links) from .impeccable/plan-2.md`
 

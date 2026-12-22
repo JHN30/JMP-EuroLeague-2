@@ -132,6 +132,7 @@ function UnavailableSeason({ seasonCode, seasons }) {
 export default function SeasonLayout({ themePreference }) {
   const { seasonCode } = useParams();
   const location = useLocation();
+  const fallback = location.state?.phaseFallback;
   // Set by a detail page's back link: on a phone the sticky bar's page name becomes a link back to that page's list.
   const [backTarget, setBackTarget] = useState(null);
   const goBack = useBackLinkClick(backTarget?.to);
@@ -213,6 +214,11 @@ export default function SeasonLayout({ themePreference }) {
           <NavBar />
         </header>
         <main id="main-content" tabIndex={-1} className="min-w-0 flex-1 p-3 outline-none sm:p-5 lg:p-8">
+          {fallback && new URLSearchParams(location.search).get("phase") === fallback.phaseCode ? (
+            <p role="status" className="panel mb-4 p-3 text-sm wrap-anywhere">
+              Phase {fallback.requested || "(blank)"} is unavailable this season. Showing {fallback.phaseName} instead.
+            </p>
+          ) : null}
           {seasonSlug(seasonCode) === "2021" && location.pathname.split("/")[2] === "home" && (
             <aside aria-labelledby="season-data-caveat" className="panel mb-6 border-t-2 border-t-primary p-4 text-sm sm:p-5">
               <h2 id="season-data-caveat" className="subhead mb-2">2021-22 season: data caveat</h2>

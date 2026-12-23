@@ -1,7 +1,4 @@
-// How long after tip-off a game without a result still counts as on. Results arrive only when the data pipeline loads them,
-// and the live site's Cloudflare can hold the current season's answers for up to 2 hours, so a finished game can look unplayed
-// for a while; without a limit it would keep sending visitors to the live app until midnight. 2½ hours covers overtime and a
-// late start. This window only controls the legacy handoff and the Follow live link.
+// Limit the Home link when the schedule still lists a finished game. The collector uses its own eligibility rules.
 const STILL_ON_MS = 2.5 * 60 * 60 * 1000;
 
 const NOT_PLAYED_TODAY = new Set(["postponed", "cancelled"]);

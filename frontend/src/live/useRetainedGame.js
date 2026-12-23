@@ -28,7 +28,7 @@ async function snapshot(key, signal) {
 }
 
 // The active stream owns the correction window. Beyond it, only look up the selected
-// game on entry. Keep the visible final while the stream is released or a lookup fails.
+// game on entry. A confirmed correction can reopen a game after a provisional final.
 export function useRetainedGame(season, game, now, open, latest) {
   const key = gameKey(season, game.gameCode);
   const age = now - Date.parse(game.scheduledAt);
@@ -46,12 +46,17 @@ export function useRetainedGame(season, game, now, open, latest) {
   });
 
   const [last, setLast] = useState(null);
-  if (open && latest?.phase === "final" && latest.score && latest.data && latest !== last) setLast(latest);
-  const known = last ?? (latest?.phase === "final" ? latest : null);
+  // The client already orders stream revisions. Preserve the last confirmed detail
+  // before the subscription drops, including a final retracted by a newer Header.
+  if (open && latest?.score && latest.data && latest !== last &&
+      (latest.validAt || (!last?.validAt && latest.phase === "final"))) {
+    setLast(latest);
+  }
   const stored = eligible ? saved.data : null;
-  const keep = known && (stored?.phase !== "final" || !stored.score ||
-    (known.validAt && (!stored.validAt || Date.parse(known.validAt) > Date.parse(stored.validAt))));
-  const view = open ? latest : past ? (keep ? known : stored) : null;
+  const newer = stored?.score && stored.validAt &&
+    (!last?.validAt || Date.parse(stored.validAt) > Date.parse(last.validAt));
+  const retained = newer || !last ? stored : last;
+  const view = open ? latest : past && retained ? { ...retained, done: true } : null;
   return {
     view, past,
     loading: eligible && saved.isPending,

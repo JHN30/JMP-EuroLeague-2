@@ -82,6 +82,8 @@ export function liveRouter(hub: LiveHub, origin: string) {
   });
 
   const serve = (mode: "summary" | "game" | "events") => async (req: Request, res: Response) => {
+    // Browser automation opts out before any catalog lookup, lease or upstream work.
+    if (req.get("X-Disable-Live") === "1") return reject(res, 403);
     const list = mode === "summary";
     const keys = list ? select(req.query.season, req.query.games) : select(req.params.season, req.params.game);
     if (!keys || (!list && keys.length !== 1) || Object.keys(req.query).length !== (list ? 2 : 0)) {

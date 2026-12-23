@@ -17,8 +17,8 @@ const empty = [];
 // selection for a whole viewport, so the shared client can batch the visible keys.
 export function useFixtureScores(season, rows, format, rendered = rows, placement) {
   const client = useQueryClient();
-  const current = useDefaultSeasonCode(import.meta.env.DEV);
-  const enabled = import.meta.env.DEV && current.data === season && !!format && !["cancelled", "completed"].includes(format.status);
+  const current = useDefaultSeasonCode();
+  const enabled = current.data === season && !!format && !["cancelled", "completed"].includes(format.status);
   const games = enabled && rows ? rows : empty;
   const now = useGameClock(games);
   const [list, setList] = useState(null);
@@ -54,7 +54,7 @@ export function useFixtureScores(season, rows, format, rendered = rows, placemen
     return report?.played && report.gameCode === game.gameCode ? { ...game, ...report } : game;
   }
 
-  return { resolve, observe: import.meta.env.DEV ? setList : undefined, season: enabled ? season : null, now, visible, remember, expanded,
+  return { resolve, observe: setList, season: enabled ? season : null, now, visible, remember, expanded,
     placement, origin: { pathname, search } };
 }
 
@@ -66,7 +66,7 @@ export function useFixtureScore(game, season, list, expanded = false) {
   const view = eligible && (open || score?.phase === "final") ? score : null;
   const tip = view?.scheduled ? new Date(view.opensAt + 300_000).toISOString() : game.scheduledAt;
   const link = {
-    to: gamePath(season, game) + (eligible ? "?native=1" : ""),
+    to: gamePath(season, game),
     "data-fixture-code": list ? game.gameCode : undefined,
     "data-fixture-place": list?.placement,
     state: eligible ? { fixtureFrom: list.origin } : undefined,
@@ -79,7 +79,7 @@ export function useFixtureScore(game, season, list, expanded = false) {
 }
 
 export function useFixtureList(season, games, placement, context) {
-  const format = useSeasonFormat(import.meta.env.DEV && games.length ? season : null);
+  const format = useSeasonFormat(games.length ? season : null);
   const active = ["notStarted", "inProgress"].includes(format.data?.status);
   const list = useFixtureScores(season, games, active ? format.data : null, games, placement);
   return { ...list, context };

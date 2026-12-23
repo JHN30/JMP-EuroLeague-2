@@ -1,7 +1,7 @@
 import { periodLabel,  } from "../model.js";
 import { describe, gameCounts, playerName } from "./events.js";
 import { periodNumber } from "./quarters.js";
-import { extendRun, RUN_POINTS } from "./scoring.js";
+import { extendRun, historyGaps, RUN_POINTS } from "./scoring.js";
 import { tvCode } from "./teams.js";
 
 /** The latest play that is not a substitution; substitutions are logged during stoppages and say nothing about play. */
@@ -111,8 +111,13 @@ export function keyMoments(plays, withFreeThrows = false, header) {
   const moments = [];
   const counts = gameCounts(plays);
   let score = null; // latest scoring play's score
+  const gaps = historyGaps(plays);
   let leader = 0; // sign of the last nonzero margin (home minus away)
   for (const play of plays) {
+    if (gaps.has(play)) {
+      score = null;
+      leader = 0;
+    }
     const kind = kinds[play.type] ?? (withFreeThrows ? freeThrows[play.type] : undefined);
     if (kind) {
       const { title, detail } = describe(play, counts);

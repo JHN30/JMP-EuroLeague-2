@@ -122,7 +122,7 @@ for (const source of ["Home", "Games"]) {
     const before = await page.evaluate(() => window.scrollY);
     await link.focus();
     await page.keyboard.press("Enter");
-    await expect(page).toHaveURL(new RegExp(`/games/[^/]*${code}[?]native=1$`));
+    await expect(page).toHaveURL(new RegExp(`/games/[^/]*${code}$`));
     await expect.poll(() => page.evaluate(() => window.feeds.filter(f => !f.closed).length)).toBe(1);
     await page.getByRole("tab", { name: "Overview", exact: true }).click();
     const back = page.getByRole("link", { name: `Back to ${source}`, exact: true }).first();
@@ -162,7 +162,7 @@ for (const width of [390, 1024]) {
     await page.locator("#upcoming-games-list").scrollIntoViewIfNeeded();
     const line = page.locator("main h1 + p");
     await expect(line).toContainText("2 games confirmed live");
-    await expect(line.getByRole("link")).toHaveAttribute("href", `/${year}/live?native=1`);
+    await expect(line.getByRole("link")).toHaveAttribute("href", `/${year}/live`);
     const before = calls.length;
     if (width < 640) await page.getByRole("button", { name: "Menu", exact: true }).click();
     await expect(page.getByRole("link", { name: /Live.*Games in progress/ })).toBeVisible();
@@ -234,7 +234,7 @@ async function openAndReturn(page, link, label, code = 1) {
   const origin = page.url();
   await link.focus();
   await page.keyboard.press("Enter");
-  await expect(page).toHaveURL(new RegExp(`/games/[^/]*${code}[?]native=1$`));
+  await expect(page).toHaveURL(new RegExp(`/games/[^/]*${code}$`));
   await expect.poll(() => page.evaluate(() => window.feeds.filter(f => !f.closed).length)).toBe(1);
   await page.getByRole("link", { name: "Back to " + label, exact: true }).first().click();
   await expect(page).toHaveURL(origin);
@@ -281,6 +281,9 @@ test("Team keeps one Header selection across two visible placements and restores
 });
 
 test("Team Games observes expanded rows and excludes postponed, cancelled and unrelated games", async ({ page }) => {
+  // Keep the last row inside the viewport throughout expansion so this checks one visibility interval.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 1280, height: 1800 });
   const { year, rows, calls } = await fixtures(page, 10);
   const club = rows[0].localTeam.clubCode;
   for (const row of rows) Object.assign(row, { localTeam: rows[0].localTeam, roadTeam: rows[0].roadTeam, status: "postponed" });
@@ -295,7 +298,7 @@ test("Team Games observes expanded rows and excludes postponed, cancelled and un
   await expect(page.getByText("Postponed", { exact: true }).first()).toBeVisible();
   expect(calls).toEqual([]);
   await page.getByRole("button", { name: "Show all 9", exact: true }).click();
-  await card(page, 10).scrollIntoViewIfNeeded();
+  await expect(card(page, 10)).toBeInViewport();
   await expect(card(page, 10)).toContainText("85 - 82");
   expect(calls).toEqual([[10]]);
   await page.getByRole("button", { name: "Show fewer", exact: true }).click();
@@ -314,7 +317,7 @@ test("Compare keeps its picker and game link separate, validates the requested p
   const action = placement(page, "compare-round");
   await action.scrollIntoViewIfNeeded();
   await expect(action).toContainText("85 - 82");
-  await expect(action).toHaveAttribute("href", /-1\?native=1$/);
+  await expect(action).toHaveAttribute("href", /-1$/);
   await expect(page.locator("button a, a button")).toHaveCount(0);
   await openAndReturn(page, action, "Compare");
   await page.getByRole("button", { name: /^Compare .+ and / }).first().click();

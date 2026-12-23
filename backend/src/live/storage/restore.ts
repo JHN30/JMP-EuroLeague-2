@@ -88,7 +88,7 @@ function header(g: StoredRow): Header {
     referees: g.referees as string[],
     attendance: g.attendance as number | null,
     fouls: [g.home_fouls as number | null, g.away_fouls as number | null],
-    timeouts: [g.home_timeouts as number, g.away_timeouts as number],
+    timeouts: [g.home_timeouts as number | null, g.away_timeouts as number | null],
   };
 }
 

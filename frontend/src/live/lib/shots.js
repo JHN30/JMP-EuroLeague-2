@@ -34,12 +34,15 @@ export const shotPeriods = (shots) =>
 
 /** A team's shots in the chosen period (null for all) and of the chosen player (null for all). */
 export const selectShots = (shots, team, period, player) =>
-  shots.filter((s) => s.team === team && (!period || shotPeriod(s.minute) === period) && (!player || s.player === player));
+  shots.filter((s) => s.team === team && (!period || shotPeriod(s.minute) === period) && (player == null || s.player === player));
 
 const made = (s) => s.action.endsWith("M");
 const count = (shots) => ({ made: shots.filter(made).length, attempted: shots.length });
 
-/** A player's field goals, and the threes among them. */
+/** Count team shots directly so attempts without a player still count once. */
+export function fieldGoalCounts(shots) {
+  return { ...count(shots), three: count(shots.filter((s) => s.action.startsWith("3"))) };
+}
 
 /**
  * Everyone on `team` who tried a field goal in the game, with their field goals in `period` (null for all), most
@@ -47,11 +50,11 @@ const count = (shots) => ({ made: shots.filter(made).length, attempted: shots.le
  */
 export function shooters(fieldGoals, team, period) {
   const mine = fieldGoals.filter((s) => s.team === team);
-  const names = [...new Set(mine.map((s) => s.player))];
+  const names = [...new Set(mine.map((s) => s.player).filter((name) => name?.trim()))];
   return names
     .map((player) => {
       const shots = selectShots(mine, team, period, player);
-      return { player, ...count(shots), three: count(shots.filter((s) => s.action.startsWith("3"))) };
+      return { player, ...fieldGoalCounts(shots) };
     })
     .sort((a, b) => b.attempted - a.attempted || b.made - a.made || a.player.localeCompare(b.player));
 }

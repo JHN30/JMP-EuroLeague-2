@@ -1,7 +1,7 @@
 import { Fragment, useState } from "react";
 
 import { fullName, playerName } from "../lib/events.js";
-import { gameSpan } from "../lib/flow.js";
+import { gameSpan, missingPlayTimes } from "../lib/flow.js";
 import { gameTime } from "../lib/format.js";
 import { readable } from "../lib/overview.js";
 import { rotations } from "../lib/rotations.js";
@@ -330,7 +330,9 @@ export function RotationsTab({ game, plays }) {
         ))
       ) : (
         <Panel className="2xl:col-span-2">
-          <Empty text="Rotations need both starting fives and play-by-play." />
+          <Empty text={missingPlayTimes(plays, { substitutions: true })
+            ? "Waiting for scoring and substitution times."
+            : "Rotations need both starting fives and play-by-play."} />
         </Panel>
       )}
     </div>

@@ -10,8 +10,9 @@ export function shots(pair) {
 
 /** Minutes played from the feed's "mm:ss"; 0 for "DNP", "-", the feed's "—", or anything else. */
 export function minutesPlayed(minutes) {
-  const m = minutes.match(/^(\d+):(\d{2})$/);
-  return m ? Number(m[1]) + Number(m[2]) / 60 : 0;
+  const m = /^(\d+):([0-5]\d)$/.exec(minutes);
+  const value = m ? Number(m[1]) + Number(m[2]) / 60 : 0;
+  return Number.isFinite(value) ? value : 0;
 }
 
 const percent = (part, whole) => (whole > 0 ? ((100 * part) / whole).toFixed(1) : "-");
@@ -114,9 +115,10 @@ export function advancedStats(p, team) {
   const possessions = own.fga + 0.44 * own.fta + p.turnovers;
   let usgPct = "-";
   const minutes = minutesPlayed(p.minutes);
-  if (team && minutes > 0) {
+  const teamMinutes = minutesPlayed(team?.minutes);
+  if (minutes > 0 && teamMinutes > 0) {
     const t = totals(team);
-    usgPct = percent(possessions * (minutesPlayed(team.minutes) / 5), minutes * (t.fga + 0.44 * t.fta + team.turnovers));
+    usgPct = percent(possessions * (teamMinutes / 5), minutes * (t.fga + 0.44 * t.fta + team.turnovers));
   }
   return {
     fg: `${own.fgm}/${own.fga}`,

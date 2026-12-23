@@ -53,11 +53,11 @@ function resultText(slot) {
 // Series rows have no status. Verify a dated, unscored game against the schedule
 // before sending demand. A projected pair or a stale series alone is insufficient.
 function useMatchupFixtures(season, slot, games, clubs) {
-  const current = useDefaultSeasonCode(import.meta.env.DEV);
+  const current = useDefaultSeasonCode();
   const candidates = slot.state === "live" ? games.filter(game =>
     game.localScore == null && game.roadScore == null && clubs.has(game.localClubCode) &&
     clubs.has(game.roadClubCode) && Number.isFinite(Date.parse(game.scheduledAt))) : [];
-  const enabled = import.meta.env.DEV && current.data === season && candidates.length > 0;
+  const enabled = current.data === season && candidates.length > 0;
   const schedule = useQuery({ ...upcomingGamesOptions(season), enabled });
   return enabled ? (schedule.data?.games ?? []).filter(row => row.phaseCode === slot.stage &&
     candidates.some(game => game.gameCode === row.gameCode && game.localClubCode === row.localTeam?.clubCode &&

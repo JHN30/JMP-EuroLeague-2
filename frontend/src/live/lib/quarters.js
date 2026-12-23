@@ -19,12 +19,21 @@ export function periodColumns(box) {
 export const periodPlayed = (box, key, n, current) =>
   n <= current || box.some((t) => (t.quarters[key] ?? 0) > 0);
 
+// A missing side cannot decide a period or supply the other half of a score.
+export function periodScore(box, key) {
+  if (box?.length !== 2) return null;
+  const pair = box.map(team => team.quarters[key]);
+  return pair.every(Number.isFinite) ? pair : null;
+}
+
 /** The score after each period column, home first; null for a period either team has no score for yet. */
 export function runningScores(box, keys) {
   const sums = [0, 0];
-  return keys.map((key) => {
-    const points = box.slice(0, 2).map((t) => t.quarters[key]);
-    if (points.length < 2 || points.some((p) => p === undefined)) return null;
+  let complete = true;
+  return keys.map((key, index) => {
+    const points = periodScore(box, key);
+    if (order(key) !== index + 1 || !points) complete = false;
+    if (!complete) return null;
     points.forEach((p, i) => (sums[i] += p));
     return [sums[0], sums[1]];
   });

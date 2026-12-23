@@ -15,6 +15,26 @@ for (const name of endpoints) {
   assert.equal(game.sources[name].status, "error", name);
   assert.equal(game.data[name], before);
 }
+// Incomplete player or team ratings cannot replace a good box score.
+const rated = { ...team, PlayersStats: [{ ...team.totr, Player_ID: "P1", Minutes: "03:00", Valuation: "-2" }] };
+apply("boxscore", { Stats: [rated, team] });
+const lastBox = game.data.boxscore;
+assert.equal(lastBox?.[0].players[0].pir, -2);
+assert.equal(lastBox?.[0].totals.pir, 0);
+for (const Valuation of [undefined, null, "", " ", "none", "1.5", 1.5, false, 2 ** 31]) {
+  for (const invalid of [
+    { ...rated, PlayersStats: [{ ...rated.PlayersStats[0], Valuation }] },
+    { ...rated, totr: { ...rated.totr, Valuation } },
+  ]) {
+    apply("boxscore", { Stats: [invalid, team] });
+    assert.equal(game.sources.boxscore.status, "error");
+    assert.equal(game.data.boxscore, lastBox);
+  }
+}
+apply("boxscore", { Stats: [{ ...rated, totr: { ...team.totr, Valuation: -1 },
+  PlayersStats: [{ ...rated.PlayersStats[0], Valuation: 0 }] }, team] });
+assert.equal(game.data.boxscore?.[0].totals.pir, -1);
+assert.equal(game.data.boxscore?.[0].players[0].pir, 0);
 assert.equal(game.phase, "in-progress");
 apply("playbyplay", { ...bodies.playbyplay, ThirdQuarter: [] });
 assert.equal(game.data.playbyplay?.plays.length, 0);
@@ -22,6 +42,10 @@ apply("header", { ...header, Live: false, GameTime: "20:00", Quarter: "" });
 assert.notEqual(game.phase, "final");
 apply("header", { ...header, Live: false, GameTime: "40:00", ScoreB: 50 });
 assert.notEqual(game.phase, "final");
+for (const GameTime of [undefined, "", "40:??", "40:60", "Infinity"]) {
+  apply("header", { ...header, Live: false, GameTime });
+  assert.notEqual(game.phase, "final");
+}
 apply("header", { ...header, Quarter: "OT", GameTime: "46:00" });
 assert.equal(game.data.header?.period, "OT2");
 apply("header", { ...header, Live: false, GameTime: "50:00", ScoreB: 48 });
@@ -207,4 +231,61 @@ async function partialRefresh() {
   console.log("Partial periods, detail validation and retained postponements passed.");
 }
 
-void exercise().then(overtime).then(partialRefresh);
+// A cached break Header can outlive the final play. Only the Header can confirm the result.
+async function breakBeforeFinal(recover: boolean) {
+  let now = start + 80 * 60_000;
+  let headerCalls = 0;
+  let ended = false;
+  let recovered = false;
+  const collector = new Collector("E2026", async input => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith("/games")) return Response.json({ data: [] });
+    const name = endpoints.find(e => url.pathname === "/api/" + paths[e])!;
+    if (name === "header") {
+      headerCalls++;
+      if (!ended) return Response.json({ ...header, Live: false, GameTime: "30:00", Quarter: "", ScoreA: 61, ScoreB: 57 });
+      if (!recovered) return new Response(null, { status: 503 });
+      return Response.json({ ...header, Live: false, GameTime: "40:00", Quarter: "", ScoreA: 79, ScoreB: 82 });
+    }
+    if (name === "playbyplay" && ended) {
+      return Response.json({ ...bodies.playbyplay, Live: false, ActualQuarter: 4, ForthQuarter: [
+        { NUMBEROFPLAY: 2, PLAYTYPE: "2FGM", POINTS_A: 79, POINTS_B: 82 },
+        { NUMBEROFPLAY: 3, PLAYTYPE: "EG", MARKERTIME: "00:00" },
+      ] });
+    }
+    return Response.json(bodies[name]);
+  }, () => now);
+  const entry = collector.track({ key, startAt: start, eligible: true, finalAt: null });
+  const tick = () => collector.tick(() => [{ key, level: "full", endedAt: null }]);
+  await tick();
+  assert.equal(entry.state.phase, "in-progress");
+  ended = true;
+  now += 15_000;
+  await tick();
+  assert.equal(entry.state.sources.header.status, "error");
+  assert.deepEqual(entry.state.data.header?.score, [61, 57]);
+  assert.equal(entry.state.data.playbyplay?.ended, true);
+  assert.equal(entry.state.phase, "finalizing");
+  assert.equal(entry.fixture.finalAt, null);
+
+  now += 10 * 60_000;
+  recovered = recover;
+  await tick();
+  assert.equal(headerCalls, 3);
+  if (recover) {
+    assert.deepEqual(entry.state.data.header?.score, [79, 82]);
+    assert.equal(entry.state.phase, "final");
+    assert.equal(entry.fixture.finalAt, now);
+    now += 10 * 60_000;
+  } else {
+    assert.equal(entry.state.phase, "finalizing");
+    assert.equal(entry.fixture.finalAt, null);
+    now = start + 6 * 3600_000;
+  }
+  await tick();
+  assert.equal(headerCalls, 3);
+}
+
+void exercise().then(overtime).then(partialRefresh)
+  .then(() => breakBeforeFinal(true)).then(() => breakBeforeFinal(false))
+  .then(() => console.log("Break Header, end-of-game, recovery and final deadlines passed."));

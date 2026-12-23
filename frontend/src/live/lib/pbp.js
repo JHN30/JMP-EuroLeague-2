@@ -1,6 +1,6 @@
 import { gameCounts, ordinal, playerName } from "./events.js";
 
-import { extendRun, RUN_POINTS } from "./scoring.js";
+import { extendRun, historyGaps, RUN_POINTS } from "./scoring.js";
 
 /** A sentence piece: plain text, or a player's name (shown bold). */
 
@@ -197,6 +197,7 @@ export function pbpRows(plays, moments, counts = gameCounts(plays)) {
   }
   const rows = [];
   const used = new Set();
+  const gaps = historyGaps(plays);
   let score = [0, 0];
   let run = null;
   for (let i = 0; i < plays.length; i++) {
@@ -208,15 +209,20 @@ export function pbpRows(plays, moments, counts = gameCounts(plays)) {
     const rowTags = b.plays.flatMap((p) => tags.get(p.id) ?? []);
     const scored = [...b.plays].reverse().find((p) => p.score)?.score ?? null;
     let gained = 0;
-    if (scored) {
+    if (b.plays.some(p => gaps.has(p))) {
+      score = null;
+      run = null;
+    }
+    if (scored && score) {
       const next = extendRun(run, score, scored);
       if (next && next !== run) {
         gained = scored[next.side] - score[next.side];
         if (next.points - gained < RUN_POINTS && next.points >= RUN_POINTS) rowTags.push(`${next.points}–0 run`);
         run = next;
       }
-      score = scored;
     }
+    if (scored) score = scored;
+    const basket = gained > 0 || b.plays.some(p => madeFieldGoal.has(p.type) || p.type === "FTM");
     const game = !main.team && ["BP", "EP", "EG"].includes(main.type);
     rows.push({
       id: main.id,
@@ -224,7 +230,7 @@ export function pbpRows(plays, moments, counts = gameCounts(plays)) {
       period: main.period,
       clock: main.clock,
       team: actor.team,
-      level: game ? "game" : gained > 0 ? "score" : rowTags.length ? "moment" : "routine",
+      level: game ? "game" : basket ? "score" : rowTags.length ? "moment" : "routine",
       parts: b.parts,
       detail: b.detail,
       score: scored,
@@ -259,15 +265,21 @@ export function momentPbpRow(m) {
  */
 export function periodDividers(plays) {
   const byPeriod = new Map();
+  const gaps = historyGaps(plays);
   let score = [0, 0];
   for (const p of plays) {
+    if (gaps.has(p)) score = null;
     let d = byPeriod.get(p.period);
     if (!d) {
-      d = { period: p.period, points: [0, 0], end: [...score], ended: false };
+      d = { period: p.period, points: score ? [0, 0] : null, end: score, ended: false };
       byPeriod.set(p.period, d);
     }
+    if (!score) {
+      d.points = null;
+      d.end = null;
+    }
     if (p.score) {
-      d.points = [d.points[0] + p.score[0] - score[0], d.points[1] + p.score[1] - score[1]];
+      if (d.points) d.points = [d.points[0] + p.score[0] - score[0], d.points[1] + p.score[1] - score[1]];
       score = p.score;
       d.end = [...score];
     }

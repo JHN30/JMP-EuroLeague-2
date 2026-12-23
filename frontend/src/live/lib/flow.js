@@ -1,3 +1,4 @@
+import { hasFinalPlay, historyGaps } from "./scoring.js";
 import { keyMoments } from "./moments.js";
 
 /**
@@ -28,9 +29,22 @@ function period(label) {
 export function elapsedSeconds(play) {
   const p = period(play.period),
     clock = /^(\d+):(\d\d)$/.exec(play.clock);
-  if (!p || !clock) return undefined;
+  if (!p || !clock || Number(clock[2]) >= 60) return undefined;
   const remaining = Number(clock[1]) * 60 + Number(clock[2]);
-  return p.start + Math.max(0, p.length - remaining);
+  return remaining <= p.length ? p.start + p.length - remaining : undefined;
+}
+
+// An untimed tie still ends a run. Keep it in play-by-play, and wait for
+// reliable times before measuring leads, droughts or lineup stints.
+export function missingPlayTimes(plays, { substitutions = false } = {}) {
+  let score = [0, 0];
+  for (const play of plays) {
+    const changed = play.score && (play.score[0] !== score[0] || play.score[1] !== score[1]);
+    const substitution = substitutions && (play.type === "IN" || play.type === "OUT");
+    if ((changed || substitution) && elapsedSeconds(play) === undefined) return true;
+    if (changed) score = play.score;
+  }
+  return false;
 }
 
 /**
@@ -47,7 +61,7 @@ export function gameSpan(plays, final) {
     const p = period(play.period);
     length = Math.max(length, p.start + p.length);
   }
-  return { end: final ? length : latest, length };
+  return { end: final && hasFinalPlay(plays) ? length : latest, length };
 }
 
 /**
@@ -56,6 +70,7 @@ export function gameSpan(plays, final) {
  * team scores; the first lead or run to reach a size keeps it.
  */
 export function gameFlow(plays, final) {
+  if ((final && !hasFinalPlay(plays)) || historyGaps(plays).size || missingPlayTimes(plays)) return null;
   const moments = keyMoments(plays).filter((m) => m.kind === "lead");
   const leads = [null, null],
     runs = [null, null];

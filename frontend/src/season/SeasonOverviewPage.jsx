@@ -971,7 +971,7 @@ export default function SeasonOverviewPage() {
         <PageHeader stacked compact kicker="RECAP" title={`EuroLeague ${formatSeasonLabel(seasonCode)}`} />
       </m.div>
 
-      {import.meta.env.DEV && ["notStarted", "inProgress"].includes(format?.status) && (
+      {["notStarted", "inProgress"].includes(format?.status) && (
         <SeasonFixtures season={seasonCode} played={playedGames} phases={knockoutPhaseGamesQueries} />
       )}
 

@@ -33,7 +33,9 @@ function Tag({ text, className }) {
  */
 export function PbpRow({ row, header, fresh = false }) {
   const [enter] = useState(fresh);
-  const side = row.team === "" ? undefined : row.team === header?.homeCode ? "home" : "away";
+  const side = !row.team ? undefined
+    : row.team === header?.homeCode ? "home"
+    : row.team === header?.awayCode ? "away" : undefined;
   const tone = side && tones[side];
   const quiet = row.level === "routine";
   const bar = tone && (row.level === "score" || row.level === "moment");
@@ -106,6 +108,7 @@ export function PbpRow({ row, header, fresh = false }) {
             <span className="sr-only">{row.period} </span>
             {shortClock(row.clock) || "-"}
           </time>
+          {row.team && !tone && <span className="block text-xs text-base-content/70">{row.team}</span>}
           {tone && (
             <span
               className={`block w-fit rounded px-1.5 text-[0.65rem] font-extrabold leading-4 tracking-wider lg:hidden ${tone.chip}`}
@@ -141,8 +144,8 @@ export function PbpRow({ row, header, fresh = false }) {
  */
 export function PeriodHeading({ d, header }) {
   const [home, away] = sideCodes(header);
-  const margin = d.points[0] - d.points[1];
-  const won = !d.ended ? "so far" : margin > 0 ? `${home} +${margin}` : margin < 0 ? `${away} +${-margin}` : "level";
+  const margin = d.points && d.points[0] - d.points[1];
+  const won = !d.points ? "Period score unavailable" : !d.ended ? "so far" : margin > 0 ? `${home} +${margin}` : margin < 0 ? `${away} +${-margin}` : "level";
   return (
     <div
       className="sticky top-(--pbp-head) z-10 -mx-2 flex flex-wrap items-center justify-between gap-x-4 rounded-field bg-base-200 px-3 py-1 leading-5 lg:top-(--pbp-head-lg) lg:grid lg:grid-cols-[1fr_auto_1fr]"
@@ -154,13 +157,13 @@ export function PeriodHeading({ d, header }) {
           <span className="mr-2 text-primary">{d.period}</span>
           <span className="tabular-nums">
             <span className="lg:sr-only">{home} </span>
-            {d.points[0]}–{d.points[1]}
+            {d.points?.join("–") ?? "–"}
             <span className="lg:sr-only"> {away}</span>
           </span>
           <span className="ml-2 text-xs font-semibold text-base-content/60">{won}</span>
         </p>
         <p className="text-xs font-semibold tabular-nums text-base-content/60">
-          {d.ended ? "Score after" : "Score now"} {d.end.join("–")}
+          {d.ended ? "Score after" : "Score now"} {d.end?.join("–") ?? "–"}
         </p>
       </div>
       <span className="text-sm font-extrabold text-primary max-lg:hidden lg:order-first" aria-hidden="true" data-testid="pbp-period-home">

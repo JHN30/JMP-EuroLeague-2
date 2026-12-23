@@ -1,5 +1,5 @@
 export const header = { TeamA: "A", TeamB: "B", Live: true, Quarter: "3", GameTime: "25:30", ScoreA: 50, ScoreB: 45 };
-const totals = Object.fromEntries(["Points", "TotalRebounds", "OffensiveRebounds", "DefensiveRebounds", "Assistances",
+const totals = Object.fromEntries(["Valuation", "Points", "TotalRebounds", "OffensiveRebounds", "DefensiveRebounds", "Assistances",
   "Steals", "BlocksFavour", "BlocksAgainst", "Turnovers", "FoulsCommited", "FoulsReceived", "FieldGoalsMade2",
   "FieldGoalsAttempted2", "FieldGoalsMade3", "FieldGoalsAttempted3", "FreeThrowsMade", "FreeThrowsAttempted"].map(k => [k, 0]));
 export const team = { PlayersStats: [], totr: totals };

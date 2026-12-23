@@ -306,8 +306,11 @@ export async function mockGameApi(page, options = {}) {
   await page.route("**/api/**", async (route) => {
     const pathname = new URL(route.request().url()).pathname;
     requests.push(pathname);
-    if (pathname === "/api/seasons") {
-      await route.fulfill({ json: { seasons: [{ seasonCode: SEASON, name: "2024-25" }] } });
+    // These report fixtures are historical. Live tests supply their own current season.
+    if (pathname === "/api/seasons" || pathname === "/api/seasons/default") {
+      const seasons = [{ seasonCode: "E2026" }, { seasonCode: "E" + SEASON }];
+      const json = pathname === "/api/seasons" ? { seasons } : { seasons, seasonCode: "E2026" };
+      await route.fulfill({ json });
       return;
     }
     if (pathname === `/api/seasons/${SEASON}/games/1`) {

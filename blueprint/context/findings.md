@@ -55,14 +55,6 @@
 **Suggested fix:** Keep explicitly selected rounds usable and offer a retry when the default round cannot be determined.
 **Resolution:**
 
-### F-16 [P3] open - A live URL with a subpath can probe the wrong health endpoint
-
-**File:** backend/src/index.ts:46
-**Found:** 2026-12-02 by /audit (scope: full; lens: quality)
-**Why it matters:** Configuration accepts a URL with a path and no trailing slash. Relative URL resolution replaces that final path component when building the health URL. A healthy live app hosted in a subdirectory can therefore leave its visitors at the waiting screen until they use the manual link.
-**Suggested fix:** Normalize the configured app path before resolving `api/health`, or validate that the live app URL is an origin if subpath deployments are unsupported.
-**Resolution:**
-
 ### F-17 [P3] open - Traditional game records limit rows before removing NULL values
 
 **File:** backend/src/db/season-records.ts:323
@@ -71,10 +63,18 @@
 **Suggested fix:** Filter null metrics before limiting and include the final tie-break columns in the SQL order.
 **Resolution:**
 
-### F-18 [P3] fixed - Shared tab panels lack accessible names tied to their tabs
+### F-37 [P2] open - A malformed Evolution minute can create thousands of chart elements
 
-**File:** frontend/src/lib/TabStrip.jsx:103
-**Found:** 2026-12-02 by /audit (scope: full; lens: quality)
-**Why it matters:** The shared component moves focus to a `tabpanel` but does not give it an accessible name or reference the active tab. Screen-reader users can lose the context of the panel they just opened.
-**Suggested fix:** Use panel-scoped tab IDs and label each shared panel from its active tab.
-**Resolution:** Round 2 F17 gives each strip unique IDs and names panels from the selected tabs before focus. Pending audit verification.
+**File:** backend/src/live/adapters.ts:233, frontend/src/live/lib/lead-chart.js:15 and frontend/src/live/components/Evolution.jsx:43,73
+**Found:** 2026-12-23 by /audit independent (scope: current, lens: performance)
+**Why it matters:** The adapter accepts every nonnegative safe integer as a game minute. The chart builds one guide per minute and searches all period boundaries for each one. With two synthetic observations at 0 and 3600, the adapter and chart scale accepted 3600. The chart's enumeration produced 716 period labels, 2885 minute guides and 2322345 comparisons. This would run again on chart updates. Only feed data or a developer recording can supply this value. No such game-night input or browser slowdown was observed.
+**Suggested fix:** Reject impossible game minutes in the adapter using the existing six-hour game limit and retain the previous valid series. Guard chart generation against out-of-range restored data. Cover an outlier and a valid overtime.
+**Resolution:**
+
+### F-38 [P3] open - Several imported Live helpers have no callers
+
+**File:** frontend/src/live/lib/events.js:117, frontend/src/live/lib/scoring.js:158,177 and frontend/src/live/lib/quarters.js:56,85
+**Found:** 2026-12-23 by /audit independent (scope: current, lens: quality)
+**Why it matters:** The new modules include unused event grouping, lead, gain, foul and timeout calculations. Project searches found only the definitions of eventRows, biggestLeads, scoreGains, periodFouls and timeoutsLeft. Maintaining a second set of score calculations makes it harder to identify where to fix corrections.
+**Suggested fix:** Remove the unused functions and their private dependencies. The active views already use pbpRows, gameFlow, timeoutsTaken and Header foul totals. No current requirement would be lost.
+**Resolution:**

@@ -1,3 +1,4 @@
+import { useDefaultSeasonCode } from "../season/useDefaultSeasonCode";
 import { useQuery } from "@tanstack/react-query";
 import { AnimatePresence, m } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -112,12 +113,13 @@ export default function Dashboard() {
   });
   const stageRoundName = stageRoundsQuery.data?.rounds?.find((entry) => entry.number === nextGame?.roundNumber)?.name ?? null;
 
+  const isCurrent = useDefaultSeasonCode().data === seasonCode;
   const confirmed = useConfirmedGames();
   const roundGames = roundQuery.data?.games ?? [];
-  const live = import.meta.env.DEV && format?.status !== "cancelled"
+  const live = isCurrent && format?.status !== "cancelled"
     ? confirmedInRound(confirmed, seasonCode, roundGames) : 0;
   // The header ticks once a minute. Reserve the count line before cards enter the window between ticks.
-  const reserveCount = import.meta.env.DEV && roundGames.some(game => inWindow(game, now.getTime()) || inWindow(game, now.getTime() + 60_000));
+  const reserveCount = isCurrent && roundGames.some(game => inWindow(game, now.getTime()) || inWindow(game, now.getTime() + 60_000));
   let title = round != null ? `Round ${round}` : "Season overview";
   let statusLine = null;
   if (nextQuery.isPending || (nextGame && roundQuery.isPending)) {
@@ -135,8 +137,8 @@ export default function Dashboard() {
       statusLine = "Season status is unavailable.";
     }
   }
-  // A game day (a game of the round still to finish today, the Live tab's own rule) points to the Live tab.
-  const gameDay = roundQuery.isSuccess && (live > 0 || hasGameStillToFinishToday(roundGames, now));
+  // A scheduled game can link to Live. Only confirmed scores contribute to the count.
+  const gameDay = isCurrent && roundQuery.isSuccess && (live > 0 || hasGameStillToFinishToday(roundGames, now));
   if (hasLoadingIssues(format)) statusLine = statusLine ? `${statusLine} ${LOADING_ISSUES_NOTE}` : LOADING_ISSUES_NOTE;
 
   return (
@@ -154,7 +156,7 @@ export default function Dashboard() {
                 {gameDay ? (
                   <>
                     {" · "}
-                    <Link to={`/${seasonCode}/live${import.meta.env.DEV ? "?native=1" : ""}`} className="link link-primary font-semibold no-underline hover:underline">
+                    <Link to={`/${seasonCode}/live`} className="link link-primary font-semibold no-underline hover:underline">
                       Follow live &rarr;
                     </Link>
                   </>

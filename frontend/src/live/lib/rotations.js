@@ -1,6 +1,7 @@
+import { basketPoints, hasFinalPlay, historyGaps } from "./scoring.js";
 import { minutesPlayed } from "./boxstats.js";
 import { playerName } from "./events.js";
-import { elapsedSeconds, gameSpan } from "./flow.js";
+import { elapsedSeconds, gameSpan, missingPlayTimes } from "./flow.js";
 
 /**
  * One spell on court in game seconds, with where it began and ended ("Q2 06:12"), the player's points in it, and how the
@@ -17,7 +18,6 @@ import { elapsedSeconds, gameSpan } from "./flow.js";
 
 /** Rebuilt minutes within this many seconds of the box score count as a match. */
 export const MATCH_SECONDS = 2;
-const basketPoints = { "2FGM": 2, "3FGM": 3, FTM: 1 };
 const isFoul = (type) => type === "CM" || type === "OF" || type.startsWith("CMU") || type.startsWith("CMT");
 const foulCount = (play) => Number(play.description.match(/\((\d+)\)\s*$/)?.[1]) || 0;
 const at = (play) => `${play.period} ${play.clock}`;
@@ -34,7 +34,8 @@ const endLabel = (length) => (length <= 2400 ? "Q4 00:00" : `OT${(length - 2400)
  * teams' plays, from this team's side.
  */
 export function rotations(box, plays, codes, final) {
-  if (!box || box.length < 2) return [];
+  if (!box || box.length < 2 || (final && !hasFinalPlay(plays)) || historyGaps(plays).size) return [];
+  if (missingPlayTimes(plays, { substitutions: true })) return [];
   const { end, length } = gameSpan(plays, final);
   const latest = [...plays].reverse().find((p) => elapsedSeconds(p) !== undefined);
   const openLabel = final ? endLabel(length) : latest ? at(latest) : "Q1 10:00";
@@ -88,8 +89,8 @@ export function rotations(box, plays, codes, final) {
         const s = open.get(who);
         open.delete(who);
         stints.get(who).push({ start: s.start, end: seconds, from: s.from, to: at(play), points: 0, plusMinus: margin - s.margin, open: false });
-      } else if (basketPoints[play.type]) {
-        marks.get(who).push({ seconds, at: at(play), kind: "basket", points: basketPoints[play.type] });
+      } else if (basketPoints.has(play.type)) {
+        marks.get(who).push({ seconds, at: at(play), kind: "basket", points: basketPoints.get(play.type) });
       } else if (isFoul(play.type)) {
         marks.get(who).push({ seconds, at: at(play), kind: "foul", count: foulCount(play) });
       }

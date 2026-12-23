@@ -164,7 +164,8 @@ function PeriodTable({ box, codes, period }) {
   const cell = "px-0.5 py-1 text-right tabular-nums first:text-left min-[400px]:px-1.5 sm:px-2";
   // The team that scored more in a played period shows that value in its colour; ties stay plain.
   const won = (key, i) => {
-    const [a, b] = box.slice(0, 2).map((t) => t.quarters[key] ?? 0);
+    const [a, b] = box.slice(0, 2).map((t) => t.quarters[key]);
+    if (a == null || b == null) return false;
     return i === 0 ? a > b : b > a;
   };
   const line = "border-b border-base-300/60";
@@ -276,7 +277,8 @@ const shortClock = (clock) => clock.replace(/^0(?=\d:)/, "");
  * player fouled out or ejected and any technical or unsportsmanlike foul, else "None"); the referees on one line under
  * both. Values wrap within their own column; from `sm` the two teams share rows (subgrid), so each row starts level.
  */
-function TeamsPanel({ h, plays, box, schedule, hasPlays }) {
+function TeamsPanel({ h, plays, box, schedule }) {
+  const hasPlays = plays.length > 0;
   const teams = [
     { name: h.home, code: sideCodes(h)[0], text: "text-primary", edge: "border-primary" },
     { name: h.away, code: sideCodes(h)[1], text: "text-secondary", edge: "border-secondary" },
@@ -320,7 +322,7 @@ function TeamsPanel({ h, plays, box, schedule, hasPlays }) {
               </dd>
               <dt className={label}>Fouls</dt>
               <dd data-testid="team-incidents">
-                {h.fouls[i] != null && <span>{h.fouls[i]} this period</span>}
+                {h.fouls[i] != null && <span>{h.fouls[i]} total</span>}
                 {incidents[i].length ? (
                   <ul data-testid="foul-incidents">
                     {incidents[i].map((x, n) => (
@@ -399,8 +401,8 @@ export function OverviewTab({
           )}
         </Panel>
         <Panel className="flex-1">
-          <PanelTitle title="Teams and officials" note="Timeouts taken of each half's or overtime's limit" />
-          {h ? <TeamsPanel hasPlays={!!game.data.playbyplay} h={h} plays={plays} box={game.data.boxscore} schedule={game.schedule} /> : <Empty text="Not available yet." />}
+          <PanelTitle title="Teams and officials" note={plays.length ? "Timeouts taken of each half's or overtime's limit" : "Timeouts taken in the game"} />
+          {h ? <TeamsPanel h={h} plays={plays} box={game.data.boxscore} schedule={game.schedule} /> : <Empty text="Not available yet." />}
         </Panel>
       </div>
       <Panel>

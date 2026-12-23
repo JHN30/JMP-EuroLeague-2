@@ -18,7 +18,8 @@ function Card({ remember, game, season, now, visible, fallback, onGroup }) {
   }, [game.gameCode, group, tip, onGroup]);
 
   return (
-    <Link onClick={event => remember(event, game.gameCode)} data-live-card={game.gameCode} to={`${gamePath(season, game)}?native=1`}
+    <Link onClick={event => remember(event, game.gameCode)} data-live-card={game.gameCode} to={gamePath(season, game)}
+      state={{ fixtureFrom: { pathname: `/${season}/live` } }}
       className={`panel block min-w-0 overflow-hidden hover:border-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${group === "Live" ? "border-primary/60" : ""}`}>
       <LiveMatch game={game} view={view} now={now} showDate={fallback} />
     </Link>

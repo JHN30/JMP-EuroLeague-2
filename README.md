@@ -40,7 +40,7 @@ Navigate to Compare to start from the games of the coming round, or to Postseaso
   Standings, recent results, upcoming games, and statistical leaders at a glance.
 
 - **Live**  
-  On game days, opens the separate live-games app in the same tab, matching your light or dark theme. On other days, shows the upcoming games. Current season only.
+  Follow current-season games from the schedule through live scores, analysis and the published game report. The Live tab stays on this site and shows the next round on quiet days.
 
 - **Standings**  
   Track official rankings, records, form, and advanced views by phase.
@@ -194,11 +194,6 @@ PORT=3000
 NODE_ENV=development
 FRONTEND_URL=http://localhost:5173
 
-# The separate live-games app the Live tab opens on game days (an https address; public, not a secret)
-LIVE_URL=https://your-live-app.example.com/
-# Outside production, the live app's own dev server is used instead when this is set (http is fine here)
-LIVE_DEV_URL=http://localhost:5174
-
 # Which database the API reads: "neon" (the default, and what production uses) or "local" (your own PostgreSQL copy for development)
 DB_TARGET="local | neon"
 
@@ -214,7 +209,7 @@ LOCAL_DB_URL=postgresql://postgres:password@localhost:5432/database
 
 With `DB_TARGET=local` the API reads `LOCAL_DB_URL` and accepts every season the local copy holds (2000-01 to 2026-27); with `neon` it serves the same 27 seasons (2000-01 to 2026-27). A running development backend reports its target at `/api/health`. The browser tests (`npm run test:browser`) must only run against a local database: check that `/api/health` says `"target":"local"` first.
 
-On Render, `render.yaml` declares `DB_URL` and `LIVE_URL` without values (`sync: false`). When you create the service from the Blueprint, Render asks for both: give `LIVE_URL` the Live app's public `https://` address. The production API will not start without it. Render asks only on that first creation, so if an existing service lacks `LIVE_URL`, add it under the service's **Environment** settings in the Render dashboard and redeploy.
+The Render manifest runs Express and serves the built frontend on the same origin. Provide `DB_URL` through the service settings. Before enabling native scores on a host, review the [collector handover and fallback](LIVE_READINESS.md#switch-and-fallback).
 
 The frontend reads one optional variable, `VITE_API_URL` (default `http://localhost:3000/api` in development and `/api` in a production build, which the API serves on the same origin). It is public, so it must never hold a secret.
 

@@ -42,7 +42,7 @@ import ShootingStudio from "./ShootingStudio";
 import { PORTRAIT_WIDTH, sizedImageUrl } from "../lib/imageSize";
 import Crest from "../lib/Crest";
 
-const NativeGame = import.meta.env.DEV ? lazy(() => import("../live/NativeGame")) : null;
+const NativeGame = lazy(() => import("../live/NativeGame"));
 
 const GAME_TABS = [
   { key: "overview", label: "Overview" },
@@ -607,20 +607,18 @@ function GameFlowTab({ events, periodScores, localTeam, roadTeam, forfeit }) {
 export default function GameDetailPage() {
   const { seasonCode, gameCode: gameSegment } = useParams();
   const gameCode = codeFromSegment(gameSegment);
-  const { search, state } = useLocation();
-  const preview = import.meta.env.DEV && new URLSearchParams(search).get("native") === "1";
-  const current = useDefaultSeasonCode(preview);
-  const fromLive = preview && current.data === seasonCode;
+  const { state } = useLocation();
+  const current = useDefaultSeasonCode();
+  const isCurrent = current.data === seasonCode;
   const origin = state?.fixtureFrom;
   const path = origin?.pathname;
-  const labels = { home: "Home", games: "Games", compare: "Compare", overview: "Overview", postseason: "Postseason" };
+  const labels = { live: "Live", home: "Home", games: "Games", compare: "Compare", overview: "Overview", postseason: "Postseason" };
   const section = Object.keys(labels).find(name => path === `/${seasonCode}/${name}`);
   const team = typeof path === "string" && path.startsWith(`/${seasonCode}/teams/`) &&
     /^[/]\d{4}[/]teams[/][a-z0-9-]+$/i.test(path);
-  const label = team ? "Team" : section ? labels[section] : "Live";
-  const backTo = label === "Live" ? `/${seasonCode}/live?native=1`
-    : origin.pathname + (typeof origin.search === "string" && origin.search.startsWith("?") ? origin.search : "");
-  const liveBack = <BackLink to={backTo} label={label} action={`Back to ${label}`} />;
+  const label = team ? "Team" : labels[section];
+  const search = typeof origin?.search === "string" && origin.search.startsWith("?") ? origin.search : "";
+  const fixtureBack = isCurrent && label ? <BackLink to={path + search} label={label} action={`Back to ${label}`} /> : null;
   const cancelled = useSeasonFormat(seasonCode).data?.status === "cancelled";
 
   const client = useQueryClient();
@@ -628,16 +626,16 @@ export default function GameDetailPage() {
     queryKey: ["game", seasonCode, gameCode],
     queryFn: () => getGame(seasonCode, gameCode),
     // A cached preview can predate publication. Revalidate it before opening a live connection.
-    refetchOnMount: preview ? query => query.state.data?.game?.played ? true : "always" : true,
+    refetchOnMount: query => (current.data && !isCurrent) || query.state.data?.game?.played ? true : "always",
     retry: false,
   });
   const game = gameQuery.data?.game;
   useEffect(() => {
-    if (!fromLive || !game?.played || String(game.gameCode) !== gameCode) return;
+    if (!isCurrent || !game?.played || String(game.gameCode) !== gameCode) return;
     // Back to Live should immediately reflect the published result, even inside the schedule cache window.
     client.setQueryData(["live-schedule", seasonCode], rows =>
       rows?.map(row => row.gameCode === game.gameCode ? { ...row, ...game } : row));
-  }, [client, fromLive, game, gameCode, seasonCode]);
+  }, [client, isCurrent, game, gameCode, seasonCode]);
   useCanonicalPath(game && String(game.gameCode) === gameCode ? gamePath(seasonCode, game) : null);
   const tabs = game?.played ? GAME_TABS : UNPLAYED_TABS;
   const [tab, setTab] = useAnalysisTab(tabs);
@@ -685,16 +683,17 @@ export default function GameDetailPage() {
     enabled: gameQuery.isSuccess && game?.played === true && (tab === "shooting" || tab === "comparison"),
   });
 
-  if (preview && current.isError && !current.data) {
+  const needsSeason = game && !game.played && game.status !== "completed" && !cancelled;
+  if (needsSeason && current.isError && !current.data) {
     return <AsyncState status="error" message="Could not load seasons." onRetry={() => current.refetch()} />;
   }
-  if (gameQuery.isLoading || (preview && current.isPending)) return <AsyncState status="loading" label="Loading the game" skeleton={<GamePageSkeleton />} />;
+  if (gameQuery.isLoading || (needsSeason && current.isPending)) return <AsyncState status="loading" label="Loading the game" skeleton={<GamePageSkeleton />} />;
 
-  if (gameQuery.isError && !(fromLive && game)) {
+  if (gameQuery.isError && !(isCurrent && game)) {
     const notFound = gameQuery.error?.response?.status === 404;
     return (
       <div>
-        {fromLive ? liveBack : <BackLink to={`/${seasonCode}/games`} label="Games" />}
+        {fixtureBack ?? <BackLink to={`/${seasonCode}/games`} label="Games" />}
         {notFound ? (
           <EmptyText>
             <span>Game not found.</span>{" "}
@@ -709,7 +708,8 @@ export default function GameDetailPage() {
     );
   }
 
-  if (NativeGame && fromLive && !game.played && game.status !== "completed" && !cancelled) {
+  if (isCurrent && needsSeason) {
+    const liveBack = fixtureBack ?? <BackLink to={`/${seasonCode}/games`} label="Games" />;
     if (String(game.gameCode) !== gameCode || !/^[1-9]\d{0,3}$/.test(gameCode)) {
       return <div>{liveBack}<EmptyText>Game not found.</EmptyText></div>;
     }
@@ -736,7 +736,7 @@ export default function GameDetailPage() {
 
   return (
     <div>
-      {fromLive ? liveBack : <BackLink to={`/${seasonCode}/games${listQuery}`} label="Games" />}
+      {fixtureBack ?? <BackLink to={`/${seasonCode}/games${listQuery}`} label="Games" />}
       <MatchupHeader game={game} officials={gameQuery.data?.officials} venue={gameQuery.data?.venue} seasonCode={seasonCode} localWon={localWon} roadWon={roadWon} />
       <CompetitionContext seasonCode={seasonCode} gameCode={game.gameCode} game={game} />
 

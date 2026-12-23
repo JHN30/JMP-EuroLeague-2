@@ -1,6 +1,42 @@
 import { periodLabel,   } from "../model.js";
 import { periodColumns, periodNumber } from "./quarters.js";
 
+export const basketPoints = new Map([["2FGM", 2], ["3FGM", 3], ["FTM", 1]]);
+
+// After missing periods, an unresolved basket or an impossible jump, the
+// next reported score establishes a new baseline for measuring gains.
+export function historyGaps(plays) {
+  const gaps = new Set();
+  let period = 0, score = [0, 0];
+  for (const play of plays) {
+    const next = periodNumber(play.period);
+    const expected = basketPoints.get(play.type);
+    const missingBasket = !play.score && expected !== undefined;
+    if (next > period + 1 || missingBasket) {
+      gaps.add(play);
+      score = null;
+    }
+    period = next;
+    if (!play.score) continue;
+    if (score) {
+      const home = play.score[0] - score[0], away = play.score[1] - score[1];
+      const wrongGain = expected !== undefined && home + away !== expected;
+      if (wrongGain || home < 0 || away < 0 || home > 3 || away > 3 || (home && away)) gaps.add(play);
+    }
+    score = play.score;
+  }
+  return gaps;
+}
+
+// Header can go final while the last valid play feed still stops in an earlier period.
+export function hasFinalPlay(plays, score) {
+  const last = plays.at(-1);
+  if (!last || periodNumber(last.period) < 4) return false;
+  if (last.type !== "EG" && !/^0?0:00$/.test(last.clock)) return false;
+  const recorded = lastScoringPlay(plays)?.score;
+  return !!recorded && (!score || (recorded[0] === score[0] && recorded[1] === score[1]));
+}
+
 /**
  * Header owns the final score. While the game is in progress, use the most advanced score any feed reports.
  * The feeds come through a CDN cache of varying age, and in the recorded games
@@ -39,14 +75,15 @@ export function currentPeriod(data) {
  */
 export function reconcileBox(box, score, period) {
   if (box?.length !== 2 || !score) return box;
-  // Without any reported period, the latest period with points takes the difference, or Q1 for a first basket.
-  const scored = periodColumns(box).filter(({ key }) => box.some((t) => (t.quarters[key] ?? 0) > 0));
-  const n = periodNumber(period) || (scored.at(-1)?.n ?? (score[0] + score[1] > 0 ? 1 : 0)),
-    key = n > 4 ? `Extra${n - 4}` : `Quarter${n}`;
+  const n = periodNumber(period);
+  const key = n > 4 ? `Extra${n - 4}` : `Quarter${n}`;
+  const columns = periodColumns(box);
+  const earlier = columns.filter(column => column.n < n);
+  const ahead = columns.some(column => column.n > n && box.some(team => team.quarters[column.key] > 0));
   const teams = box.map((t, i) => {
-    const others = Object.entries(t.quarters).reduce((sum, [k, v]) => (k === key ? sum : sum + v), 0);
-    const current = score[i] - others;
-    const quarters = n && current >= 0 && current !== t.quarters[key] ? { ...t.quarters, [key]: current } : t.quarters;
+    const known = !ahead && earlier.length === n - 1 && earlier.every(column => Number.isFinite(t.quarters[column.key]));
+    const current = known ? score[i] - earlier.reduce((sum, column) => sum + t.quarters[column.key], 0) : null;
+    const quarters = current !== null && current >= 0 && current !== t.quarters[key] ? { ...t.quarters, [key]: current } : t.quarters;
     if (quarters === t.quarters && t.totals.points === score[i]) return t;
     return { ...t, quarters, totals: { ...t.totals, points: score[i] } };
   });

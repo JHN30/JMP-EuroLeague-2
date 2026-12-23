@@ -1,6 +1,6 @@
 # Native Live game-night checks
 
-**42n, 23 December 2026.** Local checks passed on the 42n changes based on `live` at `7567d74`. Public streaming and real game-night behavior remain unverified. Keep the redirect until the separate cutover review. This guide does not authorize deployment or a second collector.
+**42o cutover candidate.** The normal Live and game addresses now use the native client in both builds. Hosted traffic has not been switched by this work. Public streaming and real game-night behavior remain unverified.
 
 ## Try a game without polling
 
@@ -27,15 +27,18 @@ node --import tsx scripts/check-live-storage.ts
 
 The built check loads the compiled Express router and hub with a controlled session on loopback. It waits for a real heartbeat. The storage command alone checks serialization and correction diffs. To repeat the database run, use a **fresh, disposable PostgreSQL cluster** bound to 127.0.0.1 with an empty postgres database, user `live_test`, password authentication and a port in 49152-65535. Set `LIVE_SCRATCH_PORT` and `LIVE_SCRATCH_PASSWORD` for that shell only. Rerun the storage command. Require the isolated migrations and idle checks in its output. Stop and dispose of the scratch cluster afterward. Never target the application database.
 
-With both local servers available, check that `GET http://localhost:3000/api/health` reports `target` equal to `local` before any browser run. From `frontend` run the following.
+With both local servers available, check that `GET http://localhost:3000/api/health` reports `target` equal to `local` before any browser run. Playwright sends `X-Disable-Live: 1` by default. The API rejects marked summary, detail and stream requests before looking up fixtures. Mocked responses and passive status checks still work. Use the matching backend revision even when reusing an existing server. From `frontend` run the following.
 
 ```sh
-npx playwright test live-native.spec.js live-fixtures.spec.js live.spec.js responsive.spec.js postseason-layout.spec.js --workers=4
+npx playwright test live-native.spec.js live-fixtures.spec.js live.spec.js responsive.spec.js postseason-layout.spec.js detail-back-links.spec.js back-link-scroll.spec.js --workers=4
+npm run test:browser -- --workers=4
 ```
 
 Review the screenshots under `frontend/test-results`. Verify focus after Back, keyboard selection, readable charts and missing-data messages, pinned score placement and that updates do not move focus. Check the build output under `frontend/dist/assets` for accidental Replay lab, Source health or recording content.
 
-## Observations on Windows, Node 24 and Chromium
+## 42n baseline on Windows, Node 24 and Chromium
+
+These measurements describe the earlier development preview based on `live` at `7567d74`, before the production route changed.
 
 - Build, scoped ESLint, focused TypeScript, client and backend checks passed. The five browser specs passed all 88 tests. The local master branch had no commits missing from live.
 - Two independent replays, invalid input, correction, rewind, source failure and recovery passed. A local 4,308-event E2026 game 66 recording reached 85-82. All eight analysis tabs were opened at 320, 640, 1024 and 1440px in both themes, without page overflow, uncaught errors or Live API requests. The browser still uses the site's ordinary season data.
@@ -70,11 +73,57 @@ The compiled router returned `Cache-Control: no-store, no-transform`, `text/even
 
 A separate smoke check used the compiled single-service Express entry and built browser assets with synthetic live state and local season responses. The public Live route ignored the replay query. Summary and detail bodies were 232 and 1978 bytes, respectively, for that small sample. The stream delivered separate frames and ended with zero listeners. Warehouse caching remains scoped to the seasons router. The local checks cannot establish edge cache behavior or production latency.
 
-## Pending before cutover
+## 42o local verification
+
+Tested the working changes on `feature/cutover` based on `live` at `27dbf30` on Windows with Node 24 and Chromium. Local `master` had no additional commits. No production traffic changed.
+
+- The root build, ESLint on changed frontend files, TypeScript on the live checks and the client, foundations, collector, API and storage commands above passed. The compiled frontend excluded the developer panels, recording loader and demo wake path. Isolated startup accepted absent or obsolete demo settings. Invalid or missing database, port and origin settings still failed validation.
+- The compiled Express entry served the built client on loopback without demo settings. The browser used local season responses and a controlled game in the native hub. Both retired paths returned 404 without demand. A card requested only a summary. Following it and reloading kept one game stream. A score of 21–18 advanced to 23–18 and corrected to 22–18. The published report replaced the scoreboard at the same address, retained Back to Live and left zero listeners. The hub went idle after the simulated grace period.
+- The separate built API check delivered an uncached snapshot, an incremental update, a heartbeat after 15 seconds and a new snapshot on reconnect. A disposable PostgreSQL run repeated the ownership, recovery, correction and cleanup checks. The two-game scenario issued one schedule request, fetched only Header for the unopened game, released its lease at idle and added no SQL or upstream calls for two renewal periods. This does not measure Neon billing.
+- Browser runs used the verified local development API. Live scenarios used controlled clocks and fixtures. Reviewed light and dark screenshots at 320, 640, 1024 and 1440px. No screen reader session, public edge test or real game-night observation was performed.
+- The full `npm run test:browser -- --workers=4` run had 486 passes and 12 failures. Six report cases lacked a default-season response in their mock. Two native game cases and the reduced-motion standings race timed out. After adding the missing mock response, all nine passed with unchanged assertions in a 153-test, three-worker rerun covering the seven specs above, all eleven specs importing `support/game-fixtures.js` and `standings-race-layout.spec.js`. This was the initial run, before independent review.
+- Three `player-career-layout.spec.js` failures remain open. Both an in-memory build of `27dbf30` and the cutover build showed an unavailable season for the tests' `/2025-26/players/TGB` and `/2025-26/players/006760` addresses. Both offered the Season by season tab under `/2025/players/`. The player tests and routes were left unchanged.
+
+### Review fixes after `b44cc36`
+
+- Reran `npm run test:browser -- --workers=4 --output=test-results/42o-after-review` with the local API and the browser opt-out enabled. Of 502 tests, 499 passed, including all 62 Live tests. Only the three player-career cases described above failed. The API check used an eligible synthetic game and verified that opted-out requests for cards, detail and events made no catalog reads, snapshot restores or collection calls. The browser check covered both fetch and EventSource.
+- The third-quarter regression kept a 45–42 score visible without inventing period points, runs, minutes tied or lineups. A known two-point gain stayed +2 through period filtering. Full history restored game flow and rotations. A retracted 85–82 final stayed corrected at 85–85 after expiry with storage both online and offline. The board's polite score announcement excluded the ticking clock. This was a DOM check.
+- The storage check distinguished missing counts from a reported zero. The disposable PostgreSQL run repeated recovery, ownership, correction and idle checks. No SQL or upstream work occurred during the two idle renewal intervals.
+
+## Switch and fallback
+
+**Local preparation only.** A local merge into `live` does not authorize a merge into `master`, a push, a hosted change or a deployment. Obtain separate approvals before carrying out the hosted steps below. Keep the demo recoverable until hosted delivery and a game night are accepted.
+
+### Before changing traffic
+
+- Record the intended native revision and the **actual last working redirect release** from deployment history, including its frontend, API, demo revision and required configuration. Keep rollback settings in the host's configuration store. Local `master` at `0b85fdd` contains the redirect handlers. Its deployment status is unknown. The 42n base also exposes native collection routes, so a redirect UI alone does not prove the native collector is disabled.
+- Verify that the target database has compatible `live` tables, migration history through `0005_correction_deadlines` in `backend/drizzle/live`, lease fencing and the required privileges. Confirm compatibility with any data the demo left behind. Missing or conflicting history blocks rollout. Do not initialize, drop or migrate a hosted schema as part of this rehearsal.
+- Confirm the Render service builds both apps, serves them with `npm start`, uses the public origin as `FRONTEND_URL`, serves the API on that same origin and checks `/api/health`. Check that the public edge bypasses caching and buffering on native Live routes. Preserve existing warehouse cache policy. The native release ignores the old demo variables. Retain the old release's required HTTPS `LIVE_URL` for fallback.
+- Choose a quiet window. Identify every process capable of polling, including direct demo sessions and overlapping deploy instances. Establish an approved way to prevent new work and restarts on the outgoing service. Verify that request logs, lease state and database activity can demonstrate the handover. Do not assume that the independent demo uses the native lease.
+
+### Transition order
+
+| Stage | Allowed upstream owner | Required evidence before advancing |
+| --- | --- | --- |
+| Existing redirect | Demo only | No native demand can reach an active collector. The previous revision and its configuration are recoverable. |
+| Drain demo | None after drain | Prevent new demo sessions and wake-ups. Stop its collection, let pending writes finish, verify upstream traffic has ceased and any lease has cleared. Keep it stopped even if an old tab retries. |
+| Deploy native | Native only, on demand | After separate deployment approval, verify the exact revision. No demo worker restarts. Health and unrelated pages leave collection idle. During a game there is one lease owner across instances. |
+| Accept or hold | Native only | Run the public and game-night checks below. Hold retirement until accepted. Stop on unexpected activity or failed handover. |
+
+If exclusivity cannot be proved, keep the incoming collector stopped. A healthy site or one process reporting idle is insufficient evidence about other instances. Old cached clients may still call the removed endpoints. Confirm they cannot restart the demo and retest navigation with a fresh page load.
+
+### Fallback after separate approval
+
+1. On upstream refusal, duplicate owners, recurring idle work, broken navigation, cached or buffered updates or incorrect report handover, end the exercise. Record the affected revision, game, timing and sanitized symptoms. Preserve warehouse data and temporary snapshots.
+2. Block new native demand, including requests from already-open clients. Drain streams and all native instances. Allow writes to finish and check that the lease is released, incoming work cannot restart it and polling has stopped. Keep the demo stopped throughout this transition.
+3. Restore the known working redirect frontend and API together with their saved configuration. Confirm that the restored version cannot start native collection. Only then enable the demo as sole collector. Verify the redirect's URL and wake checks, current-season navigation, theme, Back, quiet-day cards, ordinary game reports, health and cache behavior.
+4. If neither path is safe, keep collection stopped and investigate. Do not alternate collectors automatically. Removing hosted rollback settings or permanently retiring the demo requires a separate decision.
+
+## Pending public and game-night checks
 
 Run only with approval on an environment serving the native revision, with one active collector. Record revision, UTC times, viewer count, game IDs, observed headers, frame arrival times and resource deltas. Omit tokens, raw feed bodies and connection details.
 
-1. **Public path.** Confirm the revision on Render behind the public hostname. Keep browser caching enabled. Open Network, preserve the log and start with `/api/health` and `/api/live/collection`. Neither should start collection. With an eligible game, repeat a visible card read and open the game. Inspect `/api/live/games?season=YYYY&games=N`, `/api/live/games/YYYY/N` and its `/events` stream using the actual year and code. A manual detail read also creates demand.
+1. **Public path.** Confirm the revision on Render behind the public hostname. Keep browser caching enabled. Confirm desktop and mobile Live links stay on site, with no URL lookup, external redirect or wake request. Open Network, preserve the log and start with `/api/health` and `/api/live/collection`. Neither should start collection. With an eligible game, repeat a visible card read and open the game. Inspect `/api/live/games?season=YYYY&games=N`, `/api/live/games/YYYY/N` and its `/events` stream using the actual year and code. A manual detail read also creates demand.
 2. **Delivery.** Compare public and authorized origin observations. Confirm no live responses come from browser cache or an edge HIT, no growing Age, and ordinary warehouse caching remains intact. Check the SSE content type and origin buffering header. Observe a snapshot before the next update, advancing revision links and individual arrivals. Check heartbeat comments with an unbuffered client if the browser hides them. Disconnect and reconnect for a fresh snapshot. Batched delivery at close or cache reuse blocks cutover.
 3. **Real game.** Observe a quiet period, the opening five minutes before tip-off, concurrent games, a late join, breaks and a reconnect. Compare score-only and detail call counts, database reads, changed writes, lease renewals and process memory. Check for duplicate owners. Record actual schedule changes, missing data, overtime and corrections only if they occur. Keep unobserved cases pending.
 4. **Final and idle.** Verify corrections run at most once per source per two minutes and stop ten minutes after the confirmed final, or sooner when demand expires. Check the same game URL after warehouse publication. Close all test streams and tabs, including diagnostic clients. After the last heartbeat or disconnect and 60 seconds of grace, verify pending writes finished and the lease was released. With no other viewers, observe at least two renewal intervals without recurring live queries, cleanup or upstream polls.

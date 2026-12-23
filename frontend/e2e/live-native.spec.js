@@ -43,7 +43,7 @@ async function setup(page, games = []) {
     return route.fulfill({ json: { games: games.slice(offset, offset + limit),
       pagination: { offset, limit, total: games.length, hasMore: offset + limit < games.length } } });
   });
-  return { year, url: `/${year}/live?native=1`, requests };
+  return { year, url: `/${year}/live`, requests };
 }
 
 test("offline replay isolates viewers, seeks through a correction and validates local files", async ({ page, context }) => {
@@ -85,13 +85,27 @@ test("offline replay isolates viewers, seeks through a correction and validates 
   await expect(page.getByRole("link", { name: "Replay lab" })).toBeVisible();
 });
 
-test("preview canonicalizes the season without waking the demo or changing historical games", async ({ page }) => {
+test("Live canonicalizes the season without waking the demo or changing historical games", async ({ page }) => {
   const { year, url, requests } = await setup(page, [fixture(1, 60)]);
-  await page.goto(`/${year - 1}/live?native=1`);
+  await page.goto(`/${year - 1}/live`);
   await expect(page).toHaveURL(url);
   await expect(page.getByRole("heading", { name: "Live", exact: true })).toBeVisible();
-  await page.goto(`/${year - 1}/games/1?native=1`);
-  await expect(page).toHaveURL(/real-madrid-vs-olympiacos-1\?native=1$/);
+  await page.goto(`/${year - 1}/games/1`);
+  await expect(page).toHaveURL(/real-madrid-vs-olympiacos-1$/);
+  await expect(page.getByRole("link", { name: "Back to Games" }).first()).toBeVisible();
+  expect(requests).toEqual([]);
+});
+
+test("old preview bookmarks stay on site and preserve the requested game tab", async ({ page }) => {
+  await stubEvents(page);
+  const { year, url, requests } = await setup(page, [fixture(1, -10)]);
+  await serveScores(page, year, [view(1)]);
+  await page.goto(url + "?native=1");
+  await expect(card(page, 1)).toContainText("02:18");
+  await expect(card(page, 1)).toHaveAttribute("href", `/${year}/games/real-madrid-vs-olympiacos-1`);
+  await page.goto(`/${year}/games/1?native=1&tab=box-score`);
+  await expect(page.getByRole("tab", { name: "Box score", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect.poll(() => active(page)).toHaveLength(1);
   await expect(page.getByRole("link", { name: "Back to Games" }).first()).toBeVisible();
   expect(requests).toEqual([]);
 });
@@ -196,7 +210,7 @@ const active = page => page.evaluate(() => window.feeds.filter(f => !f.closed).m
 test("source health observes failure and recovery without changing demand", async ({ page }) => {
   await stubEvents(page);
   const { url, requests } = await setup(page);
-  await page.goto(url + "&replay=1");
+  await page.goto(url + "?replay=1");
   const toggle = page.getByText("Source health", { exact: true });
   await toggle.click();
   const header = page.getByRole("region", { name: "Header", exact: true });
@@ -232,7 +246,7 @@ test("open, correct, reload and leave a game at its canonical address", async ({
   await page.goto(url);
   await expect(card(page, 11)).toContainText("02:18");
   await card(page, 11).click();
-  const address = `/${year}/games/real-madrid-vs-olympiacos-11?native=1`;
+  const address = `/${year}/games/real-madrid-vs-olympiacos-11`;
   await expect(page).toHaveURL(address);
   const endpoint = api + `/live/games/${year}/11/events`;
   await expect.poll(() => active(page)).toEqual([endpoint]);
@@ -260,9 +274,9 @@ test("open, correct, reload and leave a game at its canonical address", async ({
 test("direct entry waits for the opening and survives an unavailable feed", async ({ page }) => {
   await stubEvents(page);
   const { year } = await setup(page, [fixture(9, 10)]);
-  await page.goto(`/${year}/games/9?native=1`);
+  await page.goto(`/${year}/games/9`);
   await expect(board(page)).toContainText("Upcoming");
-  await expect(page).toHaveURL(/real-madrid-vs-olympiacos-9\?native=1$/);
+  await expect(page).toHaveURL(/real-madrid-vs-olympiacos-9$/);
   expect(await active(page)).toEqual([]);
   await page.clock.setFixedTime(new Date(Date.parse(now) + 300_000));
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
@@ -279,7 +293,7 @@ test("postponed, cancelled and unknown games never subscribe", async ({ page }) 
     fixture(6, -1, { status: "postponed" }), fixture(7, -1, { status: "cancelled" }),
   ]);
   for (const [id, label] of [[6, "Postponed"], [7, "Cancelled"], [8, "Game not found."]]) {
-    await page.goto(`/${year}/games/${id}?native=1`);
+    await page.goto(`/${year}/games/${id}`);
     await expect(page.getByText(label, { exact: true })).toBeVisible();
     expect(await active(page)).toEqual([]);
   }
@@ -323,13 +337,13 @@ test("compact score follows the shared stream and returns keyboard focus", async
   await page.setViewportSize({ width: 390, height: 700 });
   await stubEvents(page);
   const { year } = await setup(page, [fixture(2, -90)]);
-  await page.goto(`/${year}/games/2?native=1`);
+  await page.goto(`/${year}/games/2`);
   await expect.poll(() => active(page)).toHaveLength(1);
   await send(page, year, view(2));
   const mini = page.getByRole("button", { name: /Back to the scoreboard/ });
   await expect(mini).toHaveCount(0);
   // The canonical path change scrolls to the top. Wait for it and the score before scrolling away.
-  await expect(page).toHaveURL(/real-madrid-vs-olympiacos-2\?native=1$/);
+  await expect(page).toHaveURL(/real-madrid-vs-olympiacos-2$/);
   await expect(board(page)).toContainText("85–82");
   // Keep the scroll distance stable across the desktop and mobile layouts.
   await page.addStyleTag({ content: "#main-content { min-height: 2200px; }" });
@@ -358,7 +372,7 @@ for (const theme of ["dark-euroleague", "light-euroleague"]) {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.addInitScript(value => localStorage.setItem("euroleague-theme", value), theme);
     const { url, requests } = await setup(page);
-    await page.goto(url + "&replay=1");
+    await page.goto(url + "?replay=1");
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
     const tip = page.getByRole("button", { name: "Tip-off" });
     await tip.focus();
@@ -383,7 +397,7 @@ for (const theme of ["dark-euroleague", "light-euroleague"]) {
     expect(requests).toEqual([]);
   });
 
-  test(`responsive preview in ${theme}`, async ({ page }, testInfo) => {
+  test(`responsive Live in ${theme}`, async ({ page }, testInfo) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.addInitScript(value => localStorage.setItem("euroleague-theme", value), theme);
     await stubEvents(page);
@@ -432,7 +446,7 @@ test("later schedule pages include published results and schedule changes withou
   expect(requests).toEqual([]);
 });
 
-test("published game uses the normal report with a route back to the preview", async ({ page }) => {
+test("direct published game keeps the normal report and Games return", async ({ page }) => {
   const { seasonCode } = await (await page.request.get(api + "/seasons/default")).json();
   const year = seasonCode.slice(-4);
   const { games } = await (await page.request.get(api + `/seasons/${year}/games?status=played&limit=1`)).json();
@@ -444,16 +458,16 @@ test("published game uses the normal report with a route back to the preview", a
     return route.fulfill({ status: 503 });
   });
   await page.route(/^https?:\/\/(?!localhost:)/, route => route.abort());
-  await page.goto(`/${year}/games/${games[0].gameCode}?native=1`);
+  await page.goto(`/${year}/games/${games[0].gameCode}`);
   await expect(page.getByRole("tab", { name: "Box score" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Back to Live" }).first()).toHaveAttribute("href", `/${year}/live?native=1`);
+  await expect(page.getByRole("link", { name: "Back to Games" }).first()).toHaveAttribute("href", new RegExp(`/${year}/games[?].*round=`));
   await expect(board(page)).toHaveCount(0);
   expect(await active(page)).toEqual([]);
   expect(calls).toEqual([]);
 });
 
 for (const width of [390, 1024]) {
-  test(`Live navigation opens the native preview at ${width}px`, async ({ page }) => {
+  test(`Live navigation opens the native list at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 850 });
     const { year, url, requests } = await setup(page, [fixture(1, 60)]);
     await page.goto(`/${year}/home`);
@@ -497,7 +511,7 @@ function analysisData() {
 async function openAnalysis(page, tab = "dashboard", data = analysisData()) {
   await stubEvents(page);
   const { year } = await setup(page, [fixture(1, -60)]);
-  await page.goto(`/${year}/games/1?native=1&tab=${tab}`);
+  await page.goto(`/${year}/games/1?tab=${tab}`);
   await expect.poll(() => active(page)).toHaveLength(1);
   await send(page, year, view(1, { data, score: data.header?.score ?? [2, 0], period: data.header?.period ?? "Q1" }));
   return year;
@@ -506,7 +520,7 @@ async function openAnalysis(page, tab = "dashboard", data = analysisData()) {
 test("native overview counts down without live demand before the window", async ({ page }) => {
   await stubEvents(page);
   const { year } = await setup(page, [fixture(1, 60)]);
-  await page.goto(`/${year}/games/1?native=1&tab=overview`);
+  await page.goto(`/${year}/games/1?tab=overview`);
   await expect(page.getByTestId("overview-result")).toBeVisible();
   expect(await active(page)).toHaveLength(0);
 });
@@ -523,6 +537,54 @@ test("native overview shows the starting five, facts and quarter scores on one s
   expect(await active(page)).toHaveLength(1);
 });
 
+test("empty plays keep timeout totals and game fouls until breakdowns arrive", async ({ page }) => {
+  const data = analysisData();
+  Object.assign(data.header, { period: "Q3", score: [50, 45], timeouts: [2, 1], fouls: [13, 12] });
+  data.playbyplay = { actualPeriod: 3, plays: [] };
+  const year = await openAnalysis(page, "overview", data);
+  const panel = page.getByTestId("overview");
+  const timeouts = panel.locator("dt").filter({ hasText: /^Timeouts$/ }).locator("+ dd");
+  await expect(timeouts).toHaveText(["2", "1"]);
+  await expect(panel.getByTestId("team-incidents")).toHaveText(["13 total", "12 total"]);
+  data.header.timeouts = [0, null];
+  await send(page, year, view(1, { revision: 2, data, period: "Q3", score: data.header.score }), 1);
+  await expect(timeouts).toHaveText(["0", "–"]);
+
+  const updated = analysisData();
+  updated.playbyplay.plays.push({ ...updated.playbyplay.plays[0], type: "TOUT", id: "2", order: 2, score: null });
+  updated.header.timeouts = [1, 0];
+  await send(page, year, view(1, { revision: 3, data: updated, period: "Q1", score: updated.header.score }), 2);
+  await expect(panel.getByTestId("overview-timeouts").first()).toContainText("1st half 1/2");
+});
+
+test("unattributed shots count once for the team and stay out of player filters", async ({ page }) => {
+  const data = analysisData();
+  data.points.push({ ...data.points[0], id: "2", player: "", minute: 11, action: "3FGM", points: 3 });
+  data.playbyplay.plays = [];
+  const year = await openAnalysis(page, "shooting", data);
+  const panel = page.getByTestId("shooting-tab");
+  const list = panel.getByTestId("shooter-list");
+  const team = list.getByRole("button", { name: /All players/ });
+  await expect(team).toContainText("2/2");
+  const player = list.getByTestId("shooter");
+  await expect(player).toHaveCount(1);
+  await expect(player).toContainText("1/1");
+  await player.click();
+  await expect(player).toHaveAttribute("aria-pressed", "true");
+  const ft = panel.getByTestId("team-shooting").first().locator('[data-stat="FT"]');
+  await expect(ft).toHaveText("-");
+  await panel.getByTestId("shooting-periods").getByText("Q2").click();
+  await expect(team).toContainText("1/1");
+  await expect(player).toContainText("0/0");
+  await team.click();
+  await expect(team).toHaveAttribute("aria-pressed", "true");
+  await expect(ft).toHaveText("-");
+  const [basket] = analysisData().playbyplay.plays;
+  data.playbyplay.plays = [basket, { ...basket, id: "2", order: 2, period: "Q2", type: "FTM", score: [3, 0] }];
+  await send(page, year, view(1, { revision: 2, data, period: "Q2", score: [3, 0] }), 1);
+  await expect(ft).toContainText("1-1");
+});
+
 test("native dashboard links, chart and shot controls work on a phone", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 780 });
   await openAnalysis(page);
@@ -534,7 +596,7 @@ test("native dashboard links, chart and shot controls work on a phone", async ({
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
   await dashboard.getByRole("button", { name: "Open Overview" }).click();
   await expect(page.getByTestId("starting-five")).toHaveCount(2);
-  await expect(page).toHaveURL(/native=1&tab=overview/);
+  await expect(page).toHaveURL(/[?]tab=overview/);
   expect(await active(page)).toHaveLength(1);
 });
 
@@ -558,6 +620,31 @@ test("native box score shows changes, foul trouble, both teams and advanced tota
   await page.getByRole("button", { name: "OLY", exact: true }).click();
   await expect(page.getByRole("table", { name: "Olympiacos box score" })).toBeVisible();
   expect(await active(page)).toHaveLength(1);
+});
+
+test("advanced usage waits for team and player minutes and distinguishes zero possessions", async ({ page }) => {
+  const data = analysisData();
+  const { players, totals } = data.boxscore[0];
+  totals.minutes = "—";
+  totals.two = "1/10";
+  players[0].two = "1/2";
+  players[0].minutes = "05:00";
+  players[1].minutes = "05:00";
+  players[2].minutes = "—";
+  players[3].minutes = "00:00";
+  players[4].minutes = "00:75";
+  const year = await openAnalysis(page, "box-score", data);
+  await page.getByRole("button", { name: "Advanced", exact: true }).click();
+  const table = page.getByRole("table", { name: "Real Madrid box score" });
+  const index = await table.getByText("USG%", { exact: true }).evaluate(el => el.closest("th").cellIndex);
+  const usage = i => table.locator("tbody tr").nth(i).locator("td").nth(index);
+  await expect(usage(0)).toHaveText("-");
+  await expect(usage(1)).toHaveText("-");
+  totals.minutes = "25:00";
+  await send(page, year, view(1, { data, revision: 2 }), 1);
+  await expect(usage(0)).toHaveText("20.0");
+  await expect(usage(1)).toHaveText("0.0");
+  for (const i of [2, 3, 4]) await expect(usage(i)).toHaveText("-");
 });
 
 test("native comparison distinguishes missing feeds from reported zeroes", async ({ page }) => {
@@ -592,6 +679,81 @@ function flowData() {
   return data;
 }
 
+test("play sides use fixture codes before Header and leave unmatched clubs neutral", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 830 });
+  const data = flowData();
+  const header = data.header;
+  delete data.header;
+  const year = await openAnalysis(page, "play-by-play", data);
+  await page.getByTestId("pbp-filters-button").click();
+  await page.getByTestId("pbp-show-select").selectOption("All");
+  const rows = page.getByTestId("pbp-row");
+  const checkSides = async () => {
+    await expect(rows).toHaveCount(3);
+    await expect(rows.nth(0)).toHaveAttribute("data-side", "home");
+    await expect(rows.nth(1)).toHaveAttribute("data-side", "away");
+    await expect(rows.nth(2)).toHaveAttribute("data-side", "home");
+  };
+  await checkSides();
+  await expect(page.getByTestId("pbp-chip")).toHaveText(["RMB", "OLY", "RMB"]);
+  data.header = { ...header, homeCode: "", awayCode: "", tvCodes: ["MAD", "OLY"] };
+  await send(page, year, view(1, { data, revision: 2, score: header.score }), 1);
+  await expect(page.getByTestId("pbp-chip")).toHaveText(["MAD", "OLY", "MAD"]);
+  await checkSides();
+  await page.getByTestId("pbp-team-select").selectOption("RMB");
+  await expect(rows).toHaveCount(2);
+  await page.getByTestId("pbp-team-select").selectOption("");
+  data.header = header;
+  await send(page, year, view(1, { data, revision: 3, score: header.score }), 2);
+  await expect(page.getByTestId("pbp-chip")).toHaveText(["RMB", "OLY", "RMB"]);
+  await checkSides();
+  data.playbyplay.plays[1].team = "UNK";
+  await send(page, year, view(1, { data, revision: 4, score: header.score }), 3);
+  await expect(rows.nth(1)).toHaveAttribute("data-side", "game");
+  await expect(rows.nth(1)).toContainText("UNK");
+});
+
+test("untimed scoring waits for the clock in game flow and rotations only", async ({ page }) => {
+  const data = flowData();
+  const second = data.playbyplay.plays[1];
+  second.clock = "";
+  const year = await openAnalysis(page, "game-flow", data);
+  await expect(page.getByText("Waiting for scoring play times.")).toBeVisible();
+  await expect(page.getByTestId("flow-strip")).toHaveCount(0);
+  await page.getByRole("tab", { name: "Rotations" }).click();
+  await expect(page.getByText("Waiting for scoring and substitution times.")).toBeVisible();
+  await expect(page.getByTestId("stint")).toHaveCount(0);
+  second.clock = "09:22";
+  await send(page, year, view(1, { data, revision: 2, period: "Q2", score: data.header.score }), 1);
+  await expect(page.getByTestId("stint").first()).toBeVisible();
+  await page.getByRole("tab", { name: "Game flow" }).click();
+  await expect(page.getByTestId("flow-strip")).toContainText("3-0");
+});
+
+test("a missing basket cannot give three points to a later free throw", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 830 });
+  const data = analysisData();
+  const first = data.playbyplay.plays[0];
+  const two = { ...first, period: "Q2", id: "2", order: 2, score: [4, 0] };
+  const free = { ...two, id: "3", order: 3, clock: "09:10", type: "FTM", score: [5, 0] };
+  data.header.period = "Q2";
+  data.header.score = free.score;
+  data.playbyplay = { actualPeriod: 2, plays: [first, free] };
+  const year = await openAnalysis(page, "play-by-play", data);
+  await page.getByTestId("pbp-filters-button").click();
+  await page.getByTestId("pbp-show-select").selectOption("All");
+  const row = page.getByTestId("pbp-row").first();
+  await expect(row).toContainText("5–0");
+  await expect(row).not.toContainText("+3");
+  await expect(row).not.toContainText("5–0 run");
+  await expect(page.getByText(/Some plays are missing/)).toBeVisible();
+  data.playbyplay.plays = [first, two, free];
+  await send(page, year, view(1, { data, revision: 2, period: "Q2", score: free.score }), 1);
+  await expect(row).toContainText("+1");
+  await expect(row).toContainText("5–0 run");
+  await expect(page.getByText(/Some plays are missing/)).toHaveCount(0);
+});
+
 test("native play-by-play combines filters and puts corrected events in their period", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 830 });
   const data = flowData();
@@ -618,9 +780,95 @@ test("native play-by-play combines filters and puts corrected events in their pe
   expect(await active(page)).toHaveLength(1);
 });
 
+test("late join keeps the cumulative score, filters real gains and restores full history", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 830 });
+  const data = analysisData();
+  const first = { ...data.playbyplay.plays[0], id: "q3", period: "Q3", clock: "08:00", score: [45, 42] };
+  data.playbyplay = { actualPeriod: 3, plays: [first] };
+  data.header.period = "Q3";
+  data.header.score = first.score;
+  for (const team of data.boxscore) team.quarters = {};
+  const year = await openAnalysis(page, "play-by-play", data);
+  await expect(board(page)).toContainText("45–42");
+  await expect(page.getByText(/Some plays are missing/)).toBeVisible();
+  await page.getByTestId("pbp-filters-button").click();
+  await page.getByTestId("pbp-show-select").selectOption("All");
+  const rows = page.getByTestId("pbp-row");
+  await expect(rows).toHaveCount(1);
+  await expect(rows).not.toContainText("45–0 run");
+  await expect(page.getByTestId("pbp-period")).toContainText("Period score unavailable");
+  await expect(page.getByTestId("pbp-period")).toContainText("Score now 45–42");
+  const previous = { ...first, id: "q2", period: "Q2", clock: "00:02", score: [43, 42] };
+  data.playbyplay.plays = [previous, first];
+  await send(page, year, view(1, { revision: 2, score: first.score, data }), 1);
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toContainText("+2");
+  await page.getByTestId("pbp-period-select").selectOption("Q3");
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText("+2");
+  await expect(rows).not.toContainText("45–0 run");
+  await page.getByRole("tab", { name: "Game flow" }).click();
+  await expect(page.getByText("Game flow needs the earlier plays.")).toBeVisible();
+  await expect(page.getByTestId("flow-strip")).toHaveCount(0);
+  await page.getByRole("tab", { name: "Rotations" }).click();
+  await expect(page.getByTestId("rotations")).toBeVisible();
+  await expect(page.getByTestId("stint")).toHaveCount(0);
+  const full = flowData();
+  full.playbyplay.plays.push({ ...first, score: [6, 3] });
+  full.playbyplay.actualPeriod = 3;
+  full.header.period = "Q3";
+  full.header.score = [6, 3];
+  await send(page, year, view(1, { revision: 3, data: full, score: [6, 3] }), 2);
+  await expect(page.getByText(/Some plays are missing/)).toHaveCount(0);
+  await expect(page.getByTestId("stint").first()).toBeVisible();
+  await page.getByRole("tab", { name: "Game flow" }).click();
+  await expect(page.getByTestId("lead-tracker")).toBeVisible();
+});
+
+test("the lead tracker needs both scores for a period", async ({ page }) => {
+  const data = flowData();
+  for (const team of data.boxscore) team.quarters = {};
+  const year = await openAnalysis(page, "game-flow", data);
+  const periods = page.getByTestId("period-score");
+  await expect(page.getByTestId("lead-tracker")).toBeVisible();
+  await expect(periods).toHaveCount(0);
+  data.boxscore[0].quarters.Quarter1 = 2;
+  await send(page, year, view(1, { revision: 2, data, score: [4, 3], period: "Q2", clock: "08:52" }), 1);
+  await expect(board(page)).toContainText("08:52");
+  await expect(periods).toHaveCount(0);
+  data.boxscore[1].quarters.Quarter1 = 0;
+  await send(page, year, view(1, { revision: 3, data, score: [4, 3], period: "Q2" }), 2);
+  await expect(periods).toHaveText(["2-0", "2-3"]);
+});
+
+test("a final score waits for the last plays before extending rotations and game flow", async ({ page }) => {
+  const data = analysisData();
+  const year = await openAnalysis(page, "game-flow", data);
+  await expect(page.getByTestId("lead-tracker")).toBeVisible();
+  const final = { phase: "final", score: [6, 3], period: "Q4", clock: "00:00" };
+  Object.assign(data.header, { ...final, live: false });
+  await send(page, year, view(1, { ...final, data, revision: 2, sources: { playbyplay: { status: "error" } } }), 1);
+  await expect(board(page)).toContainText("6–3");
+  await expect(page.getByText("Waiting for complete play-by-play.")).toBeVisible();
+  await expect(page.getByTestId("lead-tracker")).toHaveCount(0);
+  await page.getByRole("tab", { name: "Rotations" }).click();
+  await expect(page.getByTestId("rotations")).toBeVisible();
+  await expect(page.getByTestId("stint")).toHaveCount(0);
+  const plays = flowData().playbyplay.plays;
+  plays.push({ ...plays[0], period: "Q3", id: "4", order: 4, score: final.score },
+    { ...plays[0], period: "Q4", id: "5", order: 5, type: "EG", clock: "00:00", score: null, team: "" });
+  data.playbyplay = { plays, actualPeriod: 4, ended: true };
+  await send(page, year, view(1, { ...final, data, revision: 3 }), 2);
+  await expect(page.getByTestId("stint").first()).toBeVisible();
+  await page.getByRole("tab", { name: "Game flow" }).click();
+  await expect(page.getByTestId("lead-tracker")).toBeVisible();
+  await expect(board(page)).toContainText("6–3");
+});
+
 test("native game flow tracks runs, lead changes and corrected overtime across tabs", async ({ page }) => {
   const data = flowData();
   const plays = data.playbyplay.plays;
+  plays.push({ ...plays[0], id: "3-buzzer", order: 3, type: "EP", period: "Q3", team: "", clock: "00:00", score: null });
   plays.push({ ...plays[1], id: "4", order: 4, type: "FTM", period: "Q4", clock: "00:03", score: [4, 4] });
   plays.push({ ...plays[0], id: "5", order: 5, period: "OT1", clock: "04:40", score: [6, 4] });
   data.header.period = "OT1";
@@ -708,7 +956,7 @@ test("native retained final survives midnight and reload, then accepts a correct
     return route.fulfill({ json: { ...view(1, { score, done: true, phase: "final" }),
       key: `E${year}:1`, data: analysisData(), sources: {} } });
   });
-  await page.goto(`/${year}/games/1?native=1&tab=box-score`);
+  await page.goto(`/${year}/games/1?tab=box-score`);
   await expect(board(page)).toContainText("85–82");
   await expect(page.getByTestId("box-table").first()).toBeVisible();
   await expect(page.getByText(/Awaiting the published report/)).toBeVisible();
@@ -723,13 +971,13 @@ test("native retained final survives midnight and reload, then accepts a correct
 test("native missing and expired snapshots do not start live collection or show a fake final", async ({ page }) => {
   await stubEvents(page);
   const { year, requests } = await setup(page, [fixture(2, -600), fixture(3, -8 * 1440)]);
-  await page.goto(`/${year}/games/2?native=1`);
+  await page.goto(`/${year}/games/2`);
   await expect(page.getByText("Could not load the saved game.")).toBeVisible();
   await page.route(`**/api/live/games/${year}/2`, route => route.fulfill({ status: 404 }));
   await page.getByRole("button", { name: "Retry saved game" }).click();
   await expect(page.getByText(/No saved result/)).toBeVisible();
   await expect(board(page)).not.toContainText("0–0");
-  await page.goto(`/${year}/games/3?native=1`);
+  await page.goto(`/${year}/games/3`);
   await expect(page.getByText(/No saved result/)).toBeVisible();
   expect(requests).toHaveLength(1);
   expect(await active(page)).toEqual([]);
@@ -756,9 +1004,9 @@ test("native game holds a corrected final through refresh failure and hands its 
   await page.route("**/api" + path, route => stage === "failed"
     ? route.fulfill({ status: 503 })
     : route.fulfill({ json: stage === "published" ? report : { game: preview } }));
-  await page.goto(`/${year}/games/${code}?native=1&tab=box-score`);
+  await page.goto(`/${year}/games/${code}?tab=box-score`);
   await expect.poll(() => active(page)).toHaveLength(1);
-  await expect(page).toHaveURL(/-\d+\?native=1&tab=box-score$/);
+  await expect(page).toHaveURL(/-\d+\?tab=box-score$/);
   const address = page.url();
   await send(page, year, view(code, { phase: "final", score: [85, 82] }));
   await expect(board(page)).toContainText("85–82");
@@ -790,7 +1038,7 @@ test("native cached preview rechecks publication on re-entry before subscribing"
   await page.route("**/api/seasons/*/games?*", route => route.fulfill({ json: {
     games: [upcoming], pagination: { offset: 0, limit: 100, total: 1, hasMore: false },
   } }));
-  await page.goto(`/${year}/live?native=1`);
+  await page.goto(`/${year}/live`);
   await card(page, preview.gameCode).click();
   await expect(page.getByText("This game hasn't been played yet")).toBeVisible();
   await page.getByRole("link", { name: "Back to Live" }).first().click();
@@ -802,10 +1050,38 @@ test("native cached preview rechecks publication on re-entry before subscribing"
   expect(await page.evaluate(() => window.feeds.length)).toBe(0);
 });
 
+for (const saved of [true, false]) {
+  test(`withdrawn final stays withdrawn at expiry with archive ${saved ? "available" : "offline"}`, async ({ page }) => {
+    await stubEvents(page);
+    const { year } = await setup(page, [fixture(1, -369)]);
+    const validAt = new Date(Date.parse(now) + 15_000).toISOString();
+    const resumed = view(1, { revision: 2, score: [85, 85], validAt, period: "OT1" });
+    if (saved) await page.route(`**/api/live/games/${year}/1`, route => route.fulfill({
+      json: { ...resumed, key: `E${year}:1`, done: true, data: {}, sources: {} },
+    }));
+    await page.goto(`/${year}/games/1`);
+    await expect.poll(() => active(page)).toHaveLength(1);
+    await send(page, year, view(1, { phase: "final" }));
+    const score = board(page).locator('[aria-live="polite"][aria-atomic="true"]');
+    await expect(score).toHaveText("85–82");
+    await send(page, year, resumed, 1);
+    await expect(score).toHaveText("85–85");
+    await send(page, year, { ...resumed, revision: 3, clock: "01:01" }, 2);
+    await expect(board(page)).toContainText("01:01");
+    await expect(score).toHaveText("85–85");
+    await page.clock.setFixedTime(new Date(Date.parse(now) + 2 * 60_000));
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await expect(page.getByText(saved ? /Last recorded score/ : /Could not load the saved game/)).toBeVisible();
+    await expect(score).toHaveText("85–85");
+    await expect(board(page).getByText("Final", { exact: true })).toHaveCount(0);
+    await expect.poll(() => active(page)).toEqual([]);
+  });
+}
+
 test("native final stays visible when the open game ages out and storage is unavailable", async ({ page }) => {
   await stubEvents(page);
   const { year } = await setup(page, [fixture(1, -369)]);
-  await page.goto(`/${year}/games/1?native=1&tab=box-score`);
+  await page.goto(`/${year}/games/1?tab=box-score`);
   await expect.poll(() => active(page)).toHaveLength(1);
   await send(page, year, view(1, { done: true, phase: "final", data: analysisData() }));
   await expect(board(page)).toContainText("85–82");

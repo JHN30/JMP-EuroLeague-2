@@ -5,6 +5,7 @@ import { playerName } from "../lib/events.js";
 import {
   areaRows,
   chartShots,
+  fieldGoalCounts,
   freeThrows,
   playContext,
   playerShooting,
@@ -33,18 +34,6 @@ const shootingViews = ["Zones", "Chart"];
 const tones = ["text-primary", "text-secondary"];
 
 const ratio = ({ made, attempted }) => (attempted ? `${Math.round((100 * made) / attempted)}%` : "-");
-const total = (list) =>
-  list.reduce(
-    (n, s) => ({
-      made: n.made + s.made,
-      attempted: n.attempted + s.attempted,
-      three: {
-        made: n.three.made + s.three.made,
-        attempted: n.three.attempted + s.three.attempted,
-      },
-    }),
-    { made: 0, attempted: 0, three: { made: 0, attempted: 0 } },
-  );
 
 /**
  * One team's shooters as a small table: name, FG, FG %, and 3PT. The first row is the team ("All players"); every row is
@@ -54,6 +43,7 @@ function ShooterTable({
   side,
   code,
   list,
+  total,
   chosen,
   onChoose,
 }) {
@@ -83,7 +73,7 @@ function ShooterTable({
       </div>
       <button type="button" className={`${row} font-semibold ${tones[side]}`} aria-pressed={!chosen} onClick={() => onChoose(null)}>
         <span className="truncate">{code} · All players</span>
-        {cells(total(list))}
+        {cells(total)}
       </button>
       {list.map((s) => (
         <button
@@ -158,7 +148,8 @@ export function Shooting({ game, view, onView }) {
     });
 
   const chosen = codes.map((code, i) => selectShots(fieldGoals, code, period, players[i]));
-  const byPeriod = codes.map((code) => selectShots(fieldGoals, code, period, null).filter(hasLocation));
+  const teamShots = codes.map((code) => selectShots(fieldGoals, code, period, null));
+  const byPeriod = teamShots.map((shots) => shots.filter(hasLocation));
   const centreLists = codes.map((code) => shooters(fieldGoals, code, period));
   const markers = chosen.map((shots) => (h ? chartShots(shots, h) : []));
   const picked = view === "Chart" ? markers.flat().find((m) => m.id === own.shot) : undefined;
@@ -207,7 +198,7 @@ export function Shooting({ game, view, onView }) {
             period || players[i]
               ? {
                   ...shootingFigures(chosen[i]),
-                  ft: game.data.playbyplay ? freeThrows(game.data.playbyplay.plays, codes[i], period, players[i]) : "-",
+                  ft: game.data.playbyplay?.plays.length ? freeThrows(game.data.playbyplay.plays, codes[i], period, players[i]) : "-",
                 }
               : undefined
           }
@@ -247,8 +238,6 @@ export function Shooting({ game, view, onView }) {
       </div>
     </div>
   );
-
-  const periodShots = codes.map((code) => selectShots(fieldGoals, code, period, null));
 
   return (
     <div className="grid gap-4 lg:grid-cols-2" data-testid="shooting-tab">
@@ -296,6 +285,7 @@ export function Shooting({ game, view, onView }) {
                     side={team}
                     code={teams[team]}
                     list={centreLists[team]}
+                    total={fieldGoalCounts(teamShots[team])}
                     chosen={players[team]}
                     onChoose={(p) => choosePlayer(team, p)}
                   />
@@ -318,7 +308,7 @@ export function Shooting({ game, view, onView }) {
           <TeamSwitch teams={teams} team={team} onTeam={(t) => update({ team: t })} className="sm:hidden" />
           <ZoneComparison groups={zoneComparison(byPeriod[0], byPeriod[1])} teams={teams} team={team} />
           <QuarterShooting rows={quarterShooting(fieldGoals, codes)} teams={teams} team={team} />
-          <PlayContext rows={playContext(periodShots.flat(), codes)} teams={teams} team={team} />
+          <PlayContext rows={playContext(teamShots.flat(), codes)} teams={teams} team={team} />
           <PlayersShooting
             lists={codes.map((code) => playerShooting(fieldGoals, code, period))}
             teams={teams}

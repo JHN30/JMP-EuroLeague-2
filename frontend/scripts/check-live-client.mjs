@@ -4,6 +4,111 @@ import { confirmedInRound, fixtureStatus } from "../src/live/fixtureStatus.js";
 import { createLiveClient } from "../src/live/client.js";
 import { gameKey, readScores, validView } from "../src/live/scores.js";
 
+import { gameFlow, gameSpan } from "../src/live/lib/flow.js";
+import { periodDividers, pbpRows } from "../src/live/lib/pbp.js";
+import { quartersWon } from "../src/live/lib/comparison.js";
+import { periodScore, runningScores } from "../src/live/lib/quarters.js";
+import { hasFinalPlay, reconcileBox } from "../src/live/lib/scoring.js";
+import { rotations } from "../src/live/lib/rotations.js";
+
+{
+  const first = { id: "1", period: "Q1", clock: "00:02", score: [2, 0], team: "A", player: "One", type: "2FGM", description: "" };
+  const basket = { ...first, id: "2", period: "Q2", clock: "09:55", score: null };
+  const free = { ...basket, id: "3", type: "FTM", clock: "09:40", score: [5, 0] };
+  const plays = [first, basket, free];
+  const gains = () => pbpRows(plays, []).map(row => row.gained);
+  assert.deepEqual(periodDividers([first, basket])[1], { period: "Q2", points: null, end: null, ended: false });
+  assert.equal(periodDividers(plays)[1].points, null);
+  assert.deepEqual(periodDividers(plays)[1].end, [5, 0]);
+  assert.deepEqual(gains(), [2, 0, 0]);
+  assert.equal(gameFlow(plays, false), null);
+  plays.push({ ...free, id: "4", score: [6, 0] });
+  assert.deepEqual(gains(), [2, 0, 0, 1]);
+  basket.score = [4, 0];
+  assert.deepEqual(gains(), [2, 2, 1, 1]);
+  assert.deepEqual(periodDividers(plays)[1].points, [4, 0]);
+  assert.ok(gameFlow(plays, false));
+  // If the basket row is omitted entirely, a free throw still cannot add three.
+  const omitted = [first, free];
+  assert.equal(gameFlow(omitted, false), null);
+  assert.deepEqual(periodDividers(omitted)[1].end, [5, 0]);
+  assert.equal(periodDividers(omitted)[1].points, null);
+  const row = pbpRows(omitted, []).at(-1);
+  assert.equal(row.gained, 0);
+  assert.deepEqual(row.tags, []);
+  omitted.splice(1, 0, basket);
+  assert.deepEqual(pbpRows(omitted, []).map(r => r.gained), [2, 2, 1]);
+  assert.equal(gameFlow(omitted, false).runs[0].size, 5);
+}
+
+{
+  const first = { id: "1", period: "Q1", clock: "09:52", score: [2, 0], team: "A", player: "One", playerId: "1", type: "2FGM", description: "" };
+  const tie = { ...first, id: "2", team: "B", player: "Two", playerId: "2", clock: "", score: [2, 2] };
+  const third = { ...first, id: "3", clock: "09:30", type: "3FGM", score: [5, 2] };
+  const plays = [first, tie, third];
+  const box = ["1", "2"].map(id => ({ players: [{ id, name: id, starter: true, minutes: "00:30" }] }));
+  const stints = () => rotations(box, plays, ["A", "B"], false);
+  for (const clock of ["", "09:65", "10:01", "invalid"]) {
+    tie.clock = clock;
+    assert.equal(gameFlow(plays, false), null);
+    assert.deepEqual(stints(), []);
+    assert.deepEqual(pbpRows(plays, []).map(row => row.gained), [2, 2, 3]);
+  }
+  tie.clock = "09:40";
+  const flow = gameFlow(plays, false);
+  assert.equal(flow.runs[0].size, 3);
+  assert.equal(flow.leading.home, 12);
+  assert.equal(stints().length, 2);
+  const out = { ...first, id: "4", type: "OUT", score: null, clock: "" };
+  plays.push(out);
+  assert.deepEqual(stints(), []);
+  assert.equal(gameFlow(plays, false).runs[0].size, 3);
+  out.clock = "09:25";
+  assert.equal(stints()[0].players[0].seconds, 35);
+}
+
+{
+  const basket = { id: "q3", period: "Q3", clock: "08:00", score: [45, 42], team: "A", player: "One", type: "2FGM", description: "" };
+  const box = [0, 1].map(() => ({ quarters: {}, totals: { points: 0 } }));
+  assert.equal(gameFlow([basket], false), null);
+  assert.deepEqual(rotations(box, [basket], ["A", "B"], false), []);
+  assert.equal(periodDividers([basket])[0].points, null);
+  assert.deepEqual(periodDividers([basket])[0].end, [45, 42]);
+  assert.equal(pbpRows([basket], [])[0].gained, 0);
+  assert.equal(periodScore(box, "Quarter1"), null);
+  assert.deepEqual(quartersWon(box, 2), { won: [null, null], played: 0 });
+  box[0].quarters.Quarter1 = 2;
+  assert.equal(periodScore(box, "Quarter1"), null);
+  assert.deepEqual(quartersWon(box, 2), { won: [null, null], played: 0 });
+  box[1].quarters.Quarter1 = 0;
+  assert.deepEqual(periodScore(box, "Quarter1"), [2, 0]);
+  assert.deepEqual(quartersWon(box, 2), { won: [1, 0], played: 1 });
+  box[0].quarters = {};
+  box[1].quarters = {};
+  const early = [{ ...basket, period: "Q1", clock: "09:45", score: [2, 0] }];
+  assert.equal(hasFinalPlay(early, [80, 78]), false);
+  assert.equal(gameSpan(early, true).end, 15);
+  assert.equal(gameFlow(early, true), null);
+  assert.deepEqual(rotations(box, early, ["A", "B"], true), []);
+  const complete = [...early, ...["Q2", "Q3", "Q4"].map(period => ({
+    ...basket, period, clock: "00:00", type: period === "Q4" ? "EG" : "EP", score: null,
+  }))];
+  assert.equal(hasFinalPlay(complete, [80, 78]), false);
+  assert.equal(hasFinalPlay(complete, [2, 0]), true);
+  assert.equal(gameFlow(complete, true).end, 2400);
+  const partial = reconcileBox(box, basket.score, "Q3");
+  assert.deepEqual(partial.map(t => t.totals.points), [45, 42]);
+  assert.deepEqual(partial.map(t => t.quarters), [{}, {}]);
+  box[0].quarters = { Quarter1: 20, Quarter2: 23 };
+  box[1].quarters = { Quarter1: 20, Quarter2: 22 };
+  const full = reconcileBox(box, basket.score, "Q3");
+  assert.deepEqual(full.map(t => t.quarters.Quarter3), [2, 0]);
+  assert.deepEqual(runningScores(full, ["Quarter1", "Quarter2", "Quarter3"]), [[20, 20], [43, 42], [45, 42]]);
+  delete full[0].quarters.Quarter2;
+  assert.deepEqual(runningScores(full, ["Quarter1", "Quarter2", "Quarter3"]), [[20, 20], null, null]);
+  console.log("Late joins preserve cumulative scores without inventing earlier play history.");
+}
+
 const a = "E2026:1", b = "E2026:2";
 const flush = () => new Promise(resolve => setImmediate(resolve));
 const start = Date.now();

@@ -71,7 +71,7 @@ export function PlayByPlayTab({
   filter,
   onFilter,
 }) {
-  const h = game.data.header;
+  const h = game.data.header ?? game.clubs;
   const revealed = useRevealedPlays(game);
   const plays = revealed.plays;
   const periods = [...new Set(plays.map((p) => p.period))];
@@ -87,19 +87,17 @@ export function PlayByPlayTab({
   const active = [!!period, show !== NO_PBP_FILTER.show, !!team, !!search.trim()].filter(Boolean).length;
 
   const inPeriod = (p) => !period || p.period === period;
-  const allMoments = keyMoments(game.data.playbyplay?.plays ?? [], false, game.data.header);
+  const allMoments = keyMoments(game.data.playbyplay?.plays ?? [], false, h);
   const freshMoments = useFreshIds(
     allMoments.map((m) => m.id),
     game.key,
   );
   const counts = gameCounts(plays);
   const all = pbpRows(plays, allMoments, counts);
-  // Rows are built from the period's plays, so a merged row never spans a filtered-out play.
+  // Build across periods so the first basket keeps its true gain and run.
   const base = moments
     ? allMoments.filter((m) => inPeriod(m.play)).map(momentPbpRow)
-    : period
-      ? pbpRows(plays.filter(inPeriod), allMoments, counts)
-      : all;
+    : all.filter(inPeriod);
   const kept = filterPbpRows(base, { show, team, search });
   const timeline = oldest ? kept : kept.reverse();
 

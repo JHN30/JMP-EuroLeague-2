@@ -17,8 +17,10 @@ function phase({ header, playbyplay }: GameState["data"]): GameState["phase"] {
   }
   const elapsed = Number(header.elapsed.split(":")[0]);
   const tied = header.score[0] === header.score[1];
-  // A break at the end of regulation can precede overtime. Never finalize a tie.
-  if (!header.live && !tied && (playbyplay?.ended || elapsed >= 40)) return "final";
+  // EG can arrive while Header still holds a break score. Confirm the result
+  // only from a non-live Header through regulation, leaving ties for overtime.
+  const regulationPlayed = Number.isSafeInteger(elapsed) && elapsed >= 40 && /^\d+(?::[0-5]\d)?$/.test(header.elapsed);
+  if (!header.live && !tied && regulationPlayed) return "final";
   if (playbyplay?.ended) return "finalizing";
   if (!header.period && elapsed === 0 && header.score.every(n => !n) && !playbyplay?.plays.some(p => p.type !== "BP")) {
     return "pregame";

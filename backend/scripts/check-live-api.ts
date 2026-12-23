@@ -115,6 +115,11 @@ async function http() {
   const card = "games?season=2026&games=66";
   try {
     assert.deepEqual(await (await get("collection")).json(), { status: "idle" });
+    for (const target of [card, path, url]) {
+      await rejected(await get(target, { headers: { "X-Disable-Live": "1" } }), 403);
+    }
+    assert.deepEqual(counts(), [0, 0]);
+    assert.deepEqual(levels, []);
     for (const invalid of [card + ",66", card + "&extra=1", card + "&games=2",
       card + ",2,3,4,5,6,7,8,9,10,11", path + "?full=1", "games/U2026/66", path + ",67/events"]) {
       await rejected(await get(invalid), 400);

@@ -26,6 +26,15 @@ function count(x: unknown) {
   if (!isScore(x)) throw Error("Invalid count");
   return Number(x);
 }
+// PIR can be negative. An incomplete box score must leave the last valid one intact.
+function rating(value: unknown) {
+  const raw = text(value);
+  const n = Number(raw);
+  if (!/^[+-]?\d+$/.test(raw) || !Number.isInteger(n) || n < -2147483648 || n > 2147483647) {
+    throw Error("Invalid performance rating");
+  }
+  return n;
+}
 function player(value: unknown, total = false): Player {
   const p = object(value);
   if (!total && !text(p.Player_ID)) throw Error("Missing player");
@@ -48,7 +57,7 @@ function player(value: unknown, total = false): Player {
     turnovers: count(p.Turnovers),
     foulsCommitted: count(p.FoulsCommited),
     foulsDrawn: count(p.FoulsReceived),
-    pir: num(p.Valuation),
+    pir: rating(p.Valuation),
     plusMinus: nullable(p.Plusminus),
     two: pair("FieldGoalsMade2", "FieldGoalsAttempted2"),
     three: pair("FieldGoalsMade3", "FieldGoalsAttempted3"),
@@ -126,7 +135,7 @@ export function normalize<E extends Endpoint>(endpoint: E, value: unknown, previ
         // The feed's Capacity is the attendance, 0 until it is announced (around halftime); it never reports capacity.
         attendance: num(d.Capacity) || null,
         fouls: [nullable(d.FoultsA), nullable(d.FoultsB)],
-        timeouts: [num(d.TimeoutsA), num(d.TimeoutsB)],
+        timeouts: [isScore(d.TimeoutsA) ? Number(d.TimeoutsA) : null, isScore(d.TimeoutsB) ? Number(d.TimeoutsB) : null],
       };
       break;
     }

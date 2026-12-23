@@ -50,7 +50,7 @@ export function LiveMatch({ game, view, now, large = false, showDate = false }) 
       <div className={`grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 px-2 sm:gap-5 sm:px-5 ${large ? "py-8 sm:py-12" : "py-5"}`}>
         <Club team={game.localTeam} large={large} side="Home" />
         <div className="grid justify-items-center gap-2 text-center">
-          <strong className={`stat-value leading-none font-bold whitespace-nowrap tabular-nums ${large ? "text-[clamp(1.5rem,8vw,2rem)] sm:text-6xl lg:text-7xl" : "text-2xl sm:text-4xl"}`}>
+          <strong aria-live={large ? "polite" : undefined} aria-atomic={large ? "true" : undefined} className={`stat-value leading-none font-bold whitespace-nowrap tabular-nums ${large ? "text-[clamp(1.5rem,8vw,2rem)] sm:text-6xl lg:text-7xl" : "text-2xl sm:text-4xl"}`}>
             {time || (score ? <>{score[0] ?? "–"}<span className="mx-1 font-normal text-base-content/45">–</span>{score[1] ?? "–"}</> : "vs")}
           </strong>
           {clock && <span className="rounded-md bg-base-200 px-2 py-1 text-xs font-semibold whitespace-nowrap tabular-nums sm:text-sm">{clock}</span>}

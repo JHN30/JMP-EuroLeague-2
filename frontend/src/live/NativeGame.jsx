@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef } from "react";
 import LiveAnalysis from "./LiveAnalysis";
 import Panel from "../lib/Panel";
 import { formatSeasonLabel } from "../lib/format";
@@ -7,8 +7,9 @@ import { useGameClock } from "./useGameClock";
 import { useLiveGame } from "./useLive";
 import { useRetainedGame } from "./useRetainedGame";
 import PinnedScore from "./PinnedScore";
-import SourceHealth from "./SourceHealth";
 import { LiveMatch } from "./LiveMatch";
+
+const SourceHealth = import.meta.env.DEV ? lazy(() => import("./SourceHealth")) : null;
 
 export default function NativeGame({ game, season, report, children, back }) {
   const board = useRef(null);
@@ -62,7 +63,7 @@ export default function NativeGame({ game, season, report, children, back }) {
           {isFetching ? "Checking report…" : "Check for published report"}
         </button>
       </div>}
-      {view && <SourceHealth view={view} />}
+      {SourceHealth && view && <Suspense fallback={null}><SourceHealth view={view} /></Suspense>}
       {upcoming && children}
       {(!past || view?.score || view?.data?.boxscore) && <LiveAnalysis fixture={game} view={view} season={season} />}
     </div>

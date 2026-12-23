@@ -5,6 +5,7 @@ import { BoxScoreTab } from "./components/BoxScoreTab";
 import { TeamComparisonTab } from "./components/TeamComparisonTab";
 import { PlayByPlayTab } from "./components/PlayByPlayTab";
 import { NO_PBP_FILTER } from "./lib/pbp";
+import { hasFinalPlay, historyGaps } from "./lib/scoring";
 import { periodNumber } from "./lib/quarters";
 import { GameFlowTab } from "./components/GameFlowTab";
 import { Shooting } from "./components/ShootingTab";
@@ -58,12 +59,28 @@ export default function LiveAnalysis({ fixture, view, season, position }) {
     ...feed,
     plays: [...feed.plays].sort((a, b) => periodNumber(a.period) - periodNumber(b.period) || a.order - b.order),
   }), [feed]);
+  const missingEnd = view?.phase === "final" && !hasFinalPlay(ordered?.plays ?? [], view.score);
+  const gaps = useMemo(() => ordered && historyGaps(ordered.plays).size > 0, [ordered]);
+  const partial = missingEnd || gaps;
+  const showPartial = active === "play-by-play" || (!missingEnd && ["game-flow", "rotations"].includes(active));
   const teams = [fixture.localTeam, fixture.roadTeam];
+  // Plays can arrive before Header. Match permanent club codes, never TV labels.
+  const header = view?.data?.header;
+  const clubs = {
+    homeCode: header?.homeCode || teams[0]?.clubCode,
+    awayCode: header?.awayCode || teams[1]?.clubCode,
+    tvCodes: teams.map((t, i) => header?.tvCodes?.[i] || t?.tvCode || t?.clubCode),
+  };
   const game = {
     key: `E${season.slice(-4)}:${fixture.gameCode}`,
     phase: "waiting",
     ...view,
-    data: { ...view?.data, playbyplay: ordered },
+    clubs,
+    data: {
+      ...view?.data,
+      header: header && { ...header, ...clubs },
+      playbyplay: partial && !showPartial ? undefined : ordered,
+    },
     sources: view?.sources ?? {},
     schedule: fixture.scheduledAt ? {
       start: view?.scheduled ? new Date(view.opensAt + 300_000).toISOString() : fixture.scheduledAt,
@@ -79,6 +96,7 @@ export default function LiveAnalysis({ fixture, view, season, position }) {
     <div className="live-analysis grid min-w-0 grid-cols-1 gap-3">
       <TabStrip ariaLabel="Live game" panelId="live-content" tabs={tabs} activeKey={active} onChange={open} level={1} scrolling />
       <TabPanel id="live-content" focusKey={active} scroll={false} className="min-w-0">
+        {partial && <p role="status" className="mb-2 text-sm text-warning">Some plays are missing. Full-game statistics are limited.</p>}
         {boxDelayed && <p role="status" className="mb-2 text-sm font-semibold text-warning">
           Box score updates delayed. {box ? "Showing the last reported figures." : "Waiting for figures."}
         </p>}

@@ -2,7 +2,7 @@ import { shots, TEAM_FOULS_HINT, totals, } from "./boxstats.js";
 import { playerName } from "./events.js";
 import { gameFlow, } from "./flow.js";
 import { gameTime } from "./format.js";
-import { periodColumns } from "./quarters.js";
+import { periodColumns, periodNumber, periodPlayed, periodScore } from "./quarters.js";
 import { hasLocation, shotZone } from "./zones.js";
 
 /** One team's points by shot type, for the stacked bar. */
@@ -109,13 +109,15 @@ export function clutchPoints(plays) {
   return scored;
 }
 
-/** Periods each team outscored the other in, and how many periods have points; a tied period counts for neither. */
-export function quartersWon(box) {
-  const [h, a] = box;
-  const pts = (t, key) => t.quarters[key] ?? 0;
-  const played = periodColumns(box).filter(({ key }) => pts(h, key) + pts(a, key) > 0);
-  const won = [0, 1].map((side) => played.filter(({ key }) => pts(box[side], key) > pts(box[1 - side], key)).length);
-  return { won: won, played: played.length };
+/** Only compare known pairs. A played, tied period counts for neither team. */
+export function quartersWon(box, current = 0) {
+  const played = periodColumns(box)
+    .filter(({ key, n }) => periodPlayed(box, key, n, current))
+    .map(({ key }) => periodScore(box, key)).filter(Boolean);
+  const won = played.length
+    ? [0, 1].map(side => played.filter(pair => pair[side] > pair[1 - side]).length)
+    : [null, null];
+  return { won, played: played.length };
 }
 
 /**
@@ -158,7 +160,7 @@ export function comparisonGroups({ box, header, plays, points, feed, final }) {
     sides.map((t) => t.players.filter((p) => p.starter === starter).reduce((s, p) => s + value(p), 0));
 
   const flow = gameFlow(plays, final);
-  const droughts = [flow.droughts[0]?.seconds ?? 0, flow.droughts[1]?.seconds ?? 0];
+  const droughts = flow && [flow.droughts[0]?.seconds ?? 0, flow.droughts[1]?.seconds ?? 0];
   const periods = bestPeriods(box);
   const fouls = header.fouls;
   const split = both((p, t) => ({ two: 2 * t.twoMade, three: 3 * t.threes, ft: t.ftm, total: p.points }));
@@ -181,7 +183,7 @@ export function comparisonGroups({ box, header, plays, points, feed, final }) {
   const signed = (v) => (v === null ? "-" : v > 0 ? `+${v.toFixed(1)}` : v.toFixed(1));
   const extra = both((p, _, side) => p.offRebounds + (side ? home : away).turnovers - p.turnovers);
   const clutch = clutchPoints(plays);
-  const quarters = quartersWon(sides);
+  const quarters = quartersWon(sides, periodNumber(header.period));
   const opp = (side) => (side ? home : away);
   const oppTeam = (side) => (side ? h : a);
 
@@ -316,7 +318,7 @@ export function comparisonGroups({ box, header, plays, points, feed, final }) {
       {
         column: "advanced",
         title: "Game flow",
-        rows: [
+        rows: !flow ? [] : [
           row("Largest lead", [flow.leads[0]?.size ?? 0, flow.leads[1]?.size ?? 0], {
             better: "high",
             detail: [0, 1].map((i) => {

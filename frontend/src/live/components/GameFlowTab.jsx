@@ -1,10 +1,10 @@
 import { useState } from "react";
 
 import { useElementSize } from "../element-size.js";
-import { flowAxis, gameFlow, runLabelSides } from "../lib/flow.js";
+import { flowAxis, gameFlow, missingPlayTimes, runLabelSides } from "../lib/flow.js";
 import { gameTime } from "../lib/format.js";
 import { readable } from "../lib/overview.js";
-import { periodNumber, periodPlayed } from "../lib/quarters.js";
+import { periodNumber, periodPlayed, periodScore } from "../lib/quarters.js";
 import { currentPeriod, currentScore, reconcileBox } from "../lib/scoring.js";
 import { Empty, Panel, PanelTitle } from "./ui.jsx";
 
@@ -243,7 +243,7 @@ function LeadTracker({
             </g>
           ))}
           {periods(flow.length).map((p, i) => {
-            const points = box?.length === 2 && periodPlayed(box, p.key, p.n, current) ? box.map((t) => t.quarters[p.key] ?? 0) : null;
+            const points = box?.length === 2 && periodPlayed(box, p.key, p.n, current) ? periodScore(box, p.key) : null;
             const won = points && points[0] !== points[1] ? sides[points[0] > points[1] ? 0 : 1] : null;
             return (
               <g key={p.label}>
@@ -362,7 +362,10 @@ function FlowNotes({ flow, teams }) {
  */
 export function GameFlowTab({ game, plays }) {
   const h = game.data.header;
+  const [pick, setPick] = useState(null);
   const flow = gameFlow(plays, game.phase === "final");
+  if (!flow && missingPlayTimes(plays)) return <Empty text="Waiting for scoring play times." />;
+  if (!flow) return <Empty text={game.phase === "final" ? "Waiting for complete play-by-play." : "Game flow needs the earlier plays."} />;
   const teams = {
     names: [h ? readable(h.home) : "Home", h ? readable(h.away) : "Away"],
     codes: h?.tvCodes ?? ["HOME", "AWAY"],
@@ -370,7 +373,6 @@ export function GameFlowTab({ game, plays }) {
   const started = flow.points.length > 1;
   const period = currentPeriod(game.data);
   const box = reconcileBox(game.data.boxscore, game.score ?? currentScore(game.data, game.phase), period);
-  const [pick, setPick] = useState(null);
   const picked = pick !== null && pick < flow.points.length ? flow.points[pick] : null;
   return (
     <div className="grid gap-2" data-testid="game-flow">

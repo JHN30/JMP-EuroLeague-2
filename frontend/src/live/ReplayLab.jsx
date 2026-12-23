@@ -98,7 +98,7 @@ export default function ReplayLab() {
       <div><h1 className="text-xl font-bold">Replay lab</h1>
         <p className="muted text-sm">Offline playback · {recording.key} · {sample ? "Sample game" : "This browser only"}</p>
       </div>
-      <Link className="btn btn-outline btn-sm" to="?native=1" replace>Exit replay</Link>
+      <Link className="btn btn-outline btn-sm" to="." replace>Exit replay</Link>
     </header>
     <div className="flex flex-wrap items-center gap-2">
       <label className="text-sm font-semibold" htmlFor="recording">Local recording (.json or .json.gz)</label>

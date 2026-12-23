@@ -272,3 +272,24 @@ console.log("Reopening stored finals restores details without regressing confirm
   query.clear();
 }
 console.log("Independent Header and play freshness through standby and newer removals passed.");
+
+import { gameDay, groupFor, inWindow } from "../src/live/gameDay.js";
+{
+  const midnight = new Date(2026, 11, 4, 0, 5).getTime();
+  const row = (gameCode, minutes, status = "scheduled") => ({
+    gameCode, scheduledAt: minutes == null ? null : new Date(midnight + minutes * 60_000).toISOString(),
+    phaseCode: "RS", roundNumber: 11, status,
+  });
+  const slate = [row(2, 60), row(1, 60), row(3, -65), row(4, null), row(5, -600), row(6, 70, "postponed")];
+  assert.deepEqual(gameDay(slate, midnight).today.map(g => g.gameCode), [3, 1, 2, 6]);
+  assert(!inWindow(slate[0], midnight));
+  assert(inWindow(slate[0], midnight + 55 * 60_000));
+  assert(!inWindow(row(7, 0, "cancelled"), midnight));
+  assert.equal(groupFor(slate[2], undefined, midnight), "Awaiting update");
+  assert.equal(groupFor(slate[2], { phase: "in-progress" }, midnight), "Live");
+  const later = [row(9, 1440), row(8, 1440), { ...row(10, 1450), phaseCode: "PO" }];
+  assert.deepEqual(gameDay([slate[5], ...later], midnight).next.map(g => g.gameCode), [8, 9]);
+  assert.deepEqual(gameDay([row(3, -1, "completed"), ...later], midnight).next, []);
+  assert.deepEqual(gameDay([], midnight), { today: [], next: [] });
+}
+console.log("Local midnight, ordering, openings, exclusions and quiet-day fallback passed.");

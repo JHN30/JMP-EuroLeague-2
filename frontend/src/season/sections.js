@@ -2,7 +2,7 @@ import { useDefaultSeasonCode } from "./useDefaultSeasonCode";
 
 export const TABS = [
   { label: "Home", path: "home" },
-  { label: "Live", path: "live" },
+  { label: "Live", path: "live", search: import.meta.env.DEV ? "?native=1" : "" },
   { label: "Overview", path: "overview" },
   { label: "Standings", path: "standings" },
   { label: "Games", path: "games" },

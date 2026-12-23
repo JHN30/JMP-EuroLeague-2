@@ -20,7 +20,7 @@ export default function NavBar() {
         {tabs.map((tab) => (
           <NavLink
             key={tab.label}
-            to={`/${seasonCode}/${tab.path}`}
+            to={`/${seasonCode}/${tab.path}${tab.search ?? ""}`}
             data-label={tab.label}
             className={({ isActive }) => `tab px-[3px] font-medium tracking-tight max-md:text-[13px] lg:px-2 lg:font-semibold lg:tracking-normal ${isActive ? "tab-active" : ""}`}
           >

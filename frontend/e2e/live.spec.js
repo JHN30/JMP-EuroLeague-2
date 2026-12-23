@@ -88,11 +88,11 @@ test("an older season's Live address goes to the current season's", async ({ pag
   await expect(page).toHaveURL(new RegExp(`/${slug}/live$`));
 });
 
-test("on a game day the page waits on its own message while the live app wakes, then replaces itself with it, and Back returns", async ({ page }) => {
+test("on a game day the unmarked Live address waits on its own message while the live app wakes, then replaces itself with it, and Back returns", async ({ page }) => {
   const { slug, live } = await openOnGameDay(page);
 
   await page.goto(`/${slug}/home`);
-  await sections(page).getByRole("link", { name: "Live", exact: true }).click();
+  await page.goto(`/${slug}/live`);
   await expect(opening(page)).toBeVisible();
   await expect(opening(page)).toContainText("The live scores service is starting up. This can take up to a minute.");
   // Still here after a few "not ready" answers: Render's waiting page is never shown.

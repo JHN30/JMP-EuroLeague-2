@@ -151,7 +151,7 @@ export default function SiteMenu({ children }) {
                   // One column of rows with a hairline between them.
                   <m.div key={tab.label} variants={reduced ? undefined : row}>
                     <NavLink
-                      to={`/${seasonCode}/${tab.path}`}
+                      to={`/${seasonCode}/${tab.path}${tab.search ?? ""}`}
                       onClick={() => setOpen(false)}
                       className={({ isActive }) =>
                         `site-menu-row relative flex min-h-11 items-center gap-3 px-4 text-base font-semibold before:absolute before:inset-y-2 before:left-0 before:w-1 before:rounded-full ${

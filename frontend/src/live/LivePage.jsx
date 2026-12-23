@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { m } from "motion/react";
-import { useCallback, useEffect, useState } from "react";
-import { Navigate, useParams } from "react-router";
+import { lazy, useCallback, useEffect, useState } from "react";
+import { Navigate, useLocation, useParams } from "react-router";
 import UpcomingGames from "../dashboard/UpcomingGames";
 import { getLiveStatus, getLiveUrl, getSeasonGames } from "../lib/api";
 import AsyncState from "../lib/AsyncState";
@@ -112,9 +112,17 @@ function LiveGameDay({ liveUrlQuery, scheduledGames, refreshNow }) {
   return <OpeningLiveGames url={liveUrl} slow={slow} />;
 }
 
+const NativeLivePage = import.meta.env.DEV ? lazy(() => import("./NativeLivePage")) : null;
+
+export default function LivePage() {
+  const { search } = useLocation();
+  if (NativeLivePage && new URLSearchParams(search).get("native") === "1") return <NativeLivePage />;
+  return <ExternalLivePage />;
+}
+
 // The current season's Live tab: on a day with a game still to finish it hands the tab to the separate live-games app;
 // otherwise it shows the upcoming games. An older season's address goes to the current season's.
-export default function LivePage() {
+function ExternalLivePage() {
   useDocumentTitle("Live");
   const { seasonCode } = useParams();
   const [now, refreshNow] = useNow();

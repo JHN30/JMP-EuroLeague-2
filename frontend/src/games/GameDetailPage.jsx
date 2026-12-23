@@ -1,8 +1,9 @@
 import { useMediaQuery } from "../lib/useMediaQuery";
-import { useMemo, useState } from "react";
+import { lazy, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { m } from "motion/react";
-import { Link, useParams } from "react-router";
+import { Link, useLocation, useParams } from "react-router";
+import { useDefaultSeasonCode } from "../season/useDefaultSeasonCode";
 import { useAnalysisTab } from "../lib/useAnalysisTab";
 import { getBoxScore, getGame, getGameAdvanced, getGameLineups, getGameTeamFlow, getPlayByPlay, getShots } from "../lib/api";
 import AsyncState from "../lib/AsyncState";
@@ -40,6 +41,8 @@ import { TabPanel, TabStrip } from "../lib/TabStrip";
 import ShootingStudio from "./ShootingStudio";
 import { PORTRAIT_WIDTH, sizedImageUrl } from "../lib/imageSize";
 import Crest from "../lib/Crest";
+
+const NativeGame = import.meta.env.DEV ? lazy(() => import("../live/NativeGame")) : null;
 
 const GAME_TABS = [
   { key: "overview", label: "Overview" },
@@ -604,6 +607,11 @@ function GameFlowTab({ events, periodScores, localTeam, roadTeam, forfeit }) {
 export default function GameDetailPage() {
   const { seasonCode, gameCode: gameSegment } = useParams();
   const gameCode = codeFromSegment(gameSegment);
+  const { search } = useLocation();
+  const preview = import.meta.env.DEV && new URLSearchParams(search).get("native") === "1";
+  const current = useDefaultSeasonCode(preview);
+  const fromLive = preview && current.data === seasonCode;
+  const liveBack = <BackLink to={`/${seasonCode}/live?native=1`} label="Live" action="Back to Live" />;
   const cancelled = useSeasonFormat(seasonCode).data?.status === "cancelled";
 
   const gameQuery = useQuery({
@@ -659,13 +667,16 @@ export default function GameDetailPage() {
     enabled: gameQuery.isSuccess && game?.played === true && (tab === "shooting" || tab === "comparison"),
   });
 
-  if (gameQuery.isLoading) return <AsyncState status="loading" label="Loading the game" skeleton={<GamePageSkeleton />} />;
+  if (preview && current.isError && !current.data) {
+    return <AsyncState status="error" message="Could not load seasons." onRetry={() => current.refetch()} />;
+  }
+  if (gameQuery.isLoading || (preview && current.isPending)) return <AsyncState status="loading" label="Loading the game" skeleton={<GamePageSkeleton />} />;
 
   if (gameQuery.isError) {
     const notFound = gameQuery.error?.response?.status === 404;
     return (
       <div>
-        <BackLink to={`/${seasonCode}/games`} label="Games" />
+        {fromLive ? liveBack : <BackLink to={`/${seasonCode}/games`} label="Games" />}
         {notFound ? (
           <EmptyText>
             <span>Game not found.</span>{" "}
@@ -678,6 +689,13 @@ export default function GameDetailPage() {
         )}
       </div>
     );
+  }
+
+  if (NativeGame && fromLive && !game.played && game.status !== "completed" && !cancelled) {
+    if (String(game.gameCode) !== gameCode || !/^[1-9]\d{0,3}$/.test(gameCode)) {
+      return <div>{liveBack}<EmptyText>Game not found.</EmptyText></div>;
+    }
+    return <NativeGame key={gameCode} season={seasonCode} game={game} />;
   }
 
   const localWon = game.played && game.localScore != null && game.roadScore != null && game.localScore > game.roadScore;
@@ -693,7 +711,7 @@ export default function GameDetailPage() {
 
   return (
     <div>
-      <BackLink to={`/${seasonCode}/games${listQuery}`} label="Games" />
+      {fromLive ? liveBack : <BackLink to={`/${seasonCode}/games${listQuery}`} label="Games" />}
       <MatchupHeader game={game} officials={gameQuery.data?.officials} venue={gameQuery.data?.venue} seasonCode={seasonCode} localWon={localWon} roadWon={roadWon} />
       <CompetitionContext seasonCode={seasonCode} gameCode={game.gameCode} game={game} />
 

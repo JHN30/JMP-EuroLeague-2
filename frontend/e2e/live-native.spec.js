@@ -1,0 +1,361 @@
+import { test, expect } from "@playwright/test";
+
+const now = "2026-12-03T19:00:00+01:00";
+const api = "http://localhost:3000/api";
+const team = (name, clubCode) => ({ name, abbreviatedName: name, clubCode, tvCode: clubCode });
+function fixture(gameCode, minutes, extra = {}) {
+  return {
+    gameCode, roundNumber: 13, phaseCode: "RS", phaseName: "Regular Season",
+    localTeam: team("Real Madrid", "RMB"), roadTeam: team("Olympiacos", "OLY"),
+    scheduledAt: minutes === null ? null : new Date(Date.parse(now) + minutes * 60_000).toISOString(),
+    played: false, status: "scheduled", ...extra,
+  };
+}
+
+test.use({ timezoneId: "Europe/Belgrade" });
+
+test.beforeEach(async ({ request, page }) => {
+  expect((await (await request.get(api + "/health")).json()).target).toBe("local");
+  await page.clock.setFixedTime(new Date(now));
+  await page.addInitScript(at => {
+    localStorage.setItem("analytics-consent", JSON.stringify({ choice: "rejected", at }));
+  }, new Date(now).toISOString());
+});
+
+async function setup(page, games = []) {
+  const requests = [];
+  const { seasonCode } = await (await page.request.get(api + "/seasons/default")).json();
+  const year = seasonCode.slice(-4);
+  await page.route("**/api/live**", route => {
+    requests.push(route.request().url());
+    return route.fulfill({ status: 503 });
+  });
+  await page.route("**/api/seasons/*/games**", route => {
+    const url = new URL(route.request().url());
+    const code = url.pathname.split("/games/")[1];
+    if (code) {
+      const game = games.find(g => String(g.gameCode) === code);
+      return route.fulfill({ status: game ? 200 : 404, json: { game } });
+    }
+    const offset = Number(url.searchParams.get("offset"));
+    const limit = Number(url.searchParams.get("limit") || 100);
+    return route.fulfill({ json: { games: games.slice(offset, offset + limit),
+      pagination: { offset, limit, total: games.length, hasMore: offset + limit < games.length } } });
+  });
+  return { year, url: `/${year}/live?native=1`, requests };
+}
+
+test("preview canonicalizes the season without waking the demo or changing historical games", async ({ page }) => {
+  const { year, url, requests } = await setup(page, [fixture(1, 60)]);
+  await page.goto(`/${year - 1}/live?native=1`);
+  await expect(page).toHaveURL(url);
+  await expect(page.getByRole("heading", { name: "Live", exact: true })).toBeVisible();
+  await page.goto(`/${year - 1}/games/1?native=1`);
+  await expect(page).toHaveURL(/real-madrid-vs-olympiacos-1\?native=1$/);
+  await expect(page.getByRole("link", { name: "Back to Games" }).first()).toBeVisible();
+  expect(requests).toEqual([]);
+});
+
+test("a quiet day uses the next round without live demand", async ({ page }) => {
+  const { url, requests } = await setup(page, [fixture(4, null), fixture(3, 1440), fixture(1, 1440), fixture(6, 2100, { roundNumber: 14 })]);
+  await page.goto(url);
+  await expect(page.getByText("No games today.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Upcoming round" })).toBeVisible();
+  expect(requests).toEqual([]);
+});
+
+test("empty and failed schedules have distinct states and retry", async ({ page }) => {
+  const { url, requests } = await setup(page);
+  await page.route("**/api/seasons/*/games?*", route => route.fulfill({ status: 503 }), { times: 1 });
+  await page.goto(url);
+  await expect(page.getByText("Could not load the schedule.")).toBeVisible();
+  await page.getByRole("button", { name: /retry|try again/i }).click();
+  await expect(page.getByText("No upcoming games scheduled.")).toBeVisible();
+  expect(requests).toEqual([]);
+});
+
+const card = (page, code) => page.locator(`[data-live-card="${code}"]`);
+const view = (code, extra = {}) => ({
+  revision: 1, opensAt: Date.parse(now) - 7200_000, done: false, scheduled: false,
+  delayed: false, phase: "in-progress", status: "active", validAt: now,
+  score: [85, 82], period: "Q4", clock: "02:18", ...extra, code,
+});
+async function serveScores(page, year, replies) {
+  const calls = [];
+  await page.route("**/api/live/games?*", route => {
+    const params = new URL(route.request().url()).searchParams;
+    const keys = params.get("games").split(",").map(Number);
+    calls.push(keys);
+    const games = replies.filter(item => keys.includes(item.code)).map(item => ({ ...item, key: `E${year}:${item.code}` }));
+    return route.fulfill({ json: { games } });
+  });
+  return calls;
+}
+
+test("groups confirmed scores, time changes, unavailable, published and postponed cards", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 2000 });
+  const { year, url, requests } = await setup(page, [
+    fixture(5, -120, { played: true, localScore: 90, roadScore: 80 }), fixture(2, 100),
+    fixture(4, -65), fixture(3, -30), fixture(1, 40), fixture(6, 0, { status: "postponed" }), fixture(7, -10),
+  ]);
+  const calls = await serveScores(page, year, [view(4), view(7, { scheduled: true, opensAt: Date.parse(now) + 55 * 60_000, phase: "waiting", score: null })]);
+  await page.goto(url);
+  await expect(card(page, 4)).toContainText("02:18");
+  await expect(card(page, 3)).toContainText("Live updates delayed");
+  await expect(card(page, 5)).toContainText("90–80");
+  await expect(card(page, 6)).toContainText("Postponed");
+  await expect(card(page, 7)).toContainText(/20:00|8:00/);
+  await expect.poll(() => page.locator("[data-live-card]").evaluateAll(links => links.map(el => Number(el.dataset.liveCard))))
+    .toEqual([4, 1, 7, 2, 3, 5, 6]);
+  expect(calls).toEqual([[3, 4, 7]]);
+  expect(requests).toEqual([]);
+});
+
+test("only visible cards request scores", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 540 });
+  const { url, year } = await setup(page, Array.from({ length: 8 }, (_, i) => fixture(i + 1, -45)));
+  const calls = await serveScores(page, year, Array.from({ length: 8 }, (_, i) => view(i + 1)));
+  await page.goto(url);
+  await expect(card(page, 1)).toContainText("02:18");
+  expect(calls.flat()).not.toContain(8);
+  await card(page, 8).scrollIntoViewIfNeeded();
+  await expect(card(page, 8)).toContainText("02:18");
+  // Regrouping confirmed games can change the scroll anchor. Check demand at a known position.
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await expect(card(page, 1)).not.toBeInViewport();
+  await expect.poll(() => calls.at(-1)).not.toContain(1);
+});
+
+async function stubEvents(page) {
+  await page.addInitScript(() => {
+    window.feeds = [];
+    window.EventSource = class extends EventTarget {
+      constructor(url) {
+        super();
+        this.url = url;
+        this.closed = false;
+        window.feeds.push(this);
+      }
+      close() { this.closed = true; }
+    };
+    window.sendGame = (game, from) => {
+      const data = JSON.stringify({ game, from });
+      window.feeds.at(-1).dispatchEvent(new MessageEvent(from ? "update" : "snapshot", { data }));
+    };
+  });
+}
+
+async function send(page, year, item, from = 0) {
+  const game = { ...item, key: `E${year}:${item.code}`, data: {}, sources: {} };
+  await page.evaluate(({ game, from }) => window.sendGame(game, from), { game, from });
+}
+
+const board = page => page.getByRole("region", { name: "Game scoreboard" });
+const active = page => page.evaluate(() => window.feeds.filter(f => !f.closed).map(f => f.url));
+
+test("open, correct, reload and leave a game at its canonical address", async ({ page }) => {
+  await stubEvents(page);
+  const { url, year, requests } = await setup(page, [fixture(11, -60)]);
+  await serveScores(page, year, [view(11)]);
+  await page.goto(url);
+  await expect(card(page, 11)).toContainText("02:18");
+  await card(page, 11).click();
+  const address = `/${year}/games/real-madrid-vs-olympiacos-11?native=1`;
+  await expect(page).toHaveURL(address);
+  const endpoint = api + `/live/games/${year}/11/events`;
+  await expect.poll(() => active(page)).toEqual([endpoint]);
+  await send(page, year, view(11, { score: [102, 99], period: "OT1" }));
+  await expect(board(page)).toContainText("102–99");
+  await expect(board(page)).toContainText("OT1");
+  await send(page, year, view(11, { revision: 2, score: [100, 99], period: "OT1" }), 1);
+  await expect(board(page)).toContainText("100–99");
+  await page.reload();
+  await expect.poll(() => active(page)).toEqual([endpoint]);
+  await expect(board(page)).not.toContainText("0–0");
+  await send(page, year, view(11, { score: [0, 0] }));
+  await expect(board(page)).toContainText("0–0");
+  await page.getByRole("link", { name: "Back to Live" }).first().click();
+  await expect(page).toHaveURL(url);
+  await expect.poll(() => active(page)).toEqual([]);
+  expect(requests).toEqual([]);
+});
+
+test("direct entry waits for the opening and survives an unavailable feed", async ({ page }) => {
+  await stubEvents(page);
+  const { year } = await setup(page, [fixture(9, 10)]);
+  await page.goto(`/${year}/games/9?native=1`);
+  await expect(board(page)).toContainText("Upcoming");
+  await expect(page).toHaveURL(/real-madrid-vs-olympiacos-9\?native=1$/);
+  expect(await active(page)).toEqual([]);
+  await page.clock.setFixedTime(new Date(Date.parse(now) + 300_000));
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect.poll(() => active(page)).toHaveLength(1);
+  await send(page, year, view(9, { phase: "pregame", score: null }));
+  await expect(board(page)).toContainText("Pregame");
+  await page.evaluate(() => window.feeds.at(-1).dispatchEvent(new Event("error")));
+  await expect(board(page)).toContainText("Live updates delayed");
+});
+
+test("postponed, cancelled and unknown games never subscribe", async ({ page }) => {
+  await stubEvents(page);
+  const { year, requests } = await setup(page, [
+    fixture(6, -1, { status: "postponed" }), fixture(7, -1, { status: "cancelled" }),
+  ]);
+  for (const [id, label] of [[6, "Postponed"], [7, "Cancelled"], [8, "Game not found."]]) {
+    await page.goto(`/${year}/games/${id}?native=1`);
+    await expect(page.getByText(label, { exact: true })).toBeVisible();
+    expect(await active(page)).toEqual([]);
+  }
+  expect(requests).toEqual([]);
+});
+
+test("Back and Forward restore the keyed card after regrouping, then switch streams", async ({ page }) => {
+  await stubEvents(page);
+  const { year, url } = await setup(page, [fixture(1, -10), fixture(2, -5)]);
+  const scores = [view(1), view(2)];
+  await serveScores(page, year, scores);
+  await page.goto(url);
+  await expect(card(page, 2)).toContainText("02:18");
+  await card(page, 2).focus();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => active(page)).toHaveLength(1);
+  scores[0] = view(1, { phase: "final", done: true });
+  await page.goBack();
+  await expect(card(page, 1)).toContainText("Final");
+  await expect(card(page, 2)).toBeFocused();
+  await page.goForward();
+  await expect.poll(() => active(page)).toEqual([api + `/live/games/${year}/2/events`]);
+  await page.getByRole("link", { name: "Back to Live" }).first().click();
+  await expect(card(page, 2)).toBeFocused();
+  await card(page, 1).click();
+  await expect.poll(() => active(page)).toEqual([api + `/live/games/${year}/1/events`]);
+});
+
+test("Back falls back to the list heading when the previous day is gone", async ({ page }) => {
+  await stubEvents(page);
+  const { url } = await setup(page, [fixture(1, 60)]);
+  await page.goto(url);
+  await card(page, 1).click();
+  await expect(board(page)).toBeVisible();
+  await page.clock.setFixedTime(new Date(Date.parse(now) + 86400_000));
+  await page.goBack();
+  await expect(page.locator("#live-heading")).toBeFocused();
+});
+
+test("compact score follows the shared stream and returns keyboard focus", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 700 });
+  await stubEvents(page);
+  const { year } = await setup(page, [fixture(2, -90)]);
+  await page.goto(`/${year}/games/2?native=1`);
+  await expect.poll(() => active(page)).toHaveLength(1);
+  await send(page, year, view(2));
+  const mini = page.getByRole("button", { name: /Back to the scoreboard/ });
+  await expect(mini).toHaveCount(0);
+  // Future live tabs will supply the scrollable content below the scoreboard.
+  await page.addStyleTag({ content: "#main-content { min-height: 2200px; }" });
+  await page.evaluate(() => window.scrollTo(0, 900));
+  await expect(mini).toBeVisible();
+  await send(page, year, view(2, { revision: 2, score: [108, 110], period: "OT2" }), 1);
+  await expect(mini).toContainText("108 – 110");
+  for (const width of [320, 640, 768, 1024, 390]) {
+    await page.setViewportSize({ width, height: 700 });
+    if (width >= 1024) await expect(mini).toHaveCount(0);
+    else {
+      await expect(mini).toBeVisible();
+      expect((await mini.boundingBox()).y).toBe((await page.locator(".app-nav").boundingBox()).height);
+    }
+  }
+  await mini.focus();
+  await page.keyboard.press("Enter");
+  await expect(board(page)).toBeFocused();
+  await expect(board(page)).toBeInViewport();
+  await expect(mini).toHaveCount(0);
+  expect(await page.evaluate(() => window.feeds.length)).toBe(1);
+});
+
+for (const theme of ["dark-euroleague", "light-euroleague"]) {
+  test(`responsive preview in ${theme}`, async ({ page }, testInfo) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.addInitScript(value => localStorage.setItem("euroleague-theme", value), theme);
+    await stubEvents(page);
+    const game = fixture(1, -100, {
+      localTeam: team("Anadolu Efes Istanbul", "EFS"),
+      roadTeam: team("Partizan Mozzart Bet Belgrade", "PAR"),
+    });
+    const { year, url } = await setup(page, [
+      game, fixture(2, -50), fixture(3, 120), fixture(5, 180),
+      fixture(6, -200, { played: true, localScore: 80, roadScore: 94 }),
+    ]);
+    const overtime = view(1, { period: "OT2", score: [108, 110] });
+    await serveScores(page, year, [overtime, view(2)]);
+    await page.goto(url);
+    await expect(card(page, 1)).toContainText("108–110");
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+    for (const screen of ["list", "game"]) {
+      if (screen === "game") {
+        await card(page, 1).click();
+        await expect.poll(() => active(page)).toHaveLength(1);
+        await send(page, year, overtime);
+        await expect(board(page)).toContainText("OT2");
+      }
+      for (const width of [320, 390, 640, 768, 1024, 1440]) {
+        await page.setViewportSize({ width, height: 950 });
+        await page.evaluate(() => document.fonts.ready);
+        const overflow = () => page.evaluate(() => [
+          document.documentElement, ...document.querySelectorAll("[data-live-card], [aria-label='Game scoreboard']"),
+        ].some(node => node.scrollWidth > node.clientWidth + 1));
+        await expect.poll(overflow, `${screen} at ${width}px`).toBeFalsy();
+        await page.screenshot({ path: testInfo.outputPath(`${screen}-${width}.png`) });
+      }
+    }
+  });
+}
+
+test("later schedule pages include published results and schedule changes without demand", async ({ page }) => {
+  const games = Array.from({ length: 100 }, (_, index) => fixture(index + 1, -1440, { played: true }));
+  games.push(fixture(101, -120, { played: true, status: "completed", localScore: 91, roadScore: 68 }));
+  games.push(fixture(102, 10, { status: "postponed" }));
+  const { url, requests } = await setup(page, games);
+  await page.goto(url);
+  await expect(card(page, 101)).toContainText("91–68");
+  await expect(card(page, 102)).toContainText("Postponed");
+  await expect(page.getByRole("heading", { name: "Upcoming round" })).toHaveCount(0);
+  expect(requests).toEqual([]);
+});
+
+test("published game uses the normal report with a route back to the preview", async ({ page }) => {
+  const { seasonCode } = await (await page.request.get(api + "/seasons/default")).json();
+  const year = seasonCode.slice(-4);
+  const { games } = await (await page.request.get(api + `/seasons/${year}/games?status=played&limit=1`)).json();
+  test.skip(!games.length, "No current season report has been published in the local fixture");
+  await stubEvents(page);
+  const calls = [];
+  await page.route("**/api/live**", route => {
+    calls.push(route.request().url());
+    return route.fulfill({ status: 503 });
+  });
+  await page.route(/^https?:\/\/(?!localhost:)/, route => route.abort());
+  await page.goto(`/${year}/games/${games[0].gameCode}?native=1`);
+  await expect(page.getByRole("tab", { name: "Box score" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Back to Live" }).first()).toHaveAttribute("href", `/${year}/live?native=1`);
+  await expect(board(page)).toHaveCount(0);
+  expect(await active(page)).toEqual([]);
+  expect(calls).toEqual([]);
+});
+
+for (const width of [390, 1024]) {
+  test(`Live navigation opens the native preview at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 850 });
+    const { year, url, requests } = await setup(page, [fixture(1, 60)]);
+    await page.goto(`/${year}/home`);
+    if (width < 640) await page.getByRole("button", { name: "Menu", exact: true }).click();
+    const live = page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "Live", exact: true });
+    await expect(live).toHaveAttribute("href", url);
+    await live.click();
+    await expect(page).toHaveURL(url);
+    await expect(card(page, 1)).toContainText("Upcoming");
+    expect(requests).toEqual([]);
+    await page.goBack();
+    await expect(page).toHaveURL(`/${year}/home`);
+  });
+}

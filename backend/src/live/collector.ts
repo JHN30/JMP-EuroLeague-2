@@ -48,7 +48,14 @@ export class Collector {
     readonly season: string,
     private readonly request: typeof fetch = fetch,
     private readonly now: () => number = Date.now,
-  ) {}
+    previous?: Collector,
+  ) {
+    if (previous?.season === season) {
+      this.updates = previous.updates;
+      this.scheduleDue = previous.scheduleDue;
+      this.scheduleFailures = previous.scheduleFailures;
+    }
+  }
 
   // Called with the warehouse's eligible fixture, never a viewer-supplied start or final.
   track(fixture: Fixture, restored?: GameState) {
@@ -70,12 +77,25 @@ export class Collector {
     return this.running;
   }
 
-  coverage(entry: TrackedGame, demand: Demand) {
-    const fixture = entry.fixture;
+  // Consult the last schedule even between ownership periods. An unchanged postponed game
+  // should not keep taking and releasing a lease while waiting for the next refresh.
+  needsWork(fixture: Fixture, demand: Demand) {
+    const now = this.now();
+    const known = this.games.get(fixture.key);
+    const current = { ...fixture, finalAt: known?.fixture.finalAt ?? fixture.finalAt };
+    return liveCoverage(this.effective(current), demand(), now).level !== "off" ||
+      (now >= this.scheduleDue && liveCoverage(current, demand(), now).level !== "off");
+  }
+
+  private effective(fixture: Fixture) {
     const updated = this.updates.get(fixture.key);
-    const eligible = fixture.eligible && updated?.eligible !== false && !this.stop.signal.aborted;
+    const eligible = fixture.eligible && updated?.eligible !== false;
     const startAt = updated && Number.isFinite(updated.startAt) ? updated.startAt : fixture.startAt;
-    return liveCoverage({ ...fixture, startAt, eligible }, demand(), this.now());
+    return { ...fixture, startAt, eligible };
+  }
+
+  coverage(entry: TrackedGame, demand: Demand) {
+    return liveCoverage(this.effective(entry.fixture), demand(), this.now());
   }
 
   private async get(url: string) {

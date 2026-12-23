@@ -78,11 +78,3 @@
 **Why it matters:** The shared component moves focus to a `tabpanel` but does not give it an accessible name or reference the active tab. Screen-reader users can lose the context of the panel they just opened.
 **Suggested fix:** Use panel-scoped tab IDs and label each shared panel from its active tab.
 **Resolution:** Round 2 F17 gives each strip unique IDs and names panels from the selected tabs before focus. Pending audit verification.
-
-### F-24 [P3] open - The malformed play regression fails on a missing quarter before it reaches the bad row
-
-**File:** backend/scripts/check-live-collector.ts:184-188
-**Found:** 2026-12-23 by /audit independent (scope: current, lens: tests)
-**Why it matters:** The prior observation includes FirstQuarter. The next payload omits it, so adapters.ts:167 rejects that payload before seeing ThirdQuarter. The test would still pass if the row identity guard disappeared.
-**Suggested fix:** Preserve the prior FirstQuarter in the malformed payload or use an isolated Q3-only game. A separate Q3-only probe passed during review.
-**Resolution:**

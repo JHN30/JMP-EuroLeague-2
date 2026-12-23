@@ -185,7 +185,7 @@ apply("playbyplay", { ...bodies.playbyplay, CodeTeamA: "A", CodeTeamB: "B",
   ThirdQuarter: [{ ...basket, NUMBEROFPLAY: 42 }] });
 assert.equal(game.data.playbyplay?.plays[1].score, null);
 for (const [endpoint, bad] of Object.entries({
-  playbyplay: { ...bodies.playbyplay, ThirdQuarter: [{}] },
+  playbyplay: { ...bodies.playbyplay, FirstQuarter: [], ThirdQuarter: [{}] },
   points: { Rows: [{}] },
   comparison: { ...bodies.comparison, maxLeadA: null },
   shootinggraphic: { ...bodies.shootinggraphic, FastbreakPointsA: {} },

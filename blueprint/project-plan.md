@@ -38,12 +38,14 @@ Users should not need an account or specialist analytics knowledge. The main exp
 - Team and player comparison: the coming round's games to start from, an overview, the full statistics, rosters, advanced numbers and trend charts
 - A Postseason page that follows the selected season's actual knockout path: historical elimination series, direct Top 16-to-Final Four qualification, best-of-three or best-of-five quarterfinals, or the modern Play-In path. Show recorded results and the champion only once decided; project participants only where the season's verified rules and complete eligible data support them.
 - Navigation that exposes the Postseason and Records views alongside the existing season-scoped pages
-- A Live tab for the current season that opens the separate live-games app on game days and shows upcoming games otherwise
+- A current-season Live tab with a native game centre, upcoming games on quiet days and shared live scores on relevant fixtures throughout the website. Keep one game address from preview to published result. Feature 42 replaces feature 41's external redirect at cutover.
 - Responsive loading, empty, unavailable, and error states for every data-driven page
 - Visible notes for known official corrections, anomalies, and incomplete current-season data
 - Historical season support (feature 34): one verified format definition for ordered stages, source phase mappings, groups, participants, qualification and series rules, optional placement games, and exceptional outcomes. Use it across Home, Overview, Standings and race playback, Games and Game Detail, Teams, Players, Leaders, Compare/head-to-head, Postseason, and existing Records/career views. Preserve official group ranks, distinguish cancellation from missing data, and never infer an official overall rank from group positions.
 
 ## 4. Data - What are we storing?
+
+For feature 42, the backend collects current EuroLeague games only within the game window and while viewers need them. Visible score cards need Header only. An open live game needs the full feed. Share collection across viewers and stop recurring live work when idle. Keep temporary detailed snapshots in the separate `live` schema for seven days. The warehouse owns published results, standings, records and season statistics. The collector never writes to warehouse tables.
 
 PostgreSQL is the application source of truth. The web app should consume curated, validated data rather than raw JSON directly.
 
@@ -146,7 +148,8 @@ Current target architecture:
 - Express TypeScript API deployed on Render
 - Neon-hosted PostgreSQL database
 - Cloudflare for domain/DNS configuration where already in use
-- A lightweight public health endpoint such as `GET /api/health`
+- A lightweight public health endpoint such as `GET /api/health` that never activates live collection
+- Host the native live collector and uncached event streams in the existing Express service. Keep the external Live URL settings below until feature 42 cutover, then retire them. Other pages must remain usable during live outages.
 
 Environment variables (these are the names the code reads):
 

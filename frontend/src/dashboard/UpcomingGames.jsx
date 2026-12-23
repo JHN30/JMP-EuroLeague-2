@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { m } from "motion/react";
 import { useState } from "react";
 import { useParams } from "react-router";
-import { getPhaseResults, getSeasonGames } from "../lib/api";
+import { getPhaseResults } from "../lib/api";
 import { listContainer } from "../lib/motion";
 import { seasonStatusText } from "../lib/seasonFormat";
 import { useSeasonFormat } from "../lib/useSeasonFormat";
@@ -14,7 +14,7 @@ import { MatchCard } from "./RecentResults";
 import { FormKey } from "./FormBars";
 import { WidgetPanel } from "./Dashboard";
 import { UpcomingGamesSkeleton, VISIBLE_ON_MOBILE } from "./HomeSkeleton";
-import { homeStandingsOptions, upcomingRoundOptions } from "./homeQueries";
+import { homeStandingsOptions, upcomingGamesOptions, upcomingRoundOptions } from "./homeQueries";
 
 const LIST_ID = "upcoming-games-list";
 
@@ -65,10 +65,7 @@ function LastMeeting({ game, standingByClubCode, byClub }) {
 export default function UpcomingGames() {
   const { seasonCode } = useParams();
 
-  const gamesQuery = useQuery({
-    queryKey: ["games", seasonCode, "scheduled", "asc"],
-    queryFn: () => getSeasonGames(seasonCode, { status: "scheduled", order: "asc", limit: 10 }),
-  });
+  const gamesQuery = useQuery(upcomingGamesOptions(seasonCode));
   const standingsQuery = useQuery(homeStandingsOptions(seasonCode, REGULAR_SEASON));
   const allGames = gamesQuery.data?.games ?? [];
   const standings = standingsQuery.data?.standings ?? [];

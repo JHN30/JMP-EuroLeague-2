@@ -1,3 +1,8 @@
+import { useQuery } from "@tanstack/react-query";
+import { upcomingGamesOptions } from "../dashboard/homeQueries";
+import { useDefaultSeasonCode } from "../season/useDefaultSeasonCode";
+import { FixtureAction } from "../live/FixtureScore";
+import { useFixtureList } from "../live/useFixtureScores";
 import { Link } from "react-router";
 import { formatShortDate, formatTimeOfDay } from "../lib/format";
 import Panel from "../lib/Panel";
@@ -45,11 +50,27 @@ function resultText(slot) {
   return winner.name + " won";
 }
 
+// Series rows have no status. Verify a dated, unscored game against the schedule
+// before sending demand. A projected pair or a stale series alone is insufficient.
+function useMatchupFixtures(season, slot, games, clubs) {
+  const current = useDefaultSeasonCode(import.meta.env.DEV);
+  const candidates = slot.state === "live" ? games.filter(game =>
+    game.localScore == null && game.roadScore == null && clubs.has(game.localClubCode) &&
+    clubs.has(game.roadClubCode) && Number.isFinite(Date.parse(game.scheduledAt))) : [];
+  const enabled = import.meta.env.DEV && current.data === season && candidates.length > 0;
+  const schedule = useQuery({ ...upcomingGamesOptions(season), enabled });
+  return enabled ? (schedule.data?.games ?? []).filter(row => row.phaseCode === slot.stage &&
+    candidates.some(game => game.gameCode === row.gameCode && game.localClubCode === row.localTeam?.clubCode &&
+      game.roadClubCode === row.roadTeam?.clubCode)) : [];
+}
+
 // The games of the selected matchup, or what is known of it before it is played.
-export default function MatchupDetail({ slot, seasonCode }) {
+export default function MatchupDetail({ slot, seasonCode, returnContext }) {
   const clubs = slot.participants.filter((side) => side.clubCode);
   const byCode = new Map(clubs.map((side) => [side.clubCode, side]));
   const games = slot.series?.games ?? [];
+  const fixtures = useMatchupFixtures(seasonCode, slot, games, byCode);
+  const { observe, ...scores } = useFixtureList(seasonCode, fixtures, "matchup", returnContext);
   const comparable = clubs.length === 2 && slot.state !== "done";
   return (
     <Panel className="p-4">
@@ -64,8 +85,9 @@ export default function MatchupDetail({ slot, seasonCode }) {
         <p className="muted mb-3 text-sm">Projected from the current standings: it changes as the regular season goes on.</p>
       ) : null}
       {games.length > 0 ? (
-        <ul className="flex flex-col">
+        <ul ref={observe} className="flex flex-col">
           {games.map((game, index) => {
+            const fixture = fixtures.find(row => row.gameCode === game.gameCode);
             const local = byCode.get(game.localClubCode);
             const road = byCode.get(game.roadClubCode);
             const played = game.localScore != null && game.roadScore != null;
@@ -96,6 +118,7 @@ export default function MatchupDetail({ slot, seasonCode }) {
                     )}
                   </span>
                 </Link>
+                {fixture && <FixtureAction game={fixture} season={seasonCode} scores={scores} />}
                 <CompetitionContext seasonCode={seasonCode} gameCode={game.gameCode} />
               </li>
             );

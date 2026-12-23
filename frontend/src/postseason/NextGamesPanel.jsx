@@ -1,3 +1,5 @@
+import { FixtureAction } from "../live/FixtureScore";
+import { useFixtureList } from "../live/useFixtureScores";
 import { Link } from "react-router";
 import { formatShortDate } from "../lib/format";
 import Panel from "../lib/Panel";
@@ -17,14 +19,15 @@ function Club({ entry, team }) {
 }
 
 // "Games that move the bracket": the next round's games between clubs near a qualification line. Each opens Compare for it.
-export default function NextGamesPanel({ seasonCode, round, games, standings, teams }) {
+export default function NextGamesPanel({ seasonCode, round, games, standings, teams, returnContext }) {
+  const { observe, ...scores } = useFixtureList(seasonCode, games, "race", returnContext);
   if (games.length === 0) return null;
   const info = new Map(teams.map((team) => [team.clubCode, team]));
   const place = new Map(standings.map((entry) => [entry.clubCode, entry]));
   return (
     <Panel className="p-4">
       <PanelHeader compact kicker={"NEXT ROUND · ROUND " + round} title="Games that move the bracket" />
-      <ul className="flex flex-col" aria-label="Games that move the bracket">
+      <ul ref={observe} className="flex flex-col" aria-label="Games that move the bracket">
         {games.map((game) => (
           <li key={game.gameCode} className="border-b border-base-300 last:border-0">
             <Link
@@ -36,6 +39,7 @@ export default function NextGamesPanel({ seasonCode, round, games, standings, te
               <span className="badge badge-sm whitespace-nowrap sm:order-last">{game.line}</span>
               <Club entry={place.get(game.roadClubCode)} team={info.get(game.roadClubCode)} />
             </Link>
+            <FixtureAction game={game} season={seasonCode} scores={scores} />
           </li>
         ))}
       </ul>

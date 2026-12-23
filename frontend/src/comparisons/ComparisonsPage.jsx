@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { m } from "motion/react";
+import { m, useReducedMotion } from "motion/react";
 import { useLocation, useParams, useSearchParams } from "react-router";
 import { useAnalysisTab } from "../lib/useAnalysisTab";
 import AsyncState from "../lib/AsyncState";
@@ -342,6 +342,7 @@ function ComparisonsBody({
   playerB,
   gameCode: requestedGame,
 }) {
+  const reducedMotion = useReducedMotion();
   const [, setSearchParams] = useSearchParams();
   const location = useLocation();
   const sections =
@@ -403,7 +404,8 @@ function ComparisonsBody({
   const local = candidate?.localTeam?.clubCode;
   const road = candidate?.roadTeam?.clubCode;
   const matches = (teamA === local && teamB === road) || (teamA === road && teamB === local);
-  const game = view === "teams" && matches ? candidate : null;
+  const game = view === "teams" && entityA && entityB && matches && String(candidate?.gameCode) === String(requestedGame)
+    ? candidate : null;
   const gameCode = game?.gameCode;
 
   function persistEntities(nextView, a, b, game = null) {
@@ -503,7 +505,7 @@ function ComparisonsBody({
   // Keep the pickers in place while the suggested comparisons load below.
   if (!bothSelected) {
     return (
-      <m.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: EASE_OUT }}>
+      <m.div initial={reducedMotion ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: EASE_OUT }}>
         <PageHeader kicker="HEAD-TO-HEAD" title="Compare" />
         <TabStrip
           scrolling
@@ -566,7 +568,7 @@ function ComparisonsBody({
 
   // A comparison is open: only what it needs, the way back, the sections and the statistics phase.
   return (
-    <m.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: EASE_OUT }}>
+    <m.div initial={reducedMotion ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: EASE_OUT }}>
       {view === "teams" && candidate && !matches ? (
         <p role="status" className="muted mb-3 text-sm">The linked game was between different teams. Showing the selected clubs.</p>
       ) : null}

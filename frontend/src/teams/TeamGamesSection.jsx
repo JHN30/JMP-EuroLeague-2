@@ -1,5 +1,8 @@
+import { useSavedCard } from "../live/useCardReturn";
+import { useCompactScore, useFixtureList } from "../live/useFixtureScores";
+import FixtureScore from "../live/FixtureScore";
 import { useEffect, useRef, useState } from "react";
-import { m } from "motion/react";
+import { m, useReducedMotion } from "motion/react";
 import { Link } from "react-router";
 import AsyncState from "../lib/AsyncState";
 import { GameColumnSkeleton, TeamGamesSkeleton } from "./TeamPageSkeleton";
@@ -191,23 +194,24 @@ function MarginStrip({ played, seasonCode, clubCode }) {
   );
 }
 
-function GameRow({ seasonCode, game, clubCode, isNext, unplayed }) {
+function GameRow({ seasonCode, game, clubCode, isNext, unplayed, scores, expanded }) {
+  const fixture = useCompactScore(game, seasonCode, scores, clubCode, expanded);
   const side = sideOf(game, clubCode);
   const played = game.played;
 
   return (
     <MotionLink
-      to={gamePath(seasonCode, game)}
+      {...fixture.link}
       // The next game is tinted so it stands out without hovering; every row keeps the hover border.
       className={`flex items-center gap-3 rounded-field border p-3 transition-colors max-sm:gap-2 hover:border-primary lg:gap-2 lg:py-2 ${isNext ? "border-primary/30 bg-primary/5" : "border-base-300 bg-base-200"}`}
       variants={listItem}
       {...wideCardHover}
     >
-      <CrestOrLetters team={side.opponent} className="h-10 w-10 lg:h-7 lg:w-7" />
+      <CrestOrLetters team={side.opponent} className="h-10 w-10 max-[360px]:size-7 lg:h-7 lg:w-7" />
       {/* One line from lg: the opponent, then the round, which is the part cut short when the row is narrow. */}
       <div className="min-w-0 flex-1 lg:flex lg:items-baseline lg:gap-2">
         <p className="flex min-w-0 items-center gap-1.5 font-semibold lg:max-w-full lg:flex-none">
-          <HomeAwayIcon home={side.home} className="h-4 w-4 text-base-content/60" />
+          <HomeAwayIcon home={side.home} className="h-4 w-4 text-base-content/60 max-[360px]:hidden" />
           <span className="muted font-normal">{side.home ? "vs" : "@"}</span>
           <span className="truncate">
             <OpponentLabel opponent={side.opponent} />
@@ -217,7 +221,7 @@ function GameRow({ seasonCode, game, clubCode, isNext, unplayed }) {
           {roundLabel(game)}
           {/* Below sm the "Next" badge sits after the round, so it does not squeeze the opponent beside the date (the badge class sets
               its own display, so the wrapper is what is hidden). */}
-          {isNext ? (
+          {isNext && !fixture.status ? (
             <span className="ms-2 sm:hidden">
               <span className="stat-badge stat-badge-neutral">Next</span>
             </span>
@@ -234,6 +238,8 @@ function GameRow({ seasonCode, game, clubCode, isNext, unplayed }) {
             </span>
           </div>
         ) : null
+      ) : scores && fixture.status ? (
+        <FixtureScore fixture={fixture} club={clubCode} />
       ) : unplayed ? (
         // An archive row that was never played (a cancelled game, or a season stopped early): its date, marked as such.
         <div className="flex flex-none items-center gap-3 text-right">
@@ -248,8 +254,8 @@ function GameRow({ seasonCode, game, clubCode, isNext, unplayed }) {
             </span>
           ) : null}
           <div className="lg:flex lg:items-baseline lg:gap-2">
-            <p className="text-sm font-semibold">{formatShortDate(game.scheduledAt)}</p>
-            <p className="muted text-xs">{formatTimeOfDay(game.scheduledAt)}</p>
+            <p className="text-sm font-semibold">{formatShortDate(fixture.tip)}</p>
+            <p className="muted text-xs">{formatTimeOfDay(fixture.tip)}</p>
           </div>
         </div>
       )}
@@ -272,8 +278,11 @@ function ListBody({ panelId, listKey, children }) {
 // in place of the count, and on a row of its own under the heading below sm.
 // `unplayed` marks every row as a fixture that was never played.
 function GameColumn({ kicker, title, games, seasonCode, clubCode, markFirst = false, unplayed = false, emptyText, controls = null, panelId, listKey }) {
-  const [expanded, setExpanded] = useState(false);
+  const reducedMotion = useReducedMotion();
+  const saved = useSavedCard();
+  const [expanded, setExpanded] = useState(markFirst && saved?.placement === "team-games" && saved.expanded);
   const visible = expanded ? games : games.slice(0, INITIAL_ROWS);
+  const { observe, ...scores } = useFixtureList(seasonCode, markFirst ? visible : [], markFirst ? "team-games" : "history");
 
   return (
     <Panel as="section" className="p-4">
@@ -294,10 +303,10 @@ function GameColumn({ kicker, title, games, seasonCode, clubCode, markFirst = fa
         <EmptyText>{emptyText}</EmptyText>
       ) : (
         <>
-          <m.ul key={listKey} className="flex flex-col gap-2" variants={listContainer} initial="hidden" animate="show">
+          <m.ul key={listKey} ref={markFirst ? observe : undefined} className="flex flex-col gap-2" variants={listContainer} initial={reducedMotion ? false : "hidden"} animate="show">
             {visible.map((game, index) => (
               <li key={game.gameCode} className="contents">
-                <GameRow seasonCode={seasonCode} game={game} clubCode={clubCode} isNext={markFirst && index === 0} unplayed={unplayed} />
+                <GameRow scores={markFirst ? scores : null} expanded={expanded} seasonCode={seasonCode} game={game} clubCode={clubCode} isNext={markFirst && index === 0} unplayed={unplayed} />
               </li>
             ))}
           </m.ul>

@@ -1,7 +1,7 @@
 import { useMemo, useRef, useEffect, useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { Chart } from "../lib/chartSetup";
-import { m } from "motion/react";
+import { m, useReducedMotion } from "motion/react";
 import { Link, useParams } from "react-router";
 import { getLeagueTeamStats, getPhaseResults, getPhases, getPostseasonSeries, getSeasonGames, getSeasonLeaders, getSeasons, getSeasonStandings } from "../lib/api";
 import AsyncState from "../lib/AsyncState";
@@ -11,6 +11,7 @@ import { ClubLabel, HomeVsRoad, MostValuable, SeasonHighs } from "./OverviewExtr
 import { cardHover, listContainer, listItem, sectionContainer, sectionItem } from "../lib/motion";
 import { displayName, nameParts } from "../lib/playerName";
 import Panel from "../lib/Panel";
+import SeasonFixtures from "./SeasonFixtures";
 import PanelHeader from "../lib/PanelHeader";
 import PageHeader from "../lib/PageHeader";
 import LeaderPhoto from "../lib/LeaderPhoto";
@@ -830,6 +831,7 @@ function RoadToTitle({ champion, steps }) {
 export default function SeasonOverviewPage() {
   const { seasonCode } = useParams();
   useDocumentTitle("Overview");
+  const reducedMotion = useReducedMotion();
 
   const phasesQuery = useQuery({
     queryKey: ["phases", seasonCode],
@@ -964,10 +966,14 @@ export default function SeasonOverviewPage() {
   }
 
   return (
-    <m.div className="flex flex-col gap-6 lg:gap-4" variants={sectionContainer} initial="hidden" animate="show">
+    <m.div className="flex flex-col gap-6 lg:gap-4" variants={sectionContainer} initial={reducedMotion ? false : "hidden"} animate="show">
       <m.div variants={sectionItem}>
         <PageHeader stacked compact kicker="RECAP" title={`EuroLeague ${formatSeasonLabel(seasonCode)}`} />
       </m.div>
+
+      {import.meta.env.DEV && ["notStarted", "inProgress"].includes(format?.status) && (
+        <SeasonFixtures season={seasonCode} played={playedGames} phases={knockoutPhaseGamesQueries} />
+      )}
 
       {summaryLoading ? (
         <AsyncState status="loading" label="Loading season summary" skeleton={<SummarySkeleton />} />

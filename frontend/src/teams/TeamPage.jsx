@@ -1,6 +1,8 @@
 import { useProfileSection } from "../lib/useProfileTabs";
 import { useQuery } from "@tanstack/react-query";
 import { m } from "motion/react";
+import { useCompactScore, useFixtureList } from "../live/useFixtureScores";
+import FixtureScore from "../live/FixtureScore";
 import { Link, useParams } from "react-router";
 import {
   getAdvancedStandings,
@@ -23,7 +25,7 @@ import { barFill, cardHover, listContainer, listItem } from "../lib/motion";
 import Panel from "../lib/Panel";
 import PageHeader from "../lib/PageHeader";
 import { displayName, readableName } from "../lib/playerName";
-import { codeFromSegment, teamPath, useCanonicalPath, gamePath, playerPath } from "../lib/pagePaths";
+import { codeFromSegment, teamPath, useCanonicalPath, playerPath } from "../lib/pagePaths";
 import PanelHeader from "../lib/PanelHeader";
 import RevealImage from "../lib/RevealImage";
 import ShortLabel from "../lib/ShortLabel";
@@ -113,19 +115,25 @@ function ClubFacts({ club, countryCode }) {
   );
 }
 
-function NextGameChip({ nextGame, clubCode }) {
-  if (!nextGame) return null;
+function NextGameChip({ seasonCode, nextGame, clubCode, active }) {
+  const { observe, ...list } = useFixtureList(seasonCode, active ? [nextGame] : [], "team-chip");
+  const fixture = useCompactScore(nextGame, seasonCode, active ? list : null, clubCode);
+  const Control = fixture.eligible || fixture.official ? Link : "div";
   const { team, home } = opponent(nextGame, clubCode);
   return (
-    <div className="next-chip ml-auto text-right max-sm:ml-0 max-sm:w-full max-sm:border-t max-sm:border-base-300 max-sm:pt-3 max-sm:text-center">
-      <span className="tag eyebrow block">Next game</span>
-      <span className="val flex items-center justify-end gap-1.5 font-semibold max-sm:justify-center">
-        <HomeAwayIcon home={home} className="h-4 w-4 text-base-content/60" />
-        <span>
-          {home ? "vs" : "@"} <OpponentName team={team} />
+    <div ref={observe} className="next-chip ml-auto text-right max-sm:ml-0 max-sm:w-full max-sm:border-t max-sm:border-base-300 max-sm:pt-3 max-sm:text-center">
+      <Control {...(Control === Link ? fixture.link : {})} className="block rounded-field">
+        <span className="tag eyebrow block">{fixture.status ? "Game" : "Next game"}</span>
+        <span className="val flex items-center justify-end gap-1.5 font-semibold max-sm:justify-center">
+          <HomeAwayIcon home={home} className="h-4 w-4 text-base-content/60" />
+          <span>
+            {home ? "vs" : "@"} <OpponentName team={team} />
+          </span>
         </span>
-      </span>
-      <span className="sub muted block text-sm">{formatDateTime(nextGame.scheduledAt)}</span>
+        <FixtureScore fixture={fixture} club={clubCode}>
+          <span className="sub muted block text-sm">{formatDateTime(fixture.tip)}</span>
+        </FixtureScore>
+      </Control>
     </div>
   );
 }
@@ -142,13 +150,14 @@ function gameRoundLabel(game) {
 
 // One compact line that opens the game: round, opponent, then whatever ends the line (a result or a tip-off time). Below sm the
 // opponent has the first line with the round under it, and the result or date takes the right-hand end of both.
-function GameLinkRow({ seasonCode, game, clubCode, className = "", children }) {
+function GameLinkRow({ seasonCode, game, clubCode, className = "", children, scores }) {
+  const fixture = useCompactScore(game, seasonCode, scores, clubCode);
   const { team, home } = opponent(game, clubCode);
   return (
     // Rows grow a little to fill a stretched panel, never past 3.5rem.
     <li className={`flex flex-1 lg:max-h-14 ${className}`}>
       <Link
-        to={gamePath(seasonCode, game)}
+        {...fixture.link}
         className="flex w-full items-center gap-3 rounded-field border border-base-300 bg-base-200 px-3 py-2 text-sm transition-colors lg:py-1.5 hover:border-primary max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:gap-y-0.5"
       >
         <span className="micro-label w-16 flex-none truncate max-sm:col-start-1 max-sm:row-start-2 max-sm:w-auto">
@@ -160,8 +169,14 @@ function GameLinkRow({ seasonCode, game, clubCode, className = "", children }) {
             {home ? "vs" : "@"} <OpponentName team={team} />
           </span>
         </span>
-        {children ? (
-          <span className="contents max-sm:col-start-2 max-sm:row-span-2 max-sm:row-start-1 max-sm:flex max-sm:items-center max-sm:gap-3">{children}</span>
+        {children || scores ? (
+          <span className="contents max-sm:col-start-2 max-sm:row-span-2 max-sm:row-start-1 max-sm:flex max-sm:items-center max-sm:gap-3">
+            {scores ? (
+              <FixtureScore fixture={fixture} club={clubCode}>
+                <span className="muted flex-none text-xs tabular-nums sm:text-sm">{formatDateTime(fixture.tip)}</span>
+              </FixtureScore>
+            ) : children}
+          </span>
         ) : null}
       </Link>
     </li>
@@ -217,6 +232,8 @@ function RecentFormList({ seasonCode, games, clubCode }) {
 
 // The games still to be played, season-wide and in date order; cancelled and never-played games are not among them.
 function UpcomingGamesList({ seasonCode, schedule, clubCode }) {
+  const upcoming = schedule.upcoming?.slice(0, WIDE_LIST_LIMIT) ?? [];
+  const { observe, ...scores } = useFixtureList(seasonCode, upcoming, "team-upcoming");
   if (!schedule.upcoming) {
     if (!schedule.failed) return null;
     return (
@@ -226,13 +243,12 @@ function UpcomingGamesList({ seasonCode, schedule, clubCode }) {
       </Panel>
     );
   }
-  const upcoming = schedule.upcoming.slice(0, WIDE_LIST_LIMIT);
   if (upcoming.length === 0) return null;
 
   return (
     <Panel as="section" className="flex flex-col p-4">
       <PanelHeader compact kicker="FIXTURES" title="Upcoming games" />
-      <ul className="flex flex-1 flex-col gap-2">
+      <ul ref={observe} className="flex flex-1 flex-col gap-2">
         {upcoming.map((game, index) => (
           <GameLinkRow
             key={game.gameCode}
@@ -240,9 +256,8 @@ function UpcomingGamesList({ seasonCode, schedule, clubCode }) {
             game={game}
             clubCode={clubCode}
             className={index >= UPCOMING_LIMIT ? WIDE_ONLY_CLASS : ""}
-          >
-            <span className="muted flex-none text-xs tabular-nums sm:text-sm">{formatDateTime(game.scheduledAt)}</span>
-          </GameLinkRow>
+            scores={scores}
+          />
         ))}
       </ul>
     </Panel>
@@ -651,7 +666,9 @@ export default function TeamPage() {
           </>
         }
       >
-        <NextGameChip nextGame={schedule.upcoming?.[0] ?? null} clubCode={clubCode} />
+        {schedule.upcoming?.[0] && (
+          <NextGameChip seasonCode={seasonCode} nextGame={schedule.upcoming[0]} clubCode={clubCode} active={section === "overview"} />
+        )}
       </PageHeader>
       <CompetitionContext seasonCode={seasonCode} phaseCode={phaseCode} roundNumber={standingsQuery.data?.round} clubCode={clubCode} />
 

@@ -7,6 +7,13 @@ export function homeStandingsOptions(seasonCode, phaseCode) {
   };
 }
 
+export function upcomingGamesOptions(seasonCode) {
+  return {
+    queryKey: ["games", seasonCode, "scheduled", "asc"],
+    queryFn: () => getSeasonGames(seasonCode, { status: "scheduled", order: "asc", limit: 10 }),
+  };
+}
+
 export function upcomingRoundOptions(seasonCode, phaseCode, roundNumber) {
   return {
     queryKey: ["fixtures", seasonCode, phaseCode, roundNumber],

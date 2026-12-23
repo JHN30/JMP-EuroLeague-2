@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { AnimatePresence, m } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
-import { getRounds, getSeasonGames } from "../lib/api";
+import { getRounds } from "../lib/api";
 import { useConfirmedGames } from "../live/useLive";
 import { inWindow } from "../live/gameDay";
 import { confirmedInRound } from "../live/fixtureStatus";
@@ -23,7 +23,7 @@ import RoundInReview from "./RoundInReview";
 import StandingsSnapshot from "./StandingsSnapshot";
 import { roundStatus } from "./roundStatus";
 import UpcomingGames from "./UpcomingGames";
-import { homeStandingsOptions, upcomingRoundOptions } from "./homeQueries";
+import { homeStandingsOptions, upcomingGamesOptions, upcomingRoundOptions } from "./homeQueries";
 
 // `skeleton` stands in for the content while it loads (see `AsyncState`).
 export function WidgetPanel({ kicker, title, compact = false, isLoading, isError, onRetry, isEmpty, emptyMessage, skeleton = null, className = "", style, children }) {
@@ -93,10 +93,7 @@ export default function Dashboard() {
   // The current round is the round of the next unplayed game (the first of Upcoming games' own query); its games, under the key the
   // Compare page uses for the same request, say where it stands.
   const now = useNow(60_000);
-  const nextQuery = useQuery({
-    queryKey: ["games", seasonCode, "scheduled", "asc"],
-    queryFn: () => getSeasonGames(seasonCode, { status: "scheduled", order: "asc", limit: 10 }),
-  });
+  const nextQuery = useQuery(upcomingGamesOptions(seasonCode));
   const nextGame = nextQuery.data?.games?.[0] ?? null;
   const roundQuery = useQuery(upcomingRoundOptions(seasonCode, nextGame?.phaseCode, nextGame?.roundNumber));
   const hasPlayed = (standingsQuery.data?.standings ?? []).some((entry) => (entry.basic?.gamesPlayed ?? 0) > 0);

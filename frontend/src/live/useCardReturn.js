@@ -5,24 +5,30 @@ import { isPlainClick } from "../lib/historyTrail";
 // Track actual in-tab navigations by history entry, independent of group or row order.
 const targets = new Map();
 
-export function useCardReturn(ready, fixture = false) {
+export function useSavedCard() {
   const { key } = useLocation();
-  const navigation = useNavigationType();
-  const saved = navigation === "POP" ? targets.get(key) : null;
+  return useNavigationType() === "POP" ? targets.get(key) : null;
+}
+
+export function useCardReturn(ready, fixture = false, placement) {
+  const { key } = useLocation();
+  const previous = useSavedCard();
+  const saved = previous?.placement === placement ? previous : null;
   useLayoutEffect(() => {
     if (!ready || !saved) return;
     const selector = fixture ? "data-fixture-code" : "data-live-card";
-    const target = document.querySelector(`[${selector}="${CSS.escape(String(saved.code))}"]`) ??
-      document.querySelector(fixture ? "main h1" : "#live-heading");
+    const scope = placement ? `[data-fixture-place="${CSS.escape(placement)}"]` : "";
+    const row = document.querySelector(`${scope}[${selector}="${CSS.escape(String(saved.code))}"]`);
+    const target = row?.getClientRects().length ? row : document.querySelector(fixture ? "main h1" : "#live-heading");
     if (fixture && target) {
-      window.scrollTo({ top: saved.scroll, behavior: "instant" });
-      if (target.tagName === "H1") target.tabIndex = -1;
+      if (target === row) window.scrollTo({ top: saved.scroll, behavior: "instant" });
+      else target.tabIndex = -1;
     }
-    target?.focus({ preventScroll: true });
-  }, [saved, ready, fixture]);
+    target?.focus({ preventScroll: target === row });
+  }, [saved, ready, fixture, placement]);
 
-  function remember(event, code, expanded = false) {
-    if (isPlainClick(event)) targets.set(key, { code, expanded, scroll: window.scrollY });
+  function remember(event, code, expanded = false, context) {
+    if (isPlainClick(event)) targets.set(key, { code, placement, context, expanded, scroll: window.scrollY });
   }
   return { remember, expanded: saved?.expanded ?? false };
 }

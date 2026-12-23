@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { m } from "motion/react";
+import { m, useReducedMotion } from "motion/react";
 import { Link, useParams } from "react-router";
 import { getPostseasonSeries, getRounds, getSeasonGames, getSeasonStandings, getSeasonTeams } from "../lib/api";
 import AsyncState from "../lib/AsyncState";
@@ -18,6 +18,7 @@ import { bracketMovers, bracketSeeds, buildBracket, raceStatus } from "./bracket
 import { hasLoadingIssues, LOADING_ISSUES_NOTE, seasonStatusText, stageDescription, tableTiers } from "../lib/seasonFormat";
 import { useSeasonFormat } from "../lib/useSeasonFormat";
 import ChampionPanel from "./ChampionPanel";
+import { useSavedCard } from "../live/useCardReturn";
 import MatchupDetail from "./MatchupDetail";
 import RacePanel from "./RacePanel";
 import NextGamesPanel from "./NextGamesPanel";
@@ -41,7 +42,9 @@ async function fetchRemaining(seasonCode) {
     for (const game of data.games) {
       total += 1;
       if (game.localTeam?.clubCode && game.roadTeam?.clubCode) {
-        scheduled.push({ gameCode: game.gameCode, roundNumber: game.roundNumber, scheduledAt: game.scheduledAt, localClubCode: game.localTeam.clubCode, roadClubCode: game.roadTeam.clubCode });
+        const { gameCode, roundNumber, scheduledAt, localTeam, roadTeam, status, played } = game;
+        scheduled.push({ gameCode, roundNumber, scheduledAt, localTeam, roadTeam, status, played,
+          localClubCode: localTeam.clubCode, roadClubCode: roadTeam.clubCode });
       }
       for (const code of [game.localTeam?.clubCode, game.roadTeam?.clubCode]) {
         if (code) remaining.set(code, (remaining.get(code) ?? 0) + 1);
@@ -186,7 +189,9 @@ function top16Summary(stage) {
 
 export default function PostseasonPage() {
   useDocumentTitle("Postseason");
+  const reducedMotion = useReducedMotion();
   const { seasonCode } = useParams();
+  const saved = useSavedCard()?.context;
   const [selectedId, setSelectedId] = useState(null);
   const [focusClub, setFocusClub] = useState(null);
   const [seenPath, setSeenPath] = useState(null);
@@ -245,8 +250,9 @@ export default function PostseasonPage() {
   const pathKey = JSON.stringify([seasonCode, bracket?.all.map((slot) => [slot.id, slot.label, slot.participants.map((side) => side.clubCode ?? null)])]);
   if (seenPath !== pathKey) {
     setSeenPath(pathKey);
-    setSelectedId(null);
-    setFocusClub(null);
+    const restored = saved?.pathKey === pathKey ? saved : null;
+    setSelectedId(restored?.selectedId ?? null);
+    setFocusClub(restored?.focusClub ?? null);
   }
   const race = useMemo(
     () => (enabled && !grouped && !elimination && remainingQuery.data && standings.length ? raceStatus(standings, remainingQuery.data.remaining, bracketSeeds(tiers)) : null),
@@ -323,6 +329,8 @@ export default function PostseasonPage() {
   ];
 
   const selected = bracket.all.find((slot) => slot.id === selectedId) ?? defaultMatchup(bracket.all);
+  const returnContext = { pathKey, selectedId: selected?.id, focusClub };
+
   function select(id) {
     setSelectedId(id);
     // The detail sits under the bracket at every width, so it is brought into view whenever it is partly below the fold.
@@ -367,7 +375,7 @@ export default function PostseasonPage() {
 
   const seasonLabel = formatSeasonLabel(seasonCode);
   return (
-    <m.div className="flex flex-col gap-6 lg:gap-4" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: EASE_OUT }}>
+    <m.div className="flex flex-col gap-6 lg:gap-4" initial={reducedMotion ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: EASE_OUT }}>
       <PageHeader stacked compact kicker={summary.kicker} title="Postseason" description={<p className="mt-1 font-semibold">{summary.title}</p>}>
         <div className="basis-full">
           <Steps steps={steps} />
@@ -394,11 +402,11 @@ export default function PostseasonPage() {
         : <Bracket bracket={bracket} selectedId={selected?.id ?? null} focusClub={focusClub} onSelect={select} onFocusClub={setFocusClub} moves={moves} movesSince={movesSince} holders={grouped ? null : holders} />}
 
       <div ref={detailRef} className="scroll-mt-28">
-        {selected ? <MatchupDetail slot={selected} seasonCode={seasonCode} /> : null}
+        {selected ? <MatchupDetail slot={selected} seasonCode={seasonCode} returnContext={returnContext} /> : null}
       </div>
 
       {!grouped && !elimination && !regularSeasonDone && raceUnavailable ? <EmptyText>The qualification race is unavailable while regular-season data is incomplete.</EmptyText> : null}
-      {showRace ? <NextGamesPanel seasonCode={seasonCode} round={remaining.nextRound} games={movers} standings={standings} teams={teams} /> : null}
+      {showRace ? <NextGamesPanel returnContext={returnContext} seasonCode={seasonCode} round={remaining.nextRound} games={movers} standings={standings} teams={teams} /> : null}
       {showRace ? <RacePanel standings={standings} teams={teams} race={race} directSeeds={bracket.directSeeds} playInLast={bracket.playInLast} /> : null}
 
       <FormatCards cards={formatCards} />

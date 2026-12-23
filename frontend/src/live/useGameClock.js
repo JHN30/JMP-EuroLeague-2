@@ -3,8 +3,11 @@ import { useEffect, useState } from "react";
 // Wake at the next relevant boundary. Returning from a suspended tab rechecks the clock.
 export function useGameClock(games) {
   const [now, setNow] = useState(Date.now);
+  // Filtered fixture lists can be rebuilt every render. Only reschedule for changed tip times.
+  const times = games.map(game => Date.parse(game.scheduledAt)).filter(Number.isFinite).join(",");
   useEffect(() => {
-    if (!games.length) return;
+    if (!times) return;
+    const tips = times.split(",").map(Number);
     let timer;
     function refresh() {
       clearTimeout(timer);
@@ -12,8 +15,7 @@ export function useGameClock(games) {
       const at = Date.now();
       setNow(at);
       let next = new Date(at).setHours(24, 0, 0, 0);
-      for (const game of games) {
-        const tip = Date.parse(game.scheduledAt);
+      for (const tip of tips) {
         for (const boundary of [tip - 300_000, tip, tip + 370 * 60_000]) {
           if (boundary > at && boundary < next) next = boundary;
         }
@@ -26,6 +28,6 @@ export function useGameClock(games) {
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [games]);
+  }, [times]);
   return now;
 }

@@ -12,6 +12,20 @@ const racePlaces = (page) =>
 test("during the regular season, the games that move the bracket sit above the race, each between clubs near a line", async ({ page }) => {
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 1280, height: HEIGHT });
+  // Some real rounds have no qualifying pair. Give this layout check a sixth vs seventh
+  // fixture outside the live window and keep the real standings and bracket calculations.
+  const api = "http://localhost:3000/api/seasons/2026";
+  const { standings } = await (await page.request.get(api + "/phases/RS/standings")).json();
+  const club = position => ({ clubCode: standings.find(row => row.basic.position === position).clubCode });
+  await page.route("**/api/seasons/2026/games?*", route => {
+    const params = new URL(route.request().url()).searchParams;
+    if (params.get("phase") !== "RS" || params.get("status") !== "scheduled") return route.fallback();
+    const game = {
+      gameCode: 9999, phaseCode: "RS", roundNumber: 20, played: false, status: "scheduled",
+      scheduledAt: new Date(Date.now() + 86_400_000).toISOString(), localTeam: club(6), roadTeam: club(7),
+    };
+    return route.fulfill({ json: { games: [game], pagination: { hasMore: false } } });
+  });
   await page.goto("/2026/postseason");
   await expect(page.getByRole("heading", { name: "Race for the bracket" })).toBeVisible({ timeout: 45_000 });
   const list = page.getByRole("list", { name: "Games that move the bracket" });

@@ -612,8 +612,12 @@ export default function GameDetailPage() {
   const current = useDefaultSeasonCode(preview);
   const fromLive = preview && current.data === seasonCode;
   const origin = state?.fixtureFrom;
-  const label = origin?.pathname === `/${seasonCode}/home` ? "Home"
-    : origin?.pathname === `/${seasonCode}/games` ? "Games" : "Live";
+  const path = origin?.pathname;
+  const labels = { home: "Home", games: "Games", compare: "Compare", overview: "Overview", postseason: "Postseason" };
+  const section = Object.keys(labels).find(name => path === `/${seasonCode}/${name}`);
+  const team = typeof path === "string" && path.startsWith(`/${seasonCode}/teams/`) &&
+    /^[/]\d{4}[/]teams[/][a-z0-9-]+$/i.test(path);
+  const label = team ? "Team" : section ? labels[section] : "Live";
   const backTo = label === "Live" ? `/${seasonCode}/live?native=1`
     : origin.pathname + (typeof origin.search === "string" && origin.search.startsWith("?") ? origin.search : "");
   const liveBack = <BackLink to={backTo} label={label} action={`Back to ${label}`} />;

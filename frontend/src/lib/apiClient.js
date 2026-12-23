@@ -10,7 +10,7 @@ function encode(value) {
     .replace(/%20/g, "+");
 }
 
-function address(path, params = {}) {
+export function address(path, params = {}) {
   const query = Object.entries(params)
     .filter(([, value]) => value !== undefined && value !== null)
     .map(([key, value]) => `${encode(key)}=${encode(value)}`)

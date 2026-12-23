@@ -1,0 +1,274 @@
+import assert from "node:assert/strict";
+import { QueryClient } from "@tanstack/react-query";
+import { createLiveClient } from "../src/live/client.js";
+import { gameKey, readScores } from "../src/live/scores.js";
+
+const a = "E2026:1", b = "E2026:2";
+const flush = () => new Promise(resolve => setImmediate(resolve));
+const start = Date.now();
+const game = (key, points = 12, revision = 1) => ({
+  key, revision, score: [points, 10], phase: "in-progress", opensAt: start - 300_000,
+  delayed: false, scheduled: false, done: false, validAt: new Date(start + revision * 1000).toISOString(),
+});
+function harness() {
+  const page = new EventTarget(), browser = new EventTarget();
+  browser.navigator = { onLine: true };
+  const requests = [];
+  const query = new QueryClient();
+  const read = (keys, signal) => new Promise((resolve, reject) => requests.push({ keys, signal, resolve, reject }));
+  const streams = [];
+  function connect(key) {
+    const source = new EventTarget();
+    source.key = key;
+    source.close = () => { source.closed = true; };
+    source.send = (view, from = 0) => {
+      const data = JSON.stringify({ from, game: { data: {}, sources: {}, ...view } });
+      source.dispatchEvent(new MessageEvent(from ? "update" : "snapshot", { data }));
+    };
+    streams.push(source);
+    return source;
+  }
+  const client = createLiveClient(query, { read, connect, page, browser });
+  const hide = hidden => { page.hidden = hidden; page.dispatchEvent(new Event("visibilitychange")); };
+  const join = (key, level = "score") => client.subscribe(key, level, () => {});
+  return { page, browser, query, requests, streams, client, hide, join };
+}
+
+assert.equal(gameKey("2026", "01"), a);
+assert.equal(gameKey("E2026", 1), a);
+assert.equal(gameKey("U2026", 1), null);
+assert.equal(gameKey("E2026", 0), null);
+{
+  const { client, hide, join, requests, query, browser } = harness();
+  const first = join(b), second = join(a), same = join(a);
+  await flush();
+  assert.equal(requests.length, 1);
+  assert.equal(query.isFetching(), 1);
+  assert.deepEqual(requests[0].keys, [a, b]);
+  same();
+  hide(true);
+  assert(requests[0].signal.aborted);
+  hide(false);
+  await flush();
+  requests[1].resolve([game(a, 16, 2), game(b)]);
+  await flush();
+  requests[0].resolve([game(a), game(b, 99)]);
+  await flush();
+  assert.deepEqual(client.get(a).score, [16, 10]);
+  assert.deepEqual(client.get(b).score, [12, 10]);
+  browser.dispatchEvent(new Event("offline"));
+  assert.equal(client.get(a).notice, "Live updates delayed");
+  browser.dispatchEvent(new Event("online"));
+  await flush();
+  requests.at(-1).resolve([game(a), game(b)]);
+  await flush();
+  assert.deepEqual(client.get(a).score, [16, 10]);
+  assert(client.get(a).delayed);
+  hide(true);
+  hide(false);
+  await flush();
+  requests.at(-1).reject(Error("unavailable"));
+  await flush();
+  assert.deepEqual(client.get(a).score, [16, 10]);
+  assert(client.get(a).delayed);
+  first();
+  second();
+  assert.equal(query.isFetching(), 0);
+  query.clear();
+}
+console.log("Shared query, visibility, cancellation, late responses and delayed scores passed.");
+
+{
+  const { client, join, requests, streams, page, browser, query, hide } = harness();
+  const passive = join(a, "passive");
+  await flush();
+  assert.equal(requests.length + streams.length, 0);
+  const card = join(a);
+  await flush();
+  const leave = join(a, "full"), other = join(a, "full");
+  await flush();
+  assert(requests[0].signal.aborted);
+  assert.equal(streams.length, 1);
+  const [original] = streams;
+  original.send(game(a, 17, 4));
+  requests[0].resolve([game(a)]);
+  await flush();
+  assert.deepEqual(client.get(a).score, [17, 10]);
+  leave();
+  assert(!original.closed);
+  original.send(game(a, 21, 7), 4);
+  assert.deepEqual(client.get(a).score, [21, 10]);
+  original.send(game(a, 80, 10), 6);
+  assert(original.closed);
+  assert(client.get(a).delayed);
+  assert.deepEqual(client.get(a).score, [21, 10]);
+  await new Promise(resolve => setTimeout(resolve, 1100));
+  assert.equal(streams.length, 2);
+  const renewed = streams[1];
+  renewed.send(game(a, 22, 11));
+  original.send(game(a, 90, 12), 7);
+  assert.equal(client.get(a).notice, null);
+  assert.deepEqual(client.get(a).score, [22, 10]);
+  hide(true);
+  assert(renewed.closed);
+  assert(client.get(a).delayed);
+  hide(false);
+  const leaveB = join(b, "full");
+  other();
+  card();
+  await flush();
+  assert.equal(streams.length, 3);
+  assert.equal(streams[2].key, b);
+  renewed.send(game(a, 100, 13), 11);
+  assert.deepEqual(client.get(a).score, [22, 10]);
+  streams[2].send(game(b, 33, 3));
+  page.dispatchEvent(new Event("freeze"));
+  assert(streams[2].closed);
+  page.dispatchEvent(new Event("resume"));
+  await flush();
+  assert.equal(streams.length, 4);
+  streams[3].dispatchEvent(new Event("error"));
+  assert(client.get(b).delayed);
+  browser.dispatchEvent(new Event("pagehide"));
+  browser.dispatchEvent(new Event("pageshow"));
+  await flush();
+  assert.equal(streams.length, 5);
+  streams[4].send({ ...game(b, 34, 4), phase: "final", done: true });
+  assert(streams[4].closed);
+  assert.deepEqual(client.get(b).score, [34, 10]);
+  leaveB();
+  passive();
+  assert.equal(streams.filter(s => !s.closed).length, 0);
+  query.clear();
+}
+console.log("Single stream, gaps, reconnects, old game events, frozen pages, navigation and final shutdown passed.");
+
+const batchKeys = Array.from({ length: 11 }, (_, i) => gameKey("2026", i + 1));
+const kept = await readScores(batchKeys, async (season, list) => {
+  const codes = list.split(",");
+  assert.equal(season, "2026");
+  assert(codes.length <= 10);
+  if (codes.includes("2")) return new Response(null, { status: 404 });
+  return Response.json({ games: codes.map(code => game(gameKey(season, code))) });
+});
+assert.deepEqual(kept.map(g => g.key), batchKeys.filter(key => key !== b));
+console.log("Bounded score batches and continued coverage after publication passed.");
+
+for (const level of ["score", "full"]) {
+  const { join, hide, client, requests, streams, query } = harness();
+  const leave = join(a, level);
+  const send = async view => {
+    await flush();
+    if (level === "full") streams.at(-1).send(view);
+    else requests.at(-1).resolve([view]);
+    await flush();
+  };
+  const restored = { ...game(a, 29), delayed: true, validAt: null };
+  await send(restored);
+  assert.deepEqual(client.get(a).score, [29, 10]);
+  hide(true);
+  hide(false);
+  const confirmed = game(a, 45, 3);
+  await send(confirmed);
+  hide(true);
+  hide(false);
+  await send(restored);
+  assert.deepEqual(client.get(a).score, confirmed.score);
+  assert.equal(client.get(a).validAt, confirmed.validAt);
+  assert.equal(client.get(a).notice, "Live updates delayed");
+  hide(true);
+  hide(false);
+  await send(game(a, 43, 4));
+  assert.deepEqual(client.get(a).score, [43, 10]);
+  assert.equal(client.get(a).notice, null);
+  leave();
+  query.clear();
+}
+
+{
+  const { join, client, streams, query } = harness();
+  for (let i = 1; i <= 10; i++) {
+    const key = gameKey("2026", i);
+    const passive = join(key, "passive");
+    const first = join(key, "full"), second = join(key, "full");
+    await flush();
+    streams.at(-1).send({ ...game(key), done: i % 2 === 0,
+      data: { playbyplay: { plays: [{ id: "1" }] } }, sources: { header: {} } });
+    first();
+    assert.equal(client.get(key).data.playbyplay.plays.length, 1);
+    second();
+    assert.equal(client.get(key).data, undefined);
+    assert.equal(client.get(key).sources, undefined);
+    assert.deepEqual(client.get(key).score, [12, 10]);
+    passive();
+  }
+  query.clear();
+}
+console.log("Undated restore, confirmed downward corrections and release of active and final detail passed.");
+
+{
+  const { join, client, streams, query } = harness();
+  const final = { ...game(a, 70, 15), score: [70, 65], done: true, phase: "final",
+    data: { header: { score: [70, 65] }, playbyplay: { plays: [{ id: "1" }] } } };
+  let leave = join(a, "full");
+  await flush();
+  streams.at(-1).send(final);
+  leave();
+  assert.equal(client.get(a).data, undefined);
+  for (const score of [[70, 65], [60, 55]]) {
+    leave = join(a, "full");
+    await flush();
+    streams.at(-1).send({ ...final, validAt: null, score, data: { ...final.data, header: { score } } });
+    const view = client.get(a);
+    assert.deepEqual(view.score, final.score);
+    assert.equal(view.validAt, final.validAt);
+    assert(view.done && streams.at(-1).closed);
+    assert.deepEqual(view.data.playbyplay.plays, [{ id: "1" }]);
+    if (score[0] === 70) {
+      assert.deepEqual(view.data.header.score, final.score);
+      assert.equal(view.notice, null);
+    } else {
+      assert.equal(view.data.header, undefined);
+      assert.equal(view.notice, "Live updates delayed");
+    }
+    leave();
+    assert.equal(client.get(a).data, undefined);
+  }
+  query.clear();
+}
+console.log("Reopening stored finals restores details without regressing confirmed scores.");
+
+{
+  const { join, client, streams, hide, query } = harness();
+  const leave = join(a, "full");
+  const feed = (revision, points, observed, playTime, plays) => ({
+    ...game(a, points, revision), validAt: observed,
+    data: { header: { score: [points, 10] }, playbyplay: { plays } },
+    sources: { header: { validAt: observed }, playbyplay: { validAt: playTime } },
+  });
+  const early = new Date(start - 90_000).toISOString();
+  const current = new Date(start).toISOString();
+  const later = new Date(start + 15_000).toISOString();
+  await flush();
+  streams[0].send(feed(7, 45, current, current, [1, 2]));
+  hide(true);
+  hide(false);
+  await flush();
+  streams[1].send(feed(1, 43, early, early, [1]));
+  const held = client.get(a);
+  assert(held.delayed);
+  assert.deepEqual(held.data.header.score, [45, 10]);
+  assert.equal(held.sources.header.validAt, current);
+  assert.deepEqual(held.data.playbyplay.plays, [1, 2]);
+  assert.equal(held.sources.playbyplay.validAt, current);
+  streams[1].send(feed(2, 47, later, null, []), 1);
+  assert.deepEqual(client.get(a).score, [47, 10]);
+  assert.deepEqual(client.get(a).data.playbyplay.plays, [1, 2]);
+  streams[1].send(feed(3, 47, later, later, [1]), 2);
+  assert.deepEqual(client.get(a).data.playbyplay.plays, [1]);
+  assert.equal(client.get(a).sources.playbyplay.validAt, later);
+  assert.equal(client.get(a).notice, null);
+  leave();
+  query.clear();
+}
+console.log("Independent Header and play freshness through standby and newer removals passed.");

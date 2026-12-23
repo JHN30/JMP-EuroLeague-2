@@ -1,0 +1,160 @@
+.live-analysis {
+  /* Small charts drawn as inline SVG. */
+  .viz-svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    overflow: visible;
+  }
+  .viz-svg .guide {
+    stroke: var(--color-base-300);
+    stroke-width: 1;
+    stroke-dasharray: 3 5;
+  }
+  .viz-svg text {
+    fill: var(--color-base-content);
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 600;
+    opacity: 0.6;
+  }
+  .viz-svg .flow-code {
+    font-size: 22px;
+    font-weight: 900;
+    opacity: 0.5;
+  }
+  .viz-svg .line {
+    fill: none;
+    stroke-width: 2.5;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+  }
+  .viz-svg .line-home {
+    stroke: var(--color-primary);
+  }
+  .viz-svg .line-away {
+    stroke: var(--color-secondary);
+  }
+  /* The head of an animated line. */
+  .viz-svg .head-home {
+    fill: var(--color-primary);
+  }
+  .viz-svg .head-away {
+    fill: var(--color-secondary);
+  }
+  /* Score evolution: period boundaries and names, each team's biggest lead, and the score at each line's end. */
+  .viz-svg .period-divider {
+    stroke: var(--color-base-content);
+    stroke-opacity: 0.18;
+    stroke-width: 1;
+    stroke-dasharray: 2 4;
+  }
+  /* A faint line at every minute, well under the period dividers. */
+  .viz-svg .minute-line {
+    stroke: var(--color-base-content);
+    stroke-opacity: 0.07;
+    stroke-width: 1;
+  }
+  .viz-svg .period {
+    opacity: 0.45;
+  }
+  .viz-svg .lead circle {
+    fill: var(--color-base-100);
+    stroke-width: 2;
+  }
+  .viz-svg .lead text,
+  .viz-svg .end {
+    font-weight: 800;
+    opacity: 1;
+    paint-order: stroke;
+    stroke: var(--color-base-100);
+    stroke-width: 3px;
+  }
+  .viz-svg .lead-home circle {
+    stroke: var(--color-primary);
+  }
+  .viz-svg .lead-away circle {
+    stroke: var(--color-secondary);
+  }
+  .viz-svg .lead-home text,
+  .viz-svg .end-home {
+    fill: var(--color-primary);
+  }
+  .viz-svg .lead-away text,
+  .viz-svg .end-away {
+    fill: var(--color-secondary);
+  }
+  /* The chart scales with its box; keep axis labels legible when a phone shrinks it to half size. */
+  @media (max-width: 39.999rem) {
+    .viz-svg text {
+      font-size: 20px;
+    }
+    .viz-svg .flow-code {
+      font-size: 30px;
+    }
+  }
+  /* A just-revealed play: slides in, tinted with a left accent, and fades back when it stops being fresh. */
+  .event-row {
+    /* Room for the accent and tint without moving the text. */
+    margin-inline: -0.5rem;
+    padding-inline: 0.5rem;
+    box-shadow: inset 0 0 0 transparent;
+    transition:
+      background-color 1.2s ease,
+      box-shadow 1.2s ease;
+  }
+  .event-row[data-fresh] {
+    background-color: color-mix(in srgb, var(--color-primary) 12%, transparent);
+    box-shadow: inset 3px 0 0 var(--color-primary);
+  }
+  /* Only on rows mounted fresh. The row opens up from zero height, so the rows below slide down instead of jumping. */
+  .event-enter {
+    overflow: hidden;
+    animation: event-in 0.35s ease-out;
+  }
+  @keyframes event-in {
+    from {
+      opacity: 0;
+      max-height: 0;
+      padding-block: 0;
+    }
+    to {
+      max-height: 10rem;
+    }
+  }
+  /* A new shot lands on the chart: drops in from above and settles. Units are the court picture's, not pixels. */
+  .shot-drop {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: shot-drop 0.5s cubic-bezier(0.3, 1.4, 0.5, 1);
+  }
+  @keyframes shot-drop {
+    from {
+      opacity: 0;
+      transform: translateY(-120px) scale(1.8);
+    }
+  }
+  /* A zone label that appears after the court did. */
+  .zone-fade {
+    animation: zone-fade 0.6s ease-out;
+  }
+  @keyframes zone-fade {
+    from {
+      opacity: 0;
+    }
+  }
+  /* A leader's number that just changed. */
+  .stat-bump {
+    animation: stat-bump 1.2s ease-out;
+  }
+  @keyframes stat-bump {
+    from {
+      color: var(--color-primary);
+      transform: scale(1.3);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .event-enter, .stat-bump, .shot-drop, .zone-fade { animation: none; }
+    .event-row { transition: none; }
+  }
+}

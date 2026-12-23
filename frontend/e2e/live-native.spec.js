@@ -146,7 +146,7 @@ async function stubEvents(page) {
 }
 
 async function send(page, year, item, from = 0) {
-  const game = { ...item, key: `E${year}:${item.code}`, data: {}, sources: {} };
+  const game = { data: {}, sources: {}, ...item, key: `E${year}:${item.code}` };
   await page.evaluate(({ game, from }) => window.sendGame(game, from), { game, from });
 }
 
@@ -359,3 +359,72 @@ for (const width of [390, 1024]) {
     await expect(page).toHaveURL(`/${year}/home`);
   });
 }
+
+function analysisData() {
+  const header = {
+    home: "Real Madrid", away: "Olympiacos", homeCode: "RMB", awayCode: "OLY", tvCodes: ["RMB", "OLY"],
+    score: [2, 0], period: "Q1", clock: "09:22", elapsed: "00:38", live: true,
+    venue: "Madrid Arena", round: "13", date: "03/12/2026", competition: "EuroLeague", phase: "Regular Season",
+    hour: "18:00", coaches: ["Home Coach", "Away Coach"], referees: ["Referee One"], attendance: 5200,
+    fouls: [1, 0], timeouts: [0, 0],
+  };
+  const boxscore = [header.home, header.away].map((name, i) => {
+    const players = Array.from({ length: 5 }, (_, n) => ({
+      id: String(i * 5 + n + 1), name: `PLAYER, ${i ? "Away" : "Home"}${n}`, number: String(n + 1),
+      minutes: "00:38", starter: true, playing: true, points: i || n ? 0 : 2, rebounds: 0,
+      offRebounds: 0, defRebounds: 0, assists: 0, steals: 0, blocks: 0, blocksAgainst: 0,
+      turnovers: 0, foulsCommitted: 0, foulsDrawn: 0, pir: i || n ? 0 : 2, plusMinus: i ? -2 : 2,
+      two: i || n ? "0/0" : "1/1", three: "0/0", ft: "0/0",
+    }));
+    return { name, players, totals: { ...players[0], name: "Total", minutes: "03:10" }, quarters: { Quarter1: i ? 0 : 2 } };
+  });
+  const basket = { id: "1", order: 1, period: "Q1", clock: "09:22", team: "RMB",
+    player: boxscore[0].players[0].name, playerId: "1", description: "Two Pointer", type: "2FGM", score: [2, 0] };
+  return { header, boxscore, playbyplay: { plays: [basket], actualPeriod: 1, ended: false },
+    points: [{ id: "1", team: "RMB", player: basket.player, action: "2FGM", x: 42, y: 92, minute: 1, clock: basket.clock, points: 2 }],
+    evolution: { minutes: [0, 1], home: [0, 2], away: [0, 0] } };
+}
+
+async function openAnalysis(page, tab = "dashboard", data = analysisData()) {
+  await stubEvents(page);
+  const { year } = await setup(page, [fixture(1, -60)]);
+  await page.goto(`/${year}/games/1?native=1&tab=${tab}`);
+  await expect.poll(() => active(page)).toHaveLength(1);
+  await send(page, year, view(1, { data, score: [2, 0], period: "Q1" }));
+  return year;
+}
+
+test("native overview counts down without live demand before the window", async ({ page }) => {
+  await stubEvents(page);
+  const { year } = await setup(page, [fixture(1, 60)]);
+  await page.goto(`/${year}/games/1?native=1&tab=overview`);
+  await expect(page.getByTestId("overview-result")).toBeVisible();
+  expect(await active(page)).toHaveLength(0);
+});
+
+test("native overview shows the starting five, facts and quarter scores on one stream", async ({ page }) => {
+  await openAnalysis(page, "overview");
+  const panel = page.getByTestId("overview");
+  await expect(panel).toContainText("Madrid Arena");
+  await expect(panel).toContainText("Player");
+  await expect(panel.getByTestId("overview-timeouts").first()).toBeVisible();
+  await expect(panel).toContainText("Q1");
+  await page.getByRole("tab", { name: "Dashboard" }).click();
+  await expect(page.getByRole("tabpanel")).toBeFocused();
+  expect(await active(page)).toHaveLength(1);
+});
+
+test("native dashboard links, chart and shot controls work on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  await openAnalysis(page);
+  const dashboard = page.getByTestId("dashboard");
+  await expect(dashboard.getByTestId("leaders")).toContainText("Player");
+  await expect(dashboard.locator("svg.viz-svg").first()).toBeVisible();
+  await dashboard.getByRole("button", { name: "Shots", exact: true }).click();
+  await expect(dashboard.locator('[data-view="shots"]')).toHaveCount(2);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await dashboard.getByRole("button", { name: "Open Overview" }).click();
+  await expect(page.getByTestId("starting-five")).toHaveCount(2);
+  await expect(page).toHaveURL(/native=1&tab=overview/);
+  expect(await active(page)).toHaveLength(1);
+});

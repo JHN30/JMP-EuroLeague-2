@@ -1,4 +1,5 @@
 import { useMemo, useRef } from "react";
+import LiveAnalysis from "./LiveAnalysis";
 import BackLink from "../lib/BackLink";
 import Panel from "../lib/Panel";
 import { formatSeasonLabel } from "../lib/format";
@@ -24,6 +25,7 @@ export default function NativeGame({ game, season }) {
         className="min-w-0 scroll-mt-[calc(var(--app-nav-height)+1rem)] overflow-hidden border-t-2 border-t-primary focus-visible:outline-2 focus-visible:outline-primary">
         <LiveMatch game={game} view={view} now={now} large />
       </Panel>
+      <LiveAnalysis fixture={game} view={view} season={season} />
     </div>
   );
 }

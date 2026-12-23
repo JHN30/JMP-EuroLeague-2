@@ -7,6 +7,8 @@ import { PlayByPlayTab } from "./components/PlayByPlayTab";
 import { NO_PBP_FILTER } from "./lib/pbp";
 import { periodNumber } from "./lib/quarters";
 import { GameFlowTab } from "./components/GameFlowTab";
+import { Shooting } from "./components/ShootingTab";
+import { RotationsTab } from "./components/RotationsTab";
 import Dashboard from "./Dashboard";
 import "./analysis.css";
 import { OverviewTab } from "./components/OverviewTab";
@@ -16,7 +18,9 @@ const tabs = [
   { key: "overview", label: "Overview" },
   { key: "box-score", label: "Box score" },
   { key: "game-flow", label: "Game flow" },
+  { key: "rotations", label: "Rotations" },
   { key: "comparison", label: "Team comparison" },
+  { key: "shooting", label: "Shooting" },
   { key: "play-by-play", label: "Play-by-play" },
 ];
 
@@ -35,6 +39,7 @@ function Overview({ game, plays, open }) {
 }
 
 export default function LiveAnalysis({ fixture, view, season }) {
+  const [shooting, setShooting] = useState("Zones");
   const [filter, setFilter] = useState(NO_PBP_FILTER);
   const { state } = useLocation();
   const [team, setTeam] = useState(0);
@@ -77,13 +82,15 @@ export default function LiveAnalysis({ fixture, view, season }) {
         {boxDelayed && <p role="status" className="mb-2 text-sm font-semibold text-warning">
           Box score updates delayed. {box ? "Showing the last reported figures." : "Waiting for figures."}
         </p>}
-        {["game-flow", "play-by-play"].includes(active) && ["error", "blocked", "empty"].includes(game.sources.playbyplay?.status) &&
+        {["game-flow", "play-by-play", "rotations"].includes(active) && ["error", "blocked", "empty"].includes(game.sources.playbyplay?.status) &&
           <p role="status" className="mb-2 text-sm text-warning">Play-by-play updates delayed.</p>}
+        {active === "rotations" && <RotationsTab game={game} plays={plays} />}
+        {active === "shooting" && <Shooting game={game} view={shooting} onView={setShooting} />}
         {active === "game-flow" && <GameFlowTab game={game} plays={plays} />}
         {active === "play-by-play" && <PlayByPlayTab game={game} filter={filter} onFilter={setFilter} />}
         {active === "comparison" && <TeamComparisonTab game={game} />}
         {active === "box-score" && <BoxScoreTab game={game} team={team} onTeam={setTeam} view={boxView} onView={setBoxView} />}
-        {active === "dashboard" && <Dashboard game={game} plays={plays} tabs={tabs} open={open} />}
+        {active === "dashboard" && <Dashboard shooting={shooting} onShooting={setShooting} game={game} plays={plays} tabs={tabs} open={open} />}
         {active === "overview" && <Overview game={game} plays={plays} open={open} />}
       </TabPanel>
     </div>

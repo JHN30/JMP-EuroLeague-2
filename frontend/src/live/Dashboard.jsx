@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { Evolution, EvolutionLegend } from "./components/Evolution";
 import { Leaders } from "./components/KeyPlayers";
 import { KeyPlayFeed } from "./components/KeyPlays";
@@ -6,8 +5,9 @@ import { ShootingPanel } from "./components/ShootingPanel";
 import { DetailsButton, Panel, PanelTitle } from "./components/ui";
 import { sideCodes } from "./lib/teams";
 
-export default function Dashboard({ game, plays, tabs, open }) {
-  const [view, setView] = useState("zones");
+export default function Dashboard({ game, plays, tabs, open, shooting, onShooting }) {
+  const view = shooting === "Chart" ? "shots" : "zones";
+  const setView = key => onShooting(key === "shots" ? "Chart" : "Zones");
   const { header, boxscore } = game.data;
   const codes = header ? sideCodes(header) : game.schedule?.tvCodes ?? ["Home", "Away"];
   function link(key) {

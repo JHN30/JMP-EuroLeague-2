@@ -189,3 +189,19 @@
   .live-analysis .tab-strip { display: flex; }
 }
 [data-pinned-score] ~ .live-analysis { --live-pinned: 3rem; }
+
+.live-analysis .stint-open::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  right: -2px;
+  width: 4px;
+  border-radius: 9999px;
+  background: var(--color-base-content);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .live-analysis .stint-open::after { animation: live-stint 1.4s ease-in-out infinite; }
+}
+@keyframes live-stint {
+  50% { opacity: 0.2; }
+}

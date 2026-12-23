@@ -542,3 +542,52 @@ test("native game flow tracks runs, lead changes and corrected overtime across t
   await expect(page.getByTestId("pbp-period")).toHaveCount(2);
   expect(await active(page)).toHaveLength(1);
 });
+
+test("native shooting filters by team, period and player and explains missing locations", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  const data = analysisData();
+  const shot = data.points[0];
+  data.points.push({ ...shot, id: "2", minute: 41, team: "OLY", player: "SMITH, TOM", clock: "04:40" });
+  data.points.push({ ...shot, id: "3", minute: 41, team: "OLY", player: "LEE, ALEX", x: null, y: null });
+  await openAnalysis(page, "shooting", data);
+  const panel = page.getByTestId("shooting-tab");
+  await expect(panel.getByTestId("zone-courts")).toBeVisible();
+  await panel.getByTestId("shooting-periods").getByText("OT1").click();
+  await panel.getByTestId("shooting-team").filter({ visible: true }).first().getByText("OLY").click();
+  await expect(panel).toContainText("1 shot has no recorded location");
+  const shooter = panel.getByTestId("shooter").filter({ hasText: "Smith" }).first();
+  await shooter.click();
+  await expect(shooter).toHaveAttribute("aria-pressed", "true");
+  await panel.getByTestId("shooting-switch").getByText("Chart").click();
+  const marker = panel.getByTestId("pick-shot").filter({ visible: true });
+  await expect(marker).toHaveCount(1);
+  await marker.focus();
+  await page.keyboard.press("Enter");
+  await expect(panel.getByTestId("picked-shot").filter({ visible: true })).toContainText("Smith");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+});
+
+test("native rotations rebuild stints and lineup margins and handle missing starters", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 780 });
+  const data = analysisData();
+  const bench = { ...data.boxscore[0].players[0], id: "11", starter: false, name: "BENCH, SAM" };
+  data.boxscore[0].players.push(bench);
+  const plays = data.playbyplay.plays;
+  const sub = { ...plays[0], order: 2, id: "2", clock: "09:00", type: "OUT", score: null };
+  plays.push(sub, { ...sub, id: "3", order: 3, type: "IN", player: bench.name, playerId: bench.id },
+    { ...plays[0], id: "4", order: 4, clock: "08:30", player: bench.name, playerId: bench.id, score: [4, 0] });
+  const year = await openAnalysis(page, "rotations", data);
+  const panel = page.getByTestId("rotations");
+  await expect(panel.getByTestId("stint")).toHaveCount(11);
+  await expect(panel.getByTestId("lineups").first().getByTestId("lineup")).toHaveCount(2);
+  await expect(panel.getByTestId("lineup-pm").first()).toHaveText("+2");
+  await panel.getByTestId("rotation-row").filter({ hasText: "Bench" }).getByTestId("stint").focus();
+  await expect(panel.getByTestId("stint-detail").first()).toContainText("Q1 09:00");
+  await panel.getByTestId("lineup").first().click();
+  await expect(panel.getByTestId("lineup-span").first()).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  data.boxscore[0].players[0].starter = false;
+  await send(page, year, view(1, { revision: 2, data }), 1);
+  await expect(panel).toContainText("Rotations need both starting fives");
+  await expect(panel.getByTestId("stint")).toHaveCount(0);
+});

@@ -591,3 +591,122 @@ test("native rotations rebuild stints and lineup margins and handle missing star
   await expect(panel).toContainText("Rotations need both starting fives");
   await expect(panel.getByTestId("stint")).toHaveCount(0);
 });
+
+test("native retained final survives midnight and reload, then accepts a correction", async ({ page }) => {
+  await stubEvents(page);
+  const { year } = await setup(page, [fixture(1, -1440)]);
+  const requests = [];
+  let score = [85, 82];
+  await page.route(`**/api/live/games/${year}/1`, route => {
+    requests.push(route.request().url());
+    return route.fulfill({ json: { ...view(1, { score, done: true, phase: "final" }),
+      key: `E${year}:1`, data: analysisData(), sources: {} } });
+  });
+  await page.goto(`/${year}/games/1?native=1&tab=box-score`);
+  await expect(board(page)).toContainText("85–82");
+  await expect(page.getByTestId("box-table").first()).toBeVisible();
+  await expect(page.getByText(/Awaiting the published report/)).toBeVisible();
+  score = [83, 82];
+  await page.reload();
+  await expect(board(page)).toContainText("83–82");
+  await expect(page.getByRole("tab", { name: "Box score" })).toHaveAttribute("aria-selected", "true");
+  expect(await active(page)).toEqual([]);
+  expect(requests).toHaveLength(2);
+});
+
+test("native missing and expired snapshots do not start live collection or show a fake final", async ({ page }) => {
+  await stubEvents(page);
+  const { year, requests } = await setup(page, [fixture(2, -600), fixture(3, -8 * 1440)]);
+  await page.goto(`/${year}/games/2?native=1`);
+  await expect(page.getByText("Could not load the saved game.")).toBeVisible();
+  await page.route(`**/api/live/games/${year}/2`, route => route.fulfill({ status: 404 }));
+  await page.getByRole("button", { name: "Retry saved game" }).click();
+  await expect(page.getByText(/No saved result/)).toBeVisible();
+  await expect(board(page)).not.toContainText("0–0");
+  await page.goto(`/${year}/games/3?native=1`);
+  await expect(page.getByText(/No saved result/)).toBeVisible();
+  expect(requests).toHaveLength(1);
+  expect(await active(page)).toEqual([]);
+});
+
+async function localReport(page) {
+  const { seasonCode } = await (await page.request.get(api + "/seasons/default")).json();
+  const year = seasonCode.slice(-4);
+  const { games } = await (await page.request.get(api + `/seasons/${year}/games?status=played&limit=1`)).json();
+  expect(games.length).toBeGreaterThan(0);
+  const code = games[0].gameCode;
+  const path = `/seasons/${year}/games/${code}`;
+  const report = await (await page.request.get(api + path)).json();
+  const preview = { ...report.game, scheduledAt: new Date(Date.parse(now) - 90 * 60_000).toISOString(),
+    status: "scheduled", played: false, localScore: null, roadScore: null };
+  await page.route(/^https?:\/\/(?!localhost:)/, route => route.abort());
+  return { year, code, path, report, preview };
+}
+
+test("native game holds a corrected final through refresh failure and hands its tab to the published report", async ({ page }) => {
+  await stubEvents(page);
+  const { year, code, path, preview, report } = await localReport(page);
+  let stage = "preview";
+  await page.route("**/api" + path, route => stage === "failed"
+    ? route.fulfill({ status: 503 })
+    : route.fulfill({ json: stage === "published" ? report : { game: preview } }));
+  await page.goto(`/${year}/games/${code}?native=1&tab=box-score`);
+  await expect.poll(() => active(page)).toHaveLength(1);
+  await expect(page).toHaveURL(/-\d+\?native=1&tab=box-score$/);
+  const address = page.url();
+  await send(page, year, view(code, { phase: "final", score: [85, 82] }));
+  await expect(board(page)).toContainText("85–82");
+  await send(page, year, view(code, { phase: "final", score: [83, 82], revision: 2, done: true }), 1);
+  await expect(board(page)).toContainText("83–82");
+  await expect.poll(() => active(page)).toHaveLength(0);
+  const check = page.getByRole("button", { name: "Check for published report" });
+  stage = "failed";
+  await check.click();
+  await expect(page.getByText("Could not refresh the game report.")).toBeVisible();
+  await expect(board(page)).toContainText("83–82");
+  stage = "published";
+  await check.click();
+  await expect(page.getByRole("tablist", { name: "Game detail" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Box score", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect(board(page)).toHaveCount(0);
+  await expect(page).toHaveURL(address);
+  expect(await page.evaluate(() => window.feeds.length)).toBe(1);
+});
+
+test("native cached preview rechecks publication on re-entry before subscribing", async ({ page }) => {
+  await stubEvents(page);
+  const { year, path, preview, report } = await localReport(page);
+  const upcoming = { ...preview, scheduledAt: new Date(Date.parse(now) + 60 * 60_000).toISOString() };
+  // Only move this fixture's game day. Keep the locally published result and both teams.
+  report.game.scheduledAt = preview.scheduledAt;
+  let published = false;
+  await page.route("**/api" + path, route => route.fulfill({ json: published ? report : { game: upcoming } }));
+  await page.route("**/api/seasons/*/games?*", route => route.fulfill({ json: {
+    games: [upcoming], pagination: { offset: 0, limit: 100, total: 1, hasMore: false },
+  } }));
+  await page.goto(`/${year}/live?native=1`);
+  await card(page, preview.gameCode).click();
+  await expect(page.getByText("This game hasn't been played yet")).toBeVisible();
+  await page.getByRole("link", { name: "Back to Live" }).first().click();
+  published = true;
+  await card(page, preview.gameCode).click();
+  await expect(page.getByRole("tablist", { name: "Game detail" })).toBeVisible();
+  await page.getByRole("link", { name: "Back to Live" }).first().click();
+  await expect(card(page, preview.gameCode)).toContainText(`${report.game.localScore}–${report.game.roadScore}`);
+  expect(await page.evaluate(() => window.feeds.length)).toBe(0);
+});
+
+test("native final stays visible when the open game ages out and storage is unavailable", async ({ page }) => {
+  await stubEvents(page);
+  const { year } = await setup(page, [fixture(1, -369)]);
+  await page.goto(`/${year}/games/1?native=1&tab=box-score`);
+  await expect.poll(() => active(page)).toHaveLength(1);
+  await send(page, year, view(1, { done: true, phase: "final", data: analysisData() }));
+  await expect(board(page)).toContainText("85–82");
+  await page.clock.setFixedTime(new Date(Date.parse(now) + 2 * 60_000));
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(page.getByText("Could not load the saved game.")).toBeVisible();
+  await expect(board(page)).toContainText("85–82");
+  await expect(page.getByTestId("box-table").first()).toBeVisible();
+  expect(await active(page)).toEqual([]);
+});

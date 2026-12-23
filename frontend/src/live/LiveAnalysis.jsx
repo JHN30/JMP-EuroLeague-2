@@ -60,7 +60,7 @@ export default function LiveAnalysis({ fixture, view, season }) {
   }), [feed]);
   const teams = [fixture.localTeam, fixture.roadTeam];
   const game = {
-    key: `E${season}:${fixture.gameCode}`,
+    key: `E${season.slice(-4)}:${fixture.gameCode}`,
     phase: "waiting",
     ...view,
     data: { ...view?.data, playbyplay: ordered },

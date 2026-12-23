@@ -1,6 +1,6 @@
 import { useMediaQuery } from "../lib/useMediaQuery";
-import { lazy, useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { lazy, useEffect, useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { m } from "motion/react";
 import { Link, useLocation, useParams } from "react-router";
 import { useDefaultSeasonCode } from "../season/useDefaultSeasonCode";
@@ -614,12 +614,21 @@ export default function GameDetailPage() {
   const liveBack = <BackLink to={`/${seasonCode}/live?native=1`} label="Live" action="Back to Live" />;
   const cancelled = useSeasonFormat(seasonCode).data?.status === "cancelled";
 
+  const client = useQueryClient();
   const gameQuery = useQuery({
     queryKey: ["game", seasonCode, gameCode],
     queryFn: () => getGame(seasonCode, gameCode),
+    // A cached preview can predate publication. Revalidate it before opening a live connection.
+    refetchOnMount: preview ? query => query.state.data?.game?.played ? true : "always" : true,
     retry: false,
   });
   const game = gameQuery.data?.game;
+  useEffect(() => {
+    if (!fromLive || !game?.played || String(game.gameCode) !== gameCode) return;
+    // Back to Live should immediately reflect the published result, even inside the schedule cache window.
+    client.setQueryData(["live-schedule", seasonCode], rows =>
+      rows?.map(row => row.gameCode === game.gameCode ? { ...row, ...game } : row));
+  }, [client, fromLive, game, gameCode, seasonCode]);
   useCanonicalPath(game && String(game.gameCode) === gameCode ? gamePath(seasonCode, game) : null);
   const tabs = game?.played ? GAME_TABS : UNPLAYED_TABS;
   const [tab, setTab] = useAnalysisTab(tabs);
@@ -672,7 +681,7 @@ export default function GameDetailPage() {
   }
   if (gameQuery.isLoading || (preview && current.isPending)) return <AsyncState status="loading" label="Loading the game" skeleton={<GamePageSkeleton />} />;
 
-  if (gameQuery.isError) {
+  if (gameQuery.isError && !(fromLive && game)) {
     const notFound = gameQuery.error?.response?.status === 404;
     return (
       <div>
@@ -695,7 +704,14 @@ export default function GameDetailPage() {
     if (String(game.gameCode) !== gameCode || !/^[1-9]\d{0,3}$/.test(gameCode)) {
       return <div>{liveBack}<EmptyText>Game not found.</EmptyText></div>;
     }
-    return <NativeGame key={gameCode} season={seasonCode} game={game} />;
+    if (gameQuery.isFetching && !gameQuery.isFetchedAfterMount) {
+      return <AsyncState status="loading" label="Checking game status" skeleton={<GamePageSkeleton />} />;
+    }
+    return (
+      <NativeGame key={`${seasonCode}:${gameCode}`} season={seasonCode} game={game} report={gameQuery}>
+        <OverviewTab game={game} seasonCode={seasonCode} />
+      </NativeGame>
+    );
   }
 
   const localWon = game.played && game.localScore != null && game.roadScore != null && game.localScore > game.roadScore;

@@ -160,8 +160,7 @@
 }
 
 .live-analysis {
-  .tab-strip {
-    display: flex;
+  :where(.tab-strip) {
     gap: 0.25rem;
     overflow-x: auto;
     max-width: 100%;
@@ -185,3 +184,8 @@
 @keyframes live-cell {
   from { background-color: color-mix(in srgb, var(--color-primary) 25%, transparent); }
 }
+
+@layer components {
+  .live-analysis .tab-strip { display: flex; }
+}
+[data-pinned-score] ~ .live-analysis { --live-pinned: 3rem; }

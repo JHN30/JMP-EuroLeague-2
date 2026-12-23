@@ -30,7 +30,7 @@ export default function PinnedScore({ board, game, view }) {
   const status = view.delayed ? "Delayed" : view.phase === "final" ? "Final"
     : view.phase === "finalizing" ? "Finalizing" : [view.period, view.clock].filter(Boolean).join(" · ");
   return (
-    <button type="button" className="fixed inset-x-0 top-[var(--app-nav-height)] z-20 flex h-12 items-center justify-center gap-2 border-b border-base-300 bg-base-100 px-3 text-sm shadow-sm lg:hidden"
+    <button type="button" data-pinned-score className="fixed inset-x-0 top-[var(--app-nav-height)] z-20 flex h-12 items-center justify-center gap-2 border-b border-base-300 bg-base-100 px-3 text-sm shadow-sm lg:hidden"
       onClick={() => {
         board.current.focus({ preventScroll: true });
         board.current.scrollIntoView({ block: "start", behavior: "instant" });

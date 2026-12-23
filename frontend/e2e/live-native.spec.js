@@ -393,7 +393,7 @@ async function openAnalysis(page, tab = "dashboard", data = analysisData()) {
   const { year } = await setup(page, [fixture(1, -60)]);
   await page.goto(`/${year}/games/1?native=1&tab=${tab}`);
   await expect.poll(() => active(page)).toHaveLength(1);
-  await send(page, year, view(1, { data, score: [2, 0], period: "Q1" }));
+  await send(page, year, view(1, { data, score: data.header?.score ?? [2, 0], period: data.header?.period ?? "Q1" }));
   return year;
 }
 
@@ -471,5 +471,74 @@ test("native comparison distinguishes missing feeds from reported zeroes", async
   await expect(panel).toContainText("Some comparison figures are delayed");
   await expect(panel.getByTestId("units")).toContainText("0");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  expect(await active(page)).toHaveLength(1);
+});
+
+function flowData() {
+  const data = analysisData();
+  const first = data.playbyplay.plays[0];
+  const second = { ...first, id: "2", order: 2, period: "Q2", team: "OLY", player: "SMITH, TOM",
+    playerId: "6", type: "3FGM", score: [2, 3], description: "Three Pointer" };
+  const third = { ...first, id: "3", order: 3, period: "Q2", clock: "08:54", score: [4, 3] };
+  data.playbyplay = { plays: [first, second, third], actualPeriod: 2, ended: false };
+  data.header.period = "Q2";
+  data.header.score = [4, 3];
+  return data;
+}
+
+test("native play-by-play combines filters and puts corrected events in their period", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 830 });
+  const data = flowData();
+  const year = await openAnalysis(page, "play-by-play", data);
+  const rows = page.getByTestId("pbp-row");
+  await expect(rows.first()).toBeVisible();
+  await page.getByTestId("pbp-filters-button").click();
+  await page.getByTestId("pbp-show-select").selectOption("All");
+  await expect(rows).toHaveCount(3);
+  await page.getByTestId("pbp-period-select").selectOption("Q2");
+  await page.getByTestId("pbp-team-select").selectOption("OLY");
+  await page.getByTestId("pbp-search").fill("smith");
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText("Smith");
+  const [first, second, third] = data.playbyplay.plays;
+  data.playbyplay.plays = [first, third, { ...second, period: "Q1" }];
+  await send(page, year, view(1, { data, revision: 2 }), 1);
+  await expect(rows).toHaveCount(0);
+  await page.getByTestId("pbp-period-select").selectOption("Q1");
+  await expect(rows).toContainText("Smith");
+  await expect(page.getByTestId("pbp-period")).toContainText("Q1");
+  await page.getByTestId("pbp-order").filter({ visible: true }).click();
+  await expect(page.getByTestId("pbp-order").first()).toContainText("Oldest");
+  expect(await active(page)).toHaveLength(1);
+});
+
+test("native game flow tracks runs, lead changes and corrected overtime across tabs", async ({ page }) => {
+  const data = flowData();
+  const plays = data.playbyplay.plays;
+  plays.push({ ...plays[1], id: "4", order: 4, type: "FTM", period: "Q4", clock: "00:03", score: [4, 4] });
+  plays.push({ ...plays[0], id: "5", order: 5, period: "OT1", clock: "04:40", score: [6, 4] });
+  data.header.period = "OT1";
+  data.header.score = [6, 4];
+  data.playbyplay.actualPeriod = 5;
+  const year = await openAnalysis(page, "dashboard", data);
+  await page.getByRole("button", { name: "Open Game flow" }).click();
+  const flow = page.getByTestId("game-flow");
+  await expect(flow.getByTestId("flow-mark-change")).toHaveCount(2);
+  await expect(flow.getByTestId("flow-mark-tie")).toHaveCount(1);
+  await expect(flow.getByTestId("flow-strip")).toContainText("3-0");
+  const tracker = flow.getByTestId("lead-tracker");
+  await tracker.focus();
+  await expect(flow.getByTestId("flow-readout")).toContainText("OT1");
+  await page.keyboard.press("ArrowLeft");
+  await expect(flow.getByTestId("flow-readout")).toContainText("Q4");
+  data.playbyplay.plays = plays.slice(0, 3);
+  data.header.score = [4, 3];
+  data.header.period = "Q2";
+  data.playbyplay.actualPeriod = 2;
+  await send(page, year, view(1, { revision: 2, data, period: "Q2", score: [4, 3] }), 1);
+  await expect(flow.getByTestId("flow-mark-tie")).toHaveCount(0);
+  await expect(tracker).not.toContainText("OT1");
+  await page.getByRole("tab", { name: "Play-by-play" }).click();
+  await expect(page.getByTestId("pbp-period")).toHaveCount(2);
   expect(await active(page)).toHaveLength(1);
 });

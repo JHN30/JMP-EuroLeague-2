@@ -14,10 +14,19 @@ function connect(key) {
   return new EventSource(address(`/live/games/${season.slice(1)}/${game}/events`));
 }
 
-function useLive(season, game, level) {
+function useClient() {
   const query = useQueryClient();
   if (!clients.has(query)) clients.set(query, createLiveClient(query, { read, connect }));
-  const client = clients.get(query);
+  return clients.get(query);
+}
+
+export function useConfirmedGames() {
+  const client = useClient();
+  return useSyncExternalStore(client.observeConfirmed, client.confirmed);
+}
+
+function useLive(season, game, level) {
+  const client = useClient();
   const key = gameKey(season, game);
   const subscribe = useCallback(notify => client.subscribe(key, level, notify), [client, key, level]);
   return useSyncExternalStore(subscribe, () => client.get(key));

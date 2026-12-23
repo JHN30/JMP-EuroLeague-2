@@ -1,4 +1,5 @@
 import { NavLink, useParams } from "react-router";
+import LiveIndicator from "../live/LiveIndicator";
 import { useSeasonTabs } from "./sections";
 
 export default function NavBar() {
@@ -25,6 +26,7 @@ export default function NavBar() {
             className={({ isActive }) => `tab px-[3px] font-medium tracking-tight max-md:text-[13px] lg:px-2 lg:font-semibold lg:tracking-normal ${isActive ? "tab-active" : ""}`}
           >
             {tab.label}
+            {import.meta.env.DEV && tab.path === "live" && <LiveIndicator season={seasonCode} />}
           </NavLink>
         ))}
       </div>

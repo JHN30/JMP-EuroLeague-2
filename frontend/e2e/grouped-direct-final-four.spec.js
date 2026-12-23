@@ -69,7 +69,7 @@ for (const season of SEASONS) {
       expect([...crossGroupQualifiers(data.format, "RS", data.regular)]).toEqual([SIXTH[season]]);
       await page.goto(`/${season}/standings?phase=TS&group=D`);
       await expect(page.locator(".tier-row-postseason")).toHaveText("Final Four places", { timeout: 30_000 });
-      await expect(page.getByText("Final Four cutoff")).toBeVisible();
+      await expect(page.getByText("Final Four cutoff", { exact: true })).toBeVisible();
       await expect(page.locator("main")).not.toContainText(/Playoff places|Playoff cutoff/);
       await page.goto(`/${season}/standings?phase=RS&group=A`);
       await expect(page.locator(".tier-row-postseason")).toHaveText("Top 16 places", { timeout: 30_000 });

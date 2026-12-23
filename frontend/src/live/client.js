@@ -52,12 +52,28 @@ function reconcile(old, game) {
 export function createLiveClient(queryClient, { read, connect, page = document, browser = window }) {
   const viewers = new Set();
   const values = new Map();
+  const observers = new Set();
+  let confirmed = new Set();
+
+  // This snapshot has no viewer lifetime. The existing score/stream expiry removes stale keys.
+  function observeConfirmed(notify) {
+    observers.add(notify);
+    return () => observers.delete(notify);
+  }
   const expiry = new Map();
   let paused = false;
   let offline = browser.navigator.onLine === false;
 
   function update(key, value) {
     values.set(key, value);
+    const playing = value.phase === "in-progress" && !!value.validAt && !!value.score &&
+      !value.done && !value.scheduled && !value.delayed;
+    if (confirmed.has(key) !== playing) {
+      confirmed = new Set(confirmed);
+      if (playing) confirmed.add(key);
+      else confirmed.delete(key);
+      for (const notify of observers) notify();
+    }
     for (const viewer of viewers) if (viewer.key === key) viewer.notify();
   }
 
@@ -127,10 +143,10 @@ export function createLiveClient(queryClient, { read, connect, page = document, 
         delete summary.sources;
         update(key, summary);
       }
-      if (last && !remaining.some(v => v.level !== "passive")) delay(key);
+      if (level !== "passive" && last && !remaining.some(v => v.level !== "passive")) delay(key);
       sync();
       if (!viewers.size) for (const [target, name, fn] of events) target.removeEventListener(name, fn);
     };
   }
-  return { subscribe, get: key => values.get(key) };
+  return { subscribe, get: key => values.get(key), observeConfirmed, confirmed: () => confirmed };
 }

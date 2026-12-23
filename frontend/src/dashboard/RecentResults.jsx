@@ -16,7 +16,7 @@ import { WidgetPanel } from "./Dashboard";
 import { LatestScoresSkeleton, VISIBLE_ON_MOBILE } from "./HomeSkeleton";
 import Crest from "../lib/Crest";
 import FormBars from "./FormBars";
-import { gamePath } from "../lib/pagePaths";
+import { useFixtureScore } from "../live/useFixtureScores";
 
 const MotionLink = m.create(Link);
 
@@ -33,7 +33,7 @@ const LIST_ID = "latest-scores-list";
 
 // One club's line on a card: crest and name, then (Upcoming games) its last five results and table position, its record and
 // (Latest scores) its score.
-function TeamLine({ team, entry, won, score, showScore, showForm, showPosition }) {
+function TeamLine({ team, entry, won, score, showScore, reserveScore, showForm, showPosition }) {
   const position = showPosition ? entry?.basic?.position : null;
   return (
     <div className={`game-team${won ? " win" : ""}`}>
@@ -45,7 +45,9 @@ function TeamLine({ team, entry, won, score, showScore, showForm, showPosition }
       {/* Fixed-width, right-aligned columns, so the form, places, records and scores line up from row to row. */}
       {showPosition ? <span className="record match-card-place">{position != null ? ordinal(position) : ""}</span> : null}
       <span className="record match-card-record">{entry?.basic ? `${entry.basic.gamesWon}-${entry.basic.gamesLost}` : ""}</span>
-      {showScore ? <span className="score">{score ?? "-"}</span> : null}
+      {showScore ? (
+        <>{reserveScore && <span className="sr-only">Score </span>}<span className="score">{score ?? "-"}</span></>
+      ) : reserveScore ? <span aria-hidden="true" className="score" /> : null}
     </div>
   );
 }
@@ -54,16 +56,19 @@ function TeamLine({ team, entry, won, score, showScore, showForm, showPosition }
 // place of the round (every card in that panel is the same round), with the reason in its tooltip and for screen readers, so the
 // card stays as tall as the others in the grid. `footer` fills the card's last line, which every card has, empty or not, so the
 // cards stay the same height.
-export function MatchCard({ game, standingByClubCode, seasonCode, showScore, className = "", featuredReason = null, showForm = false, showPosition = false, footer = null }) {
+export function MatchCard({ game, scores, expanded, standingByClubCode, seasonCode, showScore, className = "", featuredReason = null, showForm = false, showPosition = false, footer = null }) {
   const format = useSeasonFormat(seasonCode).data;
   const localEntry = game.localTeam?.clubCode ? standingByClubCode.get(game.localTeam.clubCode) : null;
   const roadEntry = game.roadTeam?.clubCode ? standingByClubCode.get(game.roadTeam.clubCode) : null;
-  const localWon = showScore && game.localScore != null && game.roadScore != null && game.localScore > game.roadScore;
-  const roadWon = showScore && game.localScore != null && game.roadScore != null && game.roadScore > game.localScore;
-  const lineProps = { showScore, showForm, showPosition };
+  const result = showScore || game.played;
+  const localWon = result && game.localScore != null && game.roadScore != null && game.localScore > game.roadScore;
+  const roadWon = result && game.localScore != null && game.roadScore != null && game.roadScore > game.localScore;
+  const { view, tip, link, status, eligible } = useFixtureScore(game, seasonCode, scores, expanded);
+  const points = status && view?.score;
+  const lineProps = { showScore: result || !!points, reserveScore: eligible, showForm, showPosition };
 
   return (
-    <MotionLink to={gamePath(seasonCode, game)} className={`match-card ${featuredReason ? "match-card-featured" : ""} ${className}`}
+    <MotionLink {...link} className={`match-card ${featuredReason ? "match-card-featured" : ""} ${className}`}
       data-testid={featuredReason ? "game-of-the-round" : undefined}
       variants={listItem}
       {...cardHover}
@@ -78,13 +83,13 @@ export function MatchCard({ game, standingByClubCode, seasonCode, showScore, cla
         ) : (
           <span>{roundLabel(game, format)}</span>
         )}
-        <span className={`status-chip ${showScore ? "final" : "upcoming"}`}>
-          {showScore ? (isForfeit(game) ? "Forfeit" : "Final") : formatTime(game.scheduledAt)}
+        <span className={`status-chip ${result ? "final" : "upcoming"} ${status ? "tabular-nums text-primary" : ""}`}>
+          {result ? (isForfeit(game) ? "Forfeit" : "Final") : status ?? formatTime(tip)}
         </span>
       </div>
       <div className="game-teams">
-        <TeamLine team={game.localTeam} entry={localEntry} won={localWon} score={game.localScore} {...lineProps} />
-        <TeamLine team={game.roadTeam} entry={roadEntry} won={roadWon} score={game.roadScore} {...lineProps} />
+        <TeamLine team={game.localTeam} entry={localEntry} won={localWon} score={points?.[0] ?? game.localScore} {...lineProps} />
+        <TeamLine team={game.roadTeam} entry={roadEntry} won={roadWon} score={points?.[1] ?? game.roadScore} {...lineProps} />
       </div>
       <div className="match-card-foot">{footer}</div>
     </MotionLink>

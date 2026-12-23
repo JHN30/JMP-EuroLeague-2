@@ -9,6 +9,7 @@ import { useSeasonFormat } from "../lib/useSeasonFormat";
 import { resultsByClub } from "../standings/breakdownUtils";
 import { isGroupedTable } from "../standings/standingsGroups";
 import { gameOfTheRound, REGULAR_SEASON } from "./gameOfTheRound";
+import { useFixtureScores } from "../live/useFixtureScores";
 import { MatchCard } from "./RecentResults";
 import { FormKey } from "./FormBars";
 import { WidgetPanel } from "./Dashboard";
@@ -63,7 +64,6 @@ function LastMeeting({ game, standingByClubCode, byClub }) {
 
 export default function UpcomingGames() {
   const { seasonCode } = useParams();
-  const [showAll, setShowAll] = useState(false);
 
   const gamesQuery = useQuery({
     queryKey: ["games", seasonCode, "scheduled", "asc"],
@@ -87,6 +87,8 @@ export default function UpcomingGames() {
   // The format knows better than the standings: a season can be between stages, or cancelled, with nothing scheduled.
   const formatQuery = useSeasonFormat(seasonCode);
   const format = formatQuery.data ?? null;
+  const { observe, ...scores } = useFixtureScores(seasonCode, gamesQuery.data?.games, format);
+  const [showAll, setShowAll] = useState(scores.expanded);
 
   // Game of the round belongs to the current regular-season round (the first upcoming game's) and is picked from all its
   // games, played or not, so it holds for the whole round; the next round gets its pick once this one is finished. It is
@@ -119,6 +121,7 @@ export default function UpcomingGames() {
       {/* Below sm the first five stack and the rest wait behind a button, as in Latest scores; from sm all show in a grid.
           The cards keep tip-off order; the current round's game of the round is highlighted in place. */}
       <m.div
+        ref={observe}
         id={LIST_ID}
         className="games-row"
         role="group"
@@ -130,9 +133,11 @@ export default function UpcomingGames() {
         {allGames.map((game, index) => (
           <MatchCard
             key={game.gameCode}
-            game={game}
+            game={scores.resolve(game)}
             standingByClubCode={standingByClubCode}
             seasonCode={seasonCode}
+            scores={scores}
+            expanded={showAll}
             showScore={false}
             featuredReason={featured?.gameCode === game.gameCode ? featured.reason : null}
             showForm

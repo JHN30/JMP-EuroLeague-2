@@ -3,6 +3,9 @@ import { AnimatePresence, m } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { getRounds, getSeasonGames } from "../lib/api";
+import { useConfirmedGames } from "../live/useLive";
+import { inWindow } from "../live/gameDay";
+import { confirmedInRound } from "../live/fixtureStatus";
 import { hasGameStillToFinishToday } from "../live/liveWindow";
 import AsyncState from "../lib/AsyncState";
 import { formatSeasonLabel } from "../lib/format";
@@ -112,6 +115,12 @@ export default function Dashboard() {
   });
   const stageRoundName = stageRoundsQuery.data?.rounds?.find((entry) => entry.number === nextGame?.roundNumber)?.name ?? null;
 
+  const confirmed = useConfirmedGames();
+  const roundGames = roundQuery.data?.games ?? [];
+  const live = import.meta.env.DEV && format?.status !== "cancelled"
+    ? confirmedInRound(confirmed, seasonCode, roundGames) : 0;
+  // The header ticks once a minute. Reserve the count line before cards enter the window between ticks.
+  const reserveCount = import.meta.env.DEV && roundGames.some(game => inWindow(game, now.getTime()) || inWindow(game, now.getTime() + 60_000));
   let title = round != null ? `Round ${round}` : "Season overview";
   let statusLine = null;
   if (nextQuery.isPending || (nextGame && roundQuery.isPending)) {
@@ -120,7 +129,7 @@ export default function Dashboard() {
   } else if (nextGame && roundQuery.isSuccess) {
     const roundName = nextGame.phaseCode === "RS" ? (nextGame.roundName ?? `Round ${nextGame.roundNumber}`) : (stageRoundName ?? nextGame.roundName);
     title = nextStage ? stageRoundLabel(nextStage, roundName) : (nextGame.roundName ?? `Round ${nextGame.roundNumber}`);
-    statusLine = roundStatus(roundQuery.data.games ?? [], now)?.line ?? null;
+    statusLine = roundStatus(roundGames, now, live)?.line ?? null;
   } else if (nextQuery.isSuccess && !nextGame) {
     title = "Season overview";
     if (format) {
@@ -130,7 +139,7 @@ export default function Dashboard() {
     }
   }
   // A game day (a game of the round still to finish today, the Live tab's own rule) points to the Live tab.
-  const gameDay = roundQuery.isSuccess && hasGameStillToFinishToday(roundQuery.data.games ?? [], now);
+  const gameDay = roundQuery.isSuccess && (live > 0 || hasGameStillToFinishToday(roundGames, now));
   if (hasLoadingIssues(format)) statusLine = statusLine ? `${statusLine} ${LOADING_ISSUES_NOTE}` : LOADING_ISSUES_NOTE;
 
   return (
@@ -143,12 +152,12 @@ export default function Dashboard() {
           title={title}
           description={
             statusLine ? (
-              <p className="muted mt-1 text-sm">
+              <p className={`muted mt-1 text-sm ${reserveCount ? "min-h-[3lh] min-[400px]:min-h-[2lh] lg:min-h-0" : ""}`}>
                 {statusLine}
                 {gameDay ? (
                   <>
                     {" · "}
-                    <Link to={`/${seasonCode}/live`} className="link link-primary font-semibold no-underline hover:underline">
+                    <Link to={`/${seasonCode}/live${import.meta.env.DEV ? "?native=1" : ""}`} className="link link-primary font-semibold no-underline hover:underline">
                       Follow live &rarr;
                     </Link>
                   </>

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 export function useGameClock(games) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
+    if (!games.length) return;
     let timer;
     function refresh() {
       clearTimeout(timer);

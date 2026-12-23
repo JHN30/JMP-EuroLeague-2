@@ -32,6 +32,7 @@ const header = (page) => page.locator("main h1");
 const statusLine = (page) => header(page).locator("xpath=following-sibling::p");
 
 async function openHome(page, now) {
+  await page.route("**/api/live/games**", route => route.fulfill({ status: 503 }));
   await page.setViewportSize({ width: 390, height: HEIGHT });
   const slug = await seasonSlug(page);
   const games = await realGames(page, slug);
@@ -68,7 +69,7 @@ test.describe("the round line", () => {
     await serveRound(page, { scheduled: unplayed(round), round });
     await page.goto(`/${slug}/home`);
     await expect(header(page)).toHaveText("Round 5", { timeout: 30_000 });
-    await expect(statusLine(page)).toHaveText(/^Under way · 1 game should be live · 1 of 4 games played · next game today at 0?7:45\s?PM · Follow live →$/);
+    await expect(statusLine(page)).toHaveText(/^Under way · 1 of 4 games played · next game today at 0?7:45\s?PM · Follow live →$/);
   });
 
   test("leaves out the next game when every unplayed game has started", async ({ page }) => {
@@ -77,20 +78,19 @@ test.describe("the round line", () => {
     await serveRound(page, { scheduled: unplayed(round), round });
     await page.goto(`/${slug}/home`);
     await expect(header(page)).toHaveText("Round 5", { timeout: 30_000 });
-    await expect(statusLine(page)).toHaveText("Under way · 1 game should be live · 3 of 4 games played · Follow live →");
+    await expect(statusLine(page)).toHaveText("Under way · 3 of 4 games played · Follow live →");
   });
 
-  test("counts the unplayed games that started less than two hours ago as should be live", async ({ page }) => {
-    // At 20:00 the 18:45 and 19:45 games are in their first two hours; the 17:45 game is past them.
+  test("never estimates a count without confirmed scores", async ({ page }) => {
     const { slug, games } = await openHome(page, "2026-10-13T20:00:00Z");
     const round = roundOf(games, { at: TUESDAY });
     await serveRound(page, { scheduled: unplayed(round), round });
     await page.goto(`/${slug}/home`);
     await expect(header(page)).toHaveText("Round 5", { timeout: 30_000 });
-    await expect(statusLine(page)).toHaveText(/^Under way · 2 games should be live · 0 of 4 games played · next game today at 0?8:45\s?PM · Follow live →$/);
+    await expect(statusLine(page)).toHaveText(/^Under way · 0 of 4 games played · next game today at 0?8:45\s?PM · Follow live →$/);
   });
 
-  test("says no game should be live once the last unplayed one is two hours old", async ({ page }) => {
+  test("keeps the played count when a late game has no confirmed score", async ({ page }) => {
     const { slug, games } = await openHome(page, "2026-10-13T22:45:00Z");
     const round = roundOf(games, { at: TUESDAY, played: [true, true, true, false] });
     await serveRound(page, { scheduled: unplayed(round), round });

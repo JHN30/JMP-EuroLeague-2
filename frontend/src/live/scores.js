@@ -7,7 +7,10 @@ export function gameKey(season, game) {
 
 export function validView(game, key) {
   return game?.key === key && Number.isSafeInteger(game.revision) && game.revision > 0 &&
-    Number.isFinite(game.opensAt) && typeof game.scheduled === "boolean" && typeof game.done === "boolean" &&
+    Number.isFinite(game.opensAt) && Number.isFinite(new Date(game.opensAt + 300_000).getTime()) &&
+    typeof game.scheduled === "boolean" && typeof game.done === "boolean" &&
+    (game.clock == null || typeof game.clock === "string") &&
+    (game.period == null || typeof game.period === "string") &&
     typeof game.delayed === "boolean" && (game.validAt === null || Number.isFinite(Date.parse(game.validAt))) &&
     (game.score === null || (Array.isArray(game.score) && game.score.length === 2 &&
       game.score.every(n => Number.isSafeInteger(n) && n >= 0)));

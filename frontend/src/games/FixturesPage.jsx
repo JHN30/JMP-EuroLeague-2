@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { m } from "motion/react";
+import { m, useReducedMotion } from "motion/react";
 import { useParams } from "react-router";
 import { useLiveSearchParams } from "../lib/useLiveSearchParams";
 import { getPhases, getRounds, getSeasonGames, getSeasonStandings } from "../lib/api";
@@ -20,6 +20,7 @@ import { TabPanel, TabStrip } from "../lib/TabStrip";
 import { groupedStageCodes } from "../lib/seasonFormat";
 import { groupLabel, groupStandings, selectedGroup } from "../standings/standingsGroups";
 import { ELIMINATION_STAGES, eliminationStageLabel, eliminationStageOf } from "../postseason/eliminationBracket";
+import { useFixtureScores } from "../live/useFixtureScores";
 import GameCard from "./GameCard";
 
 // A round never holds more than a handful of games; this is the API's page cap.
@@ -41,6 +42,7 @@ function gamesByDay(games) {
 
 export default function FixturesPage() {
   useDocumentTitle("Games");
+  const reducedMotion = useReducedMotion();
   const { seasonCode } = useParams();
   const [searchParams, setSearchParams] = useLiveSearchParams();
   const roundStripRef = useRef(null);
@@ -128,6 +130,7 @@ export default function FixturesPage() {
   const allGames = stageMode ? (stages.find((stage) => stage.key === selectedStage)?.games ?? []) : (gamesQuery.data?.games ?? []);
   const games = groupName === null ? allGames : allGames.filter((game) => game.groupName === groupLabel(groupName));
   const days = gamesByDay(games);
+  const { observe, ...scores } = useFixtureScores(seasonCode, stageMode ? stageGamesQuery.data?.games : gamesQuery.data?.games, format, games);
   const isResolvingRound = formatQuery.isLoading || (stageMode ? stageGamesQuery.isLoading : roundsQuery.isLoading || nextGameQuery.isLoading);
 
   // Keep the selected round visible in the scrolling strip, also when the strip changes width (a phone turned sideways).
@@ -297,9 +300,10 @@ export default function FixturesPage() {
             ) : null}
             <m.div
               key={`${phaseCode}-${stageMode ? selectedStage : selectedRound}-${groupName ?? ""}`}
+              ref={observe}
               className="fixture-days"
               variants={listContainer}
-              initial="hidden"
+              initial={reducedMotion ? false : "hidden"}
               animate="show"
             >
               {days.map((day) => (
@@ -312,7 +316,8 @@ export default function FixturesPage() {
                     {day.games.map((game) => (
                       <GameCard
                         key={game.gameCode}
-                        game={game}
+                        game={scores.resolve(game)}
+                        scores={scores}
                         seasonCode={seasonCode}
                         cancelled={format?.status === "cancelled"}
                         showGroup={groupedPhase}

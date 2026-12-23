@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef } from "react";
 import LiveAnalysis from "./LiveAnalysis";
-import BackLink from "../lib/BackLink";
 import Panel from "../lib/Panel";
 import { formatSeasonLabel } from "../lib/format";
 import { inWindow } from "./gameDay";
@@ -10,7 +9,7 @@ import { useRetainedGame } from "./useRetainedGame";
 import PinnedScore from "./PinnedScore";
 import { LiveMatch } from "./LiveMatch";
 
-export default function NativeGame({ game, season, report, children }) {
+export default function NativeGame({ game, season, report, children, back }) {
   const board = useRef(null);
   const games = useMemo(() => [game], [game]);
   const now = useGameClock(games);
@@ -40,7 +39,7 @@ export default function NativeGame({ game, season, report, children }) {
     game.status !== "postponed" && game.status !== "cancelled";
   return (
     <div className="grid min-w-0 grid-cols-1 gap-3">
-      <div className="max-sm:contents"><BackLink to={`/${season}/live?native=1`} label="Live" action="Back to Live" /></div>
+      <div className="max-sm:contents">{back}</div>
       <h1 className="eyebrow">{formatSeasonLabel(season)} · Scoreboard</h1>
       <PinnedScore board={board} game={game} view={view} />
       <Panel as="section" ref={board} tabIndex={-1} aria-label="Game scoreboard"

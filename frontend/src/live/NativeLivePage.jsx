@@ -37,7 +37,7 @@ function LiveList({ season }) {
     queryFn: () => schedule(season),
     retry: false,
   });
-  const remember = useCardReturn(Boolean(query.data));
+  const { remember } = useCardReturn(Boolean(query.data));
   const games = query.data ?? empty;
   const now = useGameClock(games);
   const { today, next } = gameDay(games, now);

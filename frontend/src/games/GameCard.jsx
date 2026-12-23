@@ -9,7 +9,7 @@ import { FormCell } from "../standings/standingsCells";
 import { groupPositionLabel } from "../standings/standingsGroups";
 import { shortTeamName } from "./gameUtils";
 import Crest from "../lib/Crest";
-import { gamePath } from "../lib/pagePaths";
+import { useFixtureScore } from "../live/useFixtureScores";
 
 const MotionLink = m.create(Link);
 
@@ -63,7 +63,8 @@ function FixtureTeam({ team, entry, won, showGroup, scorer = null, showForm = fa
 
 // One game on the Games page. Upcoming games put the date and tip-off time in the middle; finished games put the score
 // there, with the winning side filled in.
-export default function GameCard({ game, seasonCode, standingByClubCode, cancelled = false, showGroup = false, caption = null }) {
+export default function GameCard({ game, scores, seasonCode, standingByClubCode, cancelled = false, showGroup = false, caption = null }) {
+  const { view, tip, link, status, eligible } = useFixtureScore(game, seasonCode, scores);
   const hasScore = game.played && game.localScore != null && game.roadScore != null;
   const localWon = hasScore && game.localScore > game.roadScore;
   const roadWon = hasScore && game.roadScore > game.localScore;
@@ -75,11 +76,11 @@ export default function GameCard({ game, seasonCode, standingByClubCode, cancell
   const upcoming = !game.played && !cancelled;
 
   return (
-    <MotionLink to={gamePath(seasonCode, game)} className="fixture-card" variants={listItem} {...wideCardHover}>
+    <MotionLink {...link} className="fixture-card" variants={listItem} {...wideCardHover}>
       {caption ?? (showGroup ? game.groupName : null) ? <span className="micro-label block text-center">{caption ?? game.groupName}</span> : null}
       <div className="fixture-card-body">
         <FixtureTeam team={game.localTeam} entry={localEntry} won={localWon} showGroup={showGroup} scorer={game.played ? game.topScorers?.local : null} showForm={upcoming} />
-        <m.div className="fixture-center" variants={centerPop}>
+        <m.div className={eligible ? "fixture-center w-20 sm:w-26" : "fixture-center"} variants={centerPop}>
           {game.played ? (
             <>
               <span
@@ -93,17 +94,27 @@ export default function GameCard({ game, seasonCode, standingByClubCode, cancell
             </>
           ) : cancelled ? (
             <><span className="fixture-date">Not played</span><span className="text-xs">Season cancelled</span></>
+          ) : status ? (
+            <>
+              {view?.score && (
+                <span className="score-pill" aria-label={`Score ${view.score[0]} to ${view.score[1]}`}>
+                  <span>{view.score[0]}</span>
+                  <span>{view.score[1]}</span>
+                </span>
+              )}
+              <span className="max-w-24 text-center text-xs font-semibold text-primary tabular-nums">{status}</span>
+            </>
           ) : (
             <>
-              <span className="fixture-date">{formatShortDate(game.scheduledAt)}</span>
-              <span className="fixture-time">{formatTimeOfDay(game.scheduledAt)}</span>
+              <span className="fixture-date">{formatShortDate(tip)}</span>
+              <span className="fixture-time">{formatTimeOfDay(tip)}</span>
             </>
           )}
         </m.div>
         <FixtureTeam team={game.roadTeam} entry={roadEntry} won={roadWon} showGroup={showGroup} scorer={game.played ? game.topScorers?.road : null} showForm={upcoming} />
       </div>
       {upcoming && game.venueName ? <span className="fixture-venue" title={game.venueName}>{game.venueName}</span> : null}
-      <span className="fixture-cta">{game.played || cancelled ? "Overview" : "Preview"}</span>
+      <span className="fixture-cta">{game.played || cancelled || view?.phase === "final" ? "Overview" : status ? "Game details" : "Preview"}</span>
     </MotionLink>
   );
 }

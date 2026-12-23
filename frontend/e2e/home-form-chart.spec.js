@@ -193,6 +193,7 @@ test("Game of the round is the current round's biggest game, picked once for the
   const grid = page.getByRole("group", { name: /^Upcoming games$/ });
   await expect(grid.getByRole("link").first()).toBeVisible({ timeout: 30_000 });
   const featured = grid.getByTestId("game-of-the-round");
+  const gameCodeFromLink = href => Number(new URL(href, page.url()).pathname.split("-").at(-1));
   const upcomingTop = eligible.filter((game) => !game.played && combined(game) === most);
   const playedTop = eligible.filter((game) => game.played && combined(game) === most);
   if (upcomingTop.length === 0) {
@@ -209,7 +210,7 @@ test("Game of the round is the current round's biggest game, picked once for the
     await expect(badge).toHaveAttribute("title", reason);
     await checkEmphasis(page, [badge]);
     await expect(featured.locator(".match-card-head")).not.toContainText(`Round ${round}`);
-    const gameCode = Number((await featured.getAttribute("href")).split("-").at(-1));
+    const gameCode = gameCodeFromLink(await featured.getAttribute("href"));
     const pick = roundGames.find((game) => game.gameCode === gameCode);
     expect(pick).toBeTruthy();
     expect(combined(pick)).toBe(most);
@@ -219,7 +220,7 @@ test("Game of the round is the current round's biggest game, picked once for the
 
   // The cards stay in tip-off order, as the API lists them.
   const hrefs = await grid.getByRole("link").evaluateAll((links) => links.map((link) => link.getAttribute("href")));
-  expect(hrefs.map((href) => Number(href.split("-").at(-1)))).toEqual(games.map((game) => game.gameCode));
+  expect(hrefs.map(gameCodeFromLink)).toEqual(games.map((game) => game.gameCode));
 });
 
 test("the League table shows each club's move since the previous round, and a dash for a held place", async ({ page }) => {

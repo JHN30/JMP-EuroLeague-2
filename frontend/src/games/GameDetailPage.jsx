@@ -607,11 +607,16 @@ function GameFlowTab({ events, periodScores, localTeam, roadTeam, forfeit }) {
 export default function GameDetailPage() {
   const { seasonCode, gameCode: gameSegment } = useParams();
   const gameCode = codeFromSegment(gameSegment);
-  const { search } = useLocation();
+  const { search, state } = useLocation();
   const preview = import.meta.env.DEV && new URLSearchParams(search).get("native") === "1";
   const current = useDefaultSeasonCode(preview);
   const fromLive = preview && current.data === seasonCode;
-  const liveBack = <BackLink to={`/${seasonCode}/live?native=1`} label="Live" action="Back to Live" />;
+  const origin = state?.fixtureFrom;
+  const label = origin?.pathname === `/${seasonCode}/home` ? "Home"
+    : origin?.pathname === `/${seasonCode}/games` ? "Games" : "Live";
+  const backTo = label === "Live" ? `/${seasonCode}/live?native=1`
+    : origin.pathname + (typeof origin.search === "string" && origin.search.startsWith("?") ? origin.search : "");
+  const liveBack = <BackLink to={backTo} label={label} action={`Back to ${label}`} />;
   const cancelled = useSeasonFormat(seasonCode).data?.status === "cancelled";
 
   const client = useQueryClient();
@@ -708,7 +713,7 @@ export default function GameDetailPage() {
       return <AsyncState status="loading" label="Checking game status" skeleton={<GamePageSkeleton />} />;
     }
     return (
-      <NativeGame key={`${seasonCode}:${gameCode}`} season={seasonCode} game={game} report={gameQuery}>
+      <NativeGame key={`${seasonCode}:${gameCode}`} season={seasonCode} game={game} report={gameQuery} back={liveBack}>
         <OverviewTab game={game} seasonCode={seasonCode} />
       </NativeGame>
     );

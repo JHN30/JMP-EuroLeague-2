@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { QueryClient } from "@tanstack/react-query";
+import { confirmedInRound, fixtureStatus } from "../src/live/fixtureStatus.js";
 import { createLiveClient } from "../src/live/client.js";
-import { gameKey, readScores } from "../src/live/scores.js";
+import { gameKey, readScores, validView } from "../src/live/scores.js";
 
 const a = "E2026:1", b = "E2026:2";
 const flush = () => new Promise(resolve => setImmediate(resolve));
@@ -293,3 +294,46 @@ import { gameDay, groupFor, inWindow } from "../src/live/gameDay.js";
   assert.deepEqual(gameDay([], midnight), { today: [], next: [] });
 }
 console.log("Local midnight, ordering, openings, exclusions and quiet-day fallback passed.");
+
+{
+  const { client, requests, streams, join, hide, query } = harness();
+  const snapshots = [];
+  const stop = client.observeConfirmed(() => snapshots.push([...client.confirmed()]));
+  await flush();
+  assert.equal(requests.length + streams.length, 0);
+  const leave = join(a, "full");
+  await flush();
+  const source = streams[0];
+  source.send(game(a));
+  assert.deepEqual([...client.confirmed()], [a]);
+  client.observeConfirmed(() => {})();
+  join(a, "passive")();
+  assert.deepEqual([...client.confirmed()], [a]);
+  assert.equal(streams.length, 1);
+  assert.equal(requests.length, 0);
+  source.send({ ...game(a, 10, 2), delayed: true }, 1);
+  source.send({ ...game(a, 10, 3), phase: "pregame" }, 2);
+  source.send(game(a, 10, 4), 3);
+  source.send({ ...game(a, 10, 5), phase: "final", done: true }, 4);
+  assert.deepEqual(snapshots, [[a], [], [a], []]);
+  leave();
+  hide(true);
+  hide(false);
+  await flush();
+  assert.equal(streams.length, 1);
+  assert.equal(requests.length, 0);
+  stop();
+  query.clear();
+}
+console.log("Passive coverage follows confirmed games without creating or prolonging demand.");
+
+assert.equal(fixtureStatus({ ...game(a), period: "OT1", clock: "02:01" }), "Live · OT1 · 02:01");
+assert.equal(fixtureStatus({ ...game(a), scheduled: true }), null);
+assert.equal(fixtureStatus({ ...game(a), validAt: null }), "Awaiting update");
+assert.equal(fixtureStatus({ ...game(a), delayed: true }), "Updates delayed");
+assert.equal(fixtureStatus({ ...game(a), done: true, phase: "final" }), "Final");
+
+assert.equal(validView({ ...game(a), opensAt: Number.MAX_VALUE }, a), false);
+assert.equal(confirmedInRound(new Set([a, b, "E2025:3", "E2026:4"]), "2026", [
+  { gameCode: 1 }, { gameCode: "01" }, { gameCode: 2, played: true }, { gameCode: 3 },
+]), 1);

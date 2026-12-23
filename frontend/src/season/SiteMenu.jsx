@@ -14,6 +14,7 @@ import IconListNumbers from "@tabler/icons-react/dist/esm/icons/IconListNumbers.
 import IconTrophy from "@tabler/icons-react/dist/esm/icons/IconTrophy.mjs";
 import IconUserCircle from "@tabler/icons-react/dist/esm/icons/IconUserCircle.mjs";
 import IconUsersGroup from "@tabler/icons-react/dist/esm/icons/IconUsersGroup.mjs";
+import LiveIndicator from "../live/LiveIndicator";
 import { useSeasonTabs } from "./sections";
 
 const MENU_ID = "site-menu";
@@ -163,6 +164,7 @@ export default function SiteMenu({ children }) {
                         <>
                           {Icon ? <Icon aria-hidden="true" size={20} stroke={1.75} className={`flex-none ${isActive ? "" : "opacity-70"}`} /> : null}
                           {tab.label}
+                          {import.meta.env.DEV && tab.path === "live" && <LiveIndicator season={seasonCode} />}
                         </>
                       )}
                     </NavLink>

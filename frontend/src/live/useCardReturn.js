@@ -5,17 +5,24 @@ import { isPlainClick } from "../lib/historyTrail";
 // Track actual in-tab navigations by history entry, independent of group or row order.
 const targets = new Map();
 
-export function useCardReturn(ready) {
+export function useCardReturn(ready, fixture = false) {
   const { key } = useLocation();
   const navigation = useNavigationType();
+  const saved = navigation === "POP" ? targets.get(key) : null;
   useLayoutEffect(() => {
-    if (!ready || navigation !== "POP" || !targets.has(key)) return;
-    const code = targets.get(key);
-    const target = document.querySelector(`[data-live-card="${code}"]`) ?? document.querySelector("#live-heading");
+    if (!ready || !saved) return;
+    const selector = fixture ? "data-fixture-code" : "data-live-card";
+    const target = document.querySelector(`[${selector}="${CSS.escape(String(saved.code))}"]`) ??
+      document.querySelector(fixture ? "main h1" : "#live-heading");
+    if (fixture && target) {
+      window.scrollTo({ top: saved.scroll, behavior: "instant" });
+      if (target.tagName === "H1") target.tabIndex = -1;
+    }
     target?.focus({ preventScroll: true });
-  }, [key, navigation, ready]);
+  }, [saved, ready, fixture]);
 
-  return (event, gameCode) => {
-    if (isPlainClick(event)) targets.set(key, gameCode);
-  };
+  function remember(event, code, expanded = false) {
+    if (isPlainClick(event)) targets.set(key, { code, expanded, scroll: window.scrollY });
+  }
+  return { remember, expanded: saved?.expanded ?? false };
 }

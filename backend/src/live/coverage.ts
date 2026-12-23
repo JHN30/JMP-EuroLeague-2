@@ -26,6 +26,10 @@ const off = { level: "off", sources: [] } as const;
 const score = { level: "score", sources: ["header"] } as const;
 const full = { level: "full", sources: liveSources } as const;
 
+export function stopTime(startAt: number, finalAt: number | null) {
+  return finalAt === null ? startAt + MAX_TRACKING_MS : finalAt + FINAL_WINDOW_MS;
+}
+
 // All times are UTC epoch milliseconds. A fixture's hard limits always override viewer demand.
 export function liveCoverage(fixture: LiveFixture, viewers: readonly ViewerDemand[], now: number) {
   const { key, eligible, startAt, finalAt } = fixture;
@@ -34,7 +38,7 @@ export function liveCoverage(fixture: LiveFixture, viewers: readonly ViewerDeman
   if (now < opensAt) return off;
 
   if (finalAt !== null && (!Number.isFinite(finalAt) || finalAt > now || finalAt < opensAt)) return off;
-  const stopsAt = finalAt === null ? startAt + MAX_TRACKING_MS : finalAt + FINAL_WINDOW_MS;
+  const stopsAt = stopTime(startAt, finalAt);
   if (now >= stopsAt) return off;
 
   let wantsScore = false;

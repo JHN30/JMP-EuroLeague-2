@@ -87,7 +87,7 @@ export class Collector {
       (now >= this.scheduleDue && liveCoverage(current, demand(), now).level !== "off");
   }
 
-  private effective(fixture: Fixture) {
+  effective(fixture: Fixture) {
     const updated = this.updates.get(fixture.key);
     const eligible = fixture.eligible && updated?.eligible !== false;
     const startAt = updated && Number.isFinite(updated.startAt) ? updated.startAt : fixture.startAt;

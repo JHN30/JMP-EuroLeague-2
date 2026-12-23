@@ -8,6 +8,9 @@ import { db } from "./db/client";
 import { responseCache } from "./response-cache";
 import { seasonRouter } from "./routes/seasons";
 
+import { live } from "./live/catalog";
+import { liveRouter } from "./routes/live";
+
 const app = express();
 app.disable("x-powered-by");
 
@@ -67,6 +70,8 @@ app.get("/api/live/status", async (req, res) => {
   res.json({ ready });
 });
 
+app.use("/api/live", liveRouter(live, ENV.FRONTEND_URL));
+
 // The database check, for manual use only; Render does not call it.
 app.get("/api/health/db", async (req, res) => {
   try {
@@ -110,7 +115,12 @@ if (fs.existsSync(frontendIndex)) {
   });
 }
 
-app.listen(ENV.PORT, () => {
+const server = app.listen(ENV.PORT, () => {
   console.log(`Server is running on port ${ENV.PORT}`);
   console.log(`Database: ${ENV.DB_TARGET}${ENV.DB_SCHEMA ? ` (${ENV.DB_SCHEMA})` : ""}`);
+});
+
+process.once("SIGTERM", () => {
+  server.close();
+  void live.close();
 });

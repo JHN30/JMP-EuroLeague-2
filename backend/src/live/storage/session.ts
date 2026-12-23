@@ -43,6 +43,7 @@ export class LiveSession {
     }, this.now, previous);
   }
 
+  effective(fixture: Fixture) { return this.engine.effective(fixture); }
   get games() { return this.engine.games; }
 
   private markHandoff() {

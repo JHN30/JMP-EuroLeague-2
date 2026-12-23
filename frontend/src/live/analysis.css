@@ -158,3 +158,30 @@
     .event-row { transition: none; }
   }
 }
+
+.live-analysis {
+  .tab-strip {
+    display: flex;
+    gap: 0.25rem;
+    overflow-x: auto;
+    max-width: 100%;
+  }
+  .strip-tab {
+    flex-shrink: 0;
+    padding-inline: 0.75rem;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    border-bottom: 2px solid transparent;
+  }
+  .strip-tab[aria-pressed="true"], .strip-tab:hover {
+    color: var(--color-primary);
+    border-color: currentColor;
+  }
+  .cell-flash { animation: live-cell 2.5s ease-out; }
+  @media (prefers-reduced-motion: reduce) {
+    .cell-flash { animation-timing-function: steps(1, end); }
+  }
+}
+@keyframes live-cell {
+  from { background-color: color-mix(in srgb, var(--color-primary) 25%, transparent); }
+}

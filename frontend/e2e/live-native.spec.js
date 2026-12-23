@@ -251,7 +251,10 @@ test("compact score follows the shared stream and returns keyboard focus", async
   await send(page, year, view(2));
   const mini = page.getByRole("button", { name: /Back to the scoreboard/ });
   await expect(mini).toHaveCount(0);
-  // Future live tabs will supply the scrollable content below the scoreboard.
+  // The canonical path change scrolls to the top. Wait for it and the score before scrolling away.
+  await expect(page).toHaveURL(/real-madrid-vs-olympiacos-2\?native=1$/);
+  await expect(board(page)).toContainText("85–82");
+  // Keep the scroll distance stable across the desktop and mobile layouts.
   await page.addStyleTag({ content: "#main-content { min-height: 2200px; }" });
   await page.evaluate(() => window.scrollTo(0, 900));
   await expect(mini).toBeVisible();
@@ -426,5 +429,47 @@ test("native dashboard links, chart and shot controls work on a phone", async ({
   await dashboard.getByRole("button", { name: "Open Overview" }).click();
   await expect(page.getByTestId("starting-five")).toHaveCount(2);
   await expect(page).toHaveURL(/native=1&tab=overview/);
+  expect(await active(page)).toHaveLength(1);
+});
+
+test("native box score shows changes, foul trouble, both teams and advanced totals", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 850 });
+  const data = analysisData();
+  const year = await openAnalysis(page, "dashboard", data);
+  await page.getByRole("button", { name: "Open Box score" }).click();
+  const table = page.getByRole("table", { name: "Real Madrid box score" });
+  await expect(table).toContainText("Total");
+  data.boxscore[0].players[0].foulsCommitted = 4;
+  data.boxscore[0].players[0].plusMinus = null;
+  await send(page, year, view(1, { data, revision: 2, score: [3, 0] }), 1);
+  await expect(table.locator("td.text-warning[data-changed]")).toHaveText("4");
+  await expect(table.locator("tbody tr").first().locator("td").last()).toHaveText("-");
+  await expect(page.getByText(/Box score updates delayed/)).toBeVisible();
+  await table.getByRole("button", { name: "PTS", exact: true }).click();
+  await expect(table.locator('th[aria-sort="descending"]')).toContainText("PTS");
+  await page.getByRole("button", { name: "Advanced", exact: true }).click();
+  await expect(table).toContainText("TS%");
+  await page.getByRole("button", { name: "OLY", exact: true }).click();
+  await expect(page.getByRole("table", { name: "Olympiacos box score" })).toBeVisible();
+  expect(await active(page)).toHaveLength(1);
+});
+
+test("native comparison distinguishes missing feeds from reported zeroes", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  const data = analysisData();
+  delete data.playbyplay;
+  delete data.points;
+  data.boxscore[1].players[1].starter = false;
+  const year = await openAnalysis(page, "overview", data);
+  await page.getByTestId("full-comparison").click();
+  const panel = page.getByTestId("team-comparison");
+  await expect(panel).toContainText("Play-by-play unavailable");
+  await expect(panel).toContainText("Starting lineups unavailable");
+  await expect(panel).toContainText("Four factors");
+  await send(page, year, view(1, { revision: 2, data: analysisData(), score: [2, 0],
+    sources: { shootinggraphic: { status: "error" } } }), 1);
+  await expect(panel).toContainText("Some comparison figures are delayed");
+  await expect(panel.getByTestId("units")).toContainText("0");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   expect(await active(page)).toHaveLength(1);
 });

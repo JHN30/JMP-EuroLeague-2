@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
-import { LiveHub, summary } from "../src/live/hub";
+// Load the router and hub from the same build so they share the SelectionError class.
+const built = process.argv.includes("--built");
+const { LiveHub, summary }: typeof import("../src/live/hub") =
+  built ? require("../dist/live/hub") : require("../src/live/hub");
 import { newGame, observe } from "../src/live/state";
 import type { TrackedGame } from "../src/live/collector";
 import type { LiveSession } from "../src/live/storage/session";
@@ -78,7 +81,7 @@ import { once } from "node:events";
 import { liveRouter } from "../src/routes/live";
 
 async function http() {
-  const { hub, counts, session, levels, time } = fake();
+  const { hub, counts, session, levels, time, fixtures } = fake();
   const app = express();
   let writes = 0;
   app.use((req, res, next) => {
@@ -92,13 +95,21 @@ async function http() {
     }
     next();
   });
-  app.use("/api/live", liveRouter(hub, "https://site.example"));
+  app.get("/api/health", (_req, res) => { res.json({ status: "ok" }); });
+  // The delivery exercise uses the built router and waits for a real heartbeat.
+  const router: typeof liveRouter = built ? require("../dist/routes/live").liveRouter : liveRouter;
+  app.use("/api/live", router(hub, "https://site.example"));
   const server = app.listen(0, "127.0.0.1");
   await once(server, "listening");
   const address = server.address();
   assert(address && typeof address !== "string");
   const base = "http://127.0.0.1:" + address.port + "/api/live/";
   const get = (path: string, init?: RequestInit) => fetch(base + path, { signal: AbortSignal.timeout(5000), ...init });
+  async function rejected(response: Response, status: number) {
+    assert.equal(response.status, status);
+    assert.equal(response.headers.get("cache-control"), "no-store, no-transform");
+    assert.deepEqual(await response.json(), { error: { code: "LIVE_UNAVAILABLE", message: "Live games unavailable" } });
+  }
   const path = "games/2026/66";
   const url = path + "/events";
   const card = "games?season=2026&games=66";
@@ -106,12 +117,12 @@ async function http() {
     assert.deepEqual(await (await get("collection")).json(), { status: "idle" });
     for (const invalid of [card + ",66", card + "&extra=1", card + "&games=2",
       card + ",2,3,4,5,6,7,8,9,10,11", path + "?full=1", "games/U2026/66", path + ",67/events"]) {
-      assert.equal((await get(invalid)).status, 400);
+      await rejected(await get(invalid), 400);
     }
     assert.equal((await get(path, { method: "HEAD" })).status, 405);
-    assert.equal((await get(url, { headers: { Origin: "https://elsewhere.example" } })).status, 403);
+    await rejected(await get(url, { headers: { Origin: "https://elsewhere.example" } }), 403);
     assert.deepEqual(counts(), [0, 0]);
-    assert.equal((await get("games/2026/67")).status, 404);
+    await rejected(await get("games/2026/67"), 404);
     assert.deepEqual(levels, []);
     time(-301_000);
     const early = await get(url);
@@ -119,15 +130,19 @@ async function http() {
     assert.deepEqual(levels, []);
     time(0);
     const response = await get(card);
-    assert.match(response.headers.get("cache-control")!, /no-store/);
+    assert.equal(response.headers.get("cache-control"), "no-store, no-transform");
     const score = (await response.json()).games[0];
     assert.equal(score.key, key);
     assert.equal(score.data, undefined);
     assert.equal(levels.at(-1), "score");
-    assert.deepEqual((await (await get(path)).json()).data.header.score, [14, 21]);
+    const detail = await get(path);
+    assert.equal(detail.headers.get("cache-control"), "no-store, no-transform");
+    assert.deepEqual((await detail.json()).data.header.score, [14, 21]);
+    const started = performance.now();
 
     const connect = async (id: string) => {
-      const events = await get(url, { headers: { "Last-Event-ID": id } });
+      const events = await get(url, { headers: { "Last-Event-ID": id }, signal: AbortSignal.timeout(25_000) });
+      assert.equal(events.headers.get("cache-control"), "no-store, no-transform");
       assert.equal(events.headers.get("x-accel-buffering"), "no");
       assert.match(events.headers.get("content-type")!, /event-stream/);
       const reader = events.body!.pipeThrough(new TextDecoderStream()).getReader();
@@ -137,6 +152,11 @@ async function http() {
           const chunk = await reader.read();
           assert(!chunk.done);
           text += chunk.value;
+        }
+        if (built) console.log(name, Math.round(performance.now() - started), "ms", Buffer.byteLength(text), "bytes");
+        if (name === "ping") {
+          assert.equal(text, ": ping\n\n");
+          return;
         }
         assert(text.includes("event: " + name + "\n"));
         return JSON.parse(text.split("data: ")[1].split("\n")[0]);
@@ -153,6 +173,7 @@ async function http() {
     const update = await first.receive("update");
     assert.equal(update.from, initial.game.revision);
     assert.deepEqual(update.game.score, [17, 21]);
+    if (built) await first.receive("ping");
     const second = await connect(String(initial.game.revision));
     const fresh = await second.receive("snapshot");
     assert.equal(fresh.from, 0);
@@ -176,6 +197,19 @@ async function http() {
     assert.equal(moved.games[0].score, null);
     session.effective = f => ({ ...f, eligible: false });
     assert((await (await get(card)).json()).games[0].done);
+    // Saturate the ten-game selection budget with one batched read, then release it.
+    time(150_000);
+    session.effective = f => f;
+    const codes = Array.from({ length: 10 }, (_, i) => 67 + i);
+    fixtures.push(...codes.map(n => ({ ...fixtures[0], key: "E2026:" + n })));
+    assert.equal((await get(card + "," + codes.slice(0, 9).join(","))).status, 200);
+    await rejected(await get("games/2026/76"), 429);
+    time(210_000);
+    await hub.pulse();
+    assert.equal((await get("games/2026/76")).status, 200);
+    await hub.close();
+    await rejected(await get(path), 503);
+    assert.deepEqual(await (await get("../health")).json(), { status: "ok" });
     console.log("Loopback live API validation, passive status, uncached snapshots, revisions and disconnects passed.");
   } finally {
     await hub.close();

@@ -21,6 +21,7 @@ assert(isEmpty(diffRows(original, rowsOf(game))));
 assert.equal(diffRows(original, rowsOf(corrected)).plays.remove.length, 1);
 console.log("Live schema round trip and correction diff passed.");
 
+import { checkDemand } from "./live-demand";
 import { Pool } from "pg";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { drizzle } from "drizzle-orm/node-postgres";
@@ -307,6 +308,7 @@ async function postgres(port: number, password: string) {
       assert.equal((await pool.query("select * from live.plays")).rowCount, 0);
       assert.equal((await pool.query("select * from live.games")).rowCount, 0);
     } finally { await cleanup.close(); }
+    await checkDemand(port, password);
     console.log("Isolated PostgreSQL migrations, ownership, fenced writes, idle release, recovery and cleanup passed.");
   } finally {
     await first.close();

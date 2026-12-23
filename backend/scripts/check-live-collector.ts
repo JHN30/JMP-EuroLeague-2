@@ -1,23 +1,10 @@
+import { header, team, bodies } from "./live-fixtures";
 import assert from "node:assert/strict";
 import { newGame, observe } from "../src/live/state";
 import { endpoints, type Endpoint } from "../src/live/model";
 
 const start = Date.parse("2026-11-01T20:00:00Z");
 const key = "E2026:66";
-const header = { TeamA: "A", TeamB: "B", Live: true, Quarter: "3", GameTime: "25:30", ScoreA: 50, ScoreB: 45 };
-const totals = Object.fromEntries(["Points", "TotalRebounds", "OffensiveRebounds", "DefensiveRebounds", "Assistances",
-  "Steals", "BlocksFavour", "BlocksAgainst", "Turnovers", "FoulsCommited", "FoulsReceived", "FieldGoalsMade2",
-  "FieldGoalsAttempted2", "FieldGoalsMade3", "FieldGoalsAttempted3", "FreeThrowsMade", "FreeThrowsAttempted"].map(k => [k, 0]));
-const team = { PlayersStats: [], totr: totals };
-const bodies = {
-  header, boxscore: { Stats: [team, team] },
-  playbyplay: { ActualQuarter: 3, Live: true, ThirdQuarter: [{ NUMBEROFPLAY: 1, PLAYTYPE: "2FGM", PLAYINFO: "basket" }] },
-  points: { Rows: [] }, evolution: { MinutesList: [], PointsList: [] },
-  comparison: { maxLeadA: 5, maxLeadB: 2, PointsBenchA: 0, PointsBenchB: 2, OffensiveReboundsA: 0, OffensiveReboundsB: 1,
-    AssistsStartersA: 0, AssistsBenchA: 1, AssistsStartersB: 2, AssistsBenchB: 3 },
-  shootinggraphic: { FastbreakPointsA: 2, FastbreakPointsB: 2, TurnoversPointsA: 0, TurnoversPointsB: 4,
-    SecondChancePointsA: 2, SecondChancePointsB: 1 },
-};
 const game = newGame(key, start);
 const apply = (endpoint: Endpoint, data: unknown) => observe(game, { endpoint, data, httpStatus: 200, at: start + game.revision });
 for (const name of endpoints) {

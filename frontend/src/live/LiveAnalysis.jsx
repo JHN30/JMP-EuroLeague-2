@@ -24,10 +24,10 @@ const tabs = [
   { key: "play-by-play", label: "Play-by-play" },
 ];
 
-function Overview({ game, plays, open }) {
+function Overview({ game, plays, open, position }) {
   const [now, setNow] = useState(Date.now);
   const start = Date.parse(game.schedule?.start);
-  const counting = (game.phase === "waiting" || game.phase === "pregame") && start > now;
+  const counting = position == null && (game.phase === "waiting" || game.phase === "pregame") && start > now;
   useEffect(() => {
     if (!counting) return;
     const timer = setInterval(() => {
@@ -35,10 +35,10 @@ function Overview({ game, plays, open }) {
     }, 1000);
     return () => clearInterval(timer);
   }, [counting]);
-  return <OverviewTab game={game} plays={plays} reference={now} onCompare={() => open("comparison")} />;
+  return <OverviewTab game={game} plays={plays} reference={position ?? now} onCompare={() => open("comparison")} />;
 }
 
-export default function LiveAnalysis({ fixture, view, season }) {
+export default function LiveAnalysis({ fixture, view, season, position }) {
   const [shooting, setShooting] = useState("Zones");
   const [filter, setFilter] = useState(NO_PBP_FILTER);
   const { state } = useLocation();
@@ -91,7 +91,7 @@ export default function LiveAnalysis({ fixture, view, season }) {
         {active === "comparison" && <TeamComparisonTab game={game} />}
         {active === "box-score" && <BoxScoreTab game={game} team={team} onTeam={setTeam} view={boxView} onView={setBoxView} />}
         {active === "dashboard" && <Dashboard shooting={shooting} onShooting={setShooting} game={game} plays={plays} tabs={tabs} open={open} />}
-        {active === "overview" && <Overview game={game} plays={plays} open={open} />}
+        {active === "overview" && <Overview position={position} game={game} plays={plays} open={open} />}
       </TabPanel>
     </div>
   );

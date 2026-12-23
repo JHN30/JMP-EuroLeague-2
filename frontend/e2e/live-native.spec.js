@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import { test, expect } from "@playwright/test";
 
 const now = "2026-12-03T19:00:00+01:00";
@@ -44,6 +45,45 @@ async function setup(page, games = []) {
   });
   return { year, url: `/${year}/live?native=1`, requests };
 }
+
+test("offline replay isolates viewers, seeks through a correction and validates local files", async ({ page, context }) => {
+  const { url, requests } = await setup(page);
+  await page.goto(url);
+  await page.getByRole("link", { name: "Replay lab" }).click();
+  const board = page.getByRole("region", { name: "Replay scoreboard" });
+  const button = name => page.getByRole("button", { name, exact: true });
+  await expect(board).toContainText("Pregame");
+  const other = await context.newPage();
+  const second = await setup(other);
+  await other.goto(page.url());
+  await expect(other.getByRole("region", { name: "Replay scoreboard" })).toContainText("Pregame");
+  await page.getByLabel("Playback speed").selectOption("5");
+  await button("Play").click();
+  await expect(board).toContainText("2–0");
+  await button("Pause").click();
+  for (let i = 0; i < 2; i++) {
+    await button("Final state").click();
+    await expect(board).toContainText("80–78");
+    await button("Pregame").click();
+    await expect(board).toContainText("0–0");
+    await expect(board).not.toContainText("Final");
+  }
+  await expect(other.getByRole("region", { name: "Replay scoreboard" })).toContainText("Pregame");
+  await other.close();
+  const file = page.getByLabel(/Local recording/);
+  for (const bad of ["", "{}", '{"season":"E2026","game":"1","events":[{}]}']) {
+    await file.setInputFiles({ name: "bad.json", mimeType: "application/json", buffer: Buffer.from(bad) });
+    await expect(file).toHaveAccessibleDescription(/valid game recording/);
+  }
+  const data = { TeamA: "Home", TeamB: "Away", ScoreA: 18, ScoreB: 12, Live: true, Quarter: "2" };
+  const recording = { season: "E2025", game: "9", events: [{ at: 1, endpoint: "header", httpStatus: 200, data }] };
+  await file.setInputFiles({ name: "ok.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(recording)) });
+  await expect(board).toContainText("18–12");
+  await expect(file).toHaveAttribute("aria-invalid", "false");
+  expect([...requests, ...second.requests]).toEqual([]);
+  await page.getByRole("link", { name: "Exit replay" }).click();
+  await expect(page.getByRole("link", { name: "Replay lab" })).toBeVisible();
+});
 
 test("preview canonicalizes the season without waking the demo or changing historical games", async ({ page }) => {
   const { year, url, requests } = await setup(page, [fixture(1, 60)]);
@@ -153,6 +193,38 @@ async function send(page, year, item, from = 0) {
 const board = page => page.getByRole("region", { name: "Game scoreboard" });
 const active = page => page.evaluate(() => window.feeds.filter(f => !f.closed).map(f => f.url));
 
+test("source health observes failure and recovery without changing demand", async ({ page }) => {
+  await stubEvents(page);
+  const { url, requests } = await setup(page);
+  await page.goto(url + "&replay=1");
+  const toggle = page.getByText("Source health", { exact: true });
+  await toggle.click();
+  const header = page.getByRole("region", { name: "Header", exact: true });
+  const plays = page.getByRole("region", { name: "PlaybyPlay" });
+  const slider = page.getByLabel("Replay position");
+  const seek = seconds => slider.evaluate((input, s) => {
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+    set.call(input, Number(input.min) + s * 1000);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  }, seconds);
+  await seek(3);
+  await expect(header).toContainText("OK");
+  const valid = header.locator("dd").nth(1);
+  const good = await valid.innerText();
+  await seek(6);
+  await expect(header).toContainText("error");
+  await expect(valid).toHaveText(good);
+  await expect(header).toContainText("1 of 3");
+  await expect(header.locator("dd").nth(4)).toHaveText("-");
+  await expect(plays).toContainText("OK");
+  await seek(9);
+  await expect(header).toContainText("OK");
+  await expect(valid).not.toHaveText(good);
+  await toggle.click();
+  expect(requests).toEqual([]);
+  expect(await active(page)).toEqual([]);
+});
+
 test("open, correct, reload and leave a game at its canonical address", async ({ page }) => {
   await stubEvents(page);
   const { url, year, requests } = await setup(page, [fixture(11, -60)]);
@@ -167,6 +239,11 @@ test("open, correct, reload and leave a game at its canonical address", async ({
   await send(page, year, view(11, { score: [102, 99], period: "OT1" }));
   await expect(board(page)).toContainText("102–99");
   await expect(board(page)).toContainText("OT1");
+  const health = page.getByText("Source health", { exact: true });
+  await health.click();
+  await expect(page.getByRole("region", { name: "Header", exact: true })).toContainText("waiting");
+  await health.click();
+  expect(await active(page)).toEqual([endpoint]);
   await send(page, year, view(11, { revision: 2, score: [100, 99], period: "OT1" }), 1);
   await expect(board(page)).toContainText("100–99");
   await page.reload();
@@ -277,6 +354,35 @@ test("compact score follows the shared stream and returns keyboard focus", async
 });
 
 for (const theme of ["dark-euroleague", "light-euroleague"]) {
+  test(`keyboard replay and diagnostics in ${theme}`, async ({ page }, info) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.addInitScript(value => localStorage.setItem("euroleague-theme", value), theme);
+    const { url, requests } = await setup(page);
+    await page.goto(url + "&replay=1");
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+    const tip = page.getByRole("button", { name: "Tip-off" });
+    await tip.focus();
+    await page.keyboard.press("Enter");
+    await expect(tip).toBeFocused();
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Tab");
+    const toggle = page.getByText("Source health", { exact: true });
+    await expect(toggle).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("region", { name: "Header", exact: true })).toContainText("OK");
+    await page.evaluate(() => document.fonts.ready);
+    for (const width of [320, 639, 640, 1023, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 1100 });
+      await page.evaluate(() => window.scrollTo(0, 0));
+      const overflows = () => page.evaluate(() => [document.documentElement,
+        ...document.querySelectorAll("details[open], section[aria-label]"),
+      ].some(node => node.scrollWidth > node.clientWidth + 1));
+      await expect.poll(overflows, String(width)).toBeFalsy();
+      await page.screenshot({ path: info.outputPath(`lab-${width}.png`) });
+    }
+    expect(requests).toEqual([]);
+  });
+
   test(`responsive preview in ${theme}`, async ({ page }, testInfo) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.addInitScript(value => localStorage.setItem("euroleague-theme", value), theme);

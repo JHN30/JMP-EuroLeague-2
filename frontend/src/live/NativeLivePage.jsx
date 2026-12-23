@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { Navigate, useParams } from "react-router";
+import { lazy, Suspense } from "react";
+import { Link, Navigate, useParams, useSearchParams } from "react-router";
 import { useDefaultSeasonCode } from "../season/useDefaultSeasonCode";
 import { getSeasonGames } from "../lib/api";
 import AsyncState from "../lib/AsyncState";
@@ -12,6 +13,7 @@ import LiveCards from "./LiveCards";
 import { gameDay } from "./gameDay";
 import { useGameClock } from "./useGameClock";
 
+const ReplayLab = lazy(() => import("./ReplayLab"));
 const empty = [];
 const loading = <AsyncState status="loading" label="Loading live games" skeleton={
   <div className="grid grid-cols-1 gap-4"><div className="skeleton h-28" /><div className="skeleton h-44" /></div>
@@ -61,9 +63,14 @@ function LiveList({ season }) {
 export default function NativeLivePage() {
   useDocumentTitle("Live");
   const { seasonCode } = useParams();
+  const [params] = useSearchParams();
   const current = useDefaultSeasonCode();
   if (current.isPending) return loading;
   if (!current.data) return <AsyncState status="error" message="Could not load seasons." onRetry={() => current.refetch()} />;
   if (seasonCode !== current.data) return <Navigate replace to={`/${current.data}/live?native=1`} />;
-  return <LiveList season={seasonCode} />;
+  if (params.get("replay") === "1") return <Suspense fallback={loading}><ReplayLab /></Suspense>;
+  return <>
+    <LiveList season={seasonCode} />
+    <Link to="?native=1&replay=1" className="btn btn-outline btn-sm mt-5">Replay lab</Link>
+  </>;
 }

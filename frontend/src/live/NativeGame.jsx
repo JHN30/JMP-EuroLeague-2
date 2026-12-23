@@ -7,6 +7,7 @@ import { useGameClock } from "./useGameClock";
 import { useLiveGame } from "./useLive";
 import { useRetainedGame } from "./useRetainedGame";
 import PinnedScore from "./PinnedScore";
+import SourceHealth from "./SourceHealth";
 import { LiveMatch } from "./LiveMatch";
 
 export default function NativeGame({ game, season, report, children, back }) {
@@ -61,6 +62,7 @@ export default function NativeGame({ game, season, report, children, back }) {
           {isFetching ? "Checking report…" : "Check for published report"}
         </button>
       </div>}
+      {view && <SourceHealth view={view} />}
       {upcoming && children}
       {(!past || view?.score || view?.data?.boxscore) && <LiveAnalysis fixture={game} view={view} season={season} />}
     </div>

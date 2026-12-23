@@ -136,6 +136,8 @@ You can run the project locally with your own configuration:
 - Set `DB_TARGET=local` and point `LOCAL_DB_URL` at it in `backend/.env` (see Environment Variables below)
 - Mock or seed your own data for testing (the tables the API reads are described in `DATA_DICTIONARY.md`)
 
+See the [Live game-night checks](LIVE_READINESS.md) for offline replay, source health, isolated database checks and the pre-cutover checklist.
+
 ### Contributing workflow
 
 ```bash

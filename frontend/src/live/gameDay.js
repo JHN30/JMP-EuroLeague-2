@@ -59,3 +59,14 @@ export function groupFor(game, view, now) {
   if (view?.phase === "finalizing" || Date.parse(game.scheduledAt) <= now) return "Awaiting update";
   return "Upcoming";
 }
+
+export function matchContext(game) {
+  const round = game.roundName || (game.roundNumber != null ? `Round ${game.roundNumber}` : "");
+  return [game.phaseName || game.phaseCode, round].filter(Boolean).join(" · ");
+}
+
+export function sharedContext(games) {
+  if (!games.length) return "";
+  const first = matchContext(games[0]);
+  return games.every(game => matchContext(game) === first) ? first : "";
+}

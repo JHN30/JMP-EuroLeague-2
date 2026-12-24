@@ -111,10 +111,16 @@ test("old preview bookmarks stay on site and preserve the requested game tab", a
 });
 
 test("a quiet day uses the next round without live demand", async ({ page }) => {
-  const { url, requests } = await setup(page, [fixture(4, null), fixture(3, 1440), fixture(1, 1440), fixture(6, 2100, { roundNumber: 14 })]);
+  const { url, requests } = await setup(page, [fixture(4, null), fixture(3, 1440), fixture(1, 1440), fixture(5, 2880), fixture(6, 2100, { roundNumber: 14 }), fixture(2, -1440, { played: true, localScore: 88, roadScore: 81 })]);
   await page.goto(url);
   await expect(page.getByText("No games today.")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Upcoming round" })).toBeVisible();
+  const next = page.getByRole("link", { name: /Next tip.*Real Madrid vs Olympiacos/i });
+  await expect(next).toHaveAttribute("href", await card(page, 1).getAttribute("href"));
+  await expect(next.locator("time")).toHaveAttribute("datetime", fixture(1, 1440).scheduledAt);
+  await expect(page.locator("main h3")).toHaveCount(3);
+  await expect(page.locator("[data-live-card]")).toHaveCount(4);
+  await expect(page.locator("[data-live-card]").last()).toHaveAttribute("data-live-card", "2");
   expect(requests).toEqual([]);
 });
 
@@ -125,6 +131,8 @@ test("empty and failed schedules have distinct states and retry", async ({ page 
   await expect(page.getByText("Could not load the schedule.")).toBeVisible();
   await page.getByRole("button", { name: /retry|try again/i }).click();
   await expect(page.getByText("No upcoming games scheduled.")).toBeVisible();
+  await expect(page.getByText("No games today.")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /View season games/ })).toHaveAttribute("href", url.replace("/live", "/games"));
   expect(requests).toEqual([]);
 });
 
@@ -155,15 +163,135 @@ test("groups confirmed scores, time changes, unavailable, published and postpone
   const calls = await serveScores(page, year, [view(4), view(7, { scheduled: true, opensAt: Date.parse(now) + 55 * 60_000, phase: "waiting", score: null })]);
   await page.goto(url);
   await expect(card(page, 4)).toContainText("02:18");
-  await expect(card(page, 3)).toContainText("Awaiting update");
-  await expect(card(page, 3)).not.toContainText("delayed");
+  await expect(page.getByText("Awaiting update")).toHaveCount(0);
+  await expect(page.locator("h2").filter({ hasText: "Today" }).locator(".badge")).toHaveText("4");
+  await expect(card(page, 3)).toHaveAccessibleName(/Scheduled.*(18:30|6:30)/i);
+  await expect(card(page, 3).locator("time")).toBeVisible();
+  await expect(card(page, 6)).toHaveAccessibleName(/Postponed/);
   await expect(card(page, 5)).toContainText("90–80");
   await expect(card(page, 6)).toContainText("Postponed");
   await expect(card(page, 7)).toContainText(/20:00|8:00/);
   await expect.poll(() => page.locator("[data-live-card]").evaluateAll(links => links.map(el => Number(el.dataset.liveCard))))
-    .toEqual([4, 1, 7, 2, 3, 5, 6]);
+    .toEqual([4, 3, 1, 7, 2, 5, 6]);
   expect(calls).toEqual([[3, 4, 7]]);
   expect(requests).toEqual([]);
+});
+
+async function refreshScores(page) {
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", { configurable: true, value: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+    delete document.hidden;
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+}
+
+test("a due fixture requests its score above later games on a phone, without scrolling", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { year, url } = await setup(page, [-25, 50, 80, 95, 110].map((minutes, i) => fixture(i + 1, minutes)));
+  const calls = await serveScores(page, year, [view(1)]);
+  await page.goto(url);
+  await expect(card(page, 1)).toHaveAccessibleName(/Live.*85.*82.*02:18/i);
+  await expect(card(page, 1)).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  expect(calls).toEqual([[1]]);
+  await card(page, 1).focus();
+  for (const code of [2, 3, 4, 5]) {
+    await page.keyboard.press("Tab");
+    await expect(card(page, code)).toBeFocused();
+  }
+});
+
+test("when a later score goes live mid-Tab, update it in place until focus leaves the list", async ({ page }) => {
+  const { year, url } = await setup(page, [fixture(1, -30), fixture(2, -10), fixture(3, 60)]);
+  const scores = [];
+  const calls = await serveScores(page, year, scores);
+  await page.goto(url);
+  await expect.poll(() => calls.length).toBeGreaterThan(0);
+  await card(page, 1).focus();
+  await page.keyboard.press("Tab");
+  await expect(card(page, 2)).toBeFocused();
+  scores.push(view(2));
+  await refreshScores(page);
+  await expect(card(page, 2)).toContainText("02:18");
+  await expect(card(page, 2)).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(card(page, 3)).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.locator("[data-live-card]").first()).toHaveAttribute("data-live-card", "2");
+});
+
+test("a score moving above a scrolled reader keeps the first visible game in place", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 540 });
+  const { year, url } = await setup(page, Array.from({ length: 10 }, (_, i) => fixture(i + 1, -45)));
+  const scores = [];
+  const calls = await serveScores(page, year, scores);
+  await page.goto(url);
+  await expect.poll(() => calls.length).toBeGreaterThan(0);
+  await page.evaluate(() => document.fonts.ready);
+  await card(page, 4).evaluate(link => link.scrollIntoView({ block: "start" }));
+  await expect.poll(() => calls.at(-1)).toContain(6);
+  const before = await card(page, 4).boundingBox();
+  scores.push(view(6));
+  await refreshScores(page);
+  await expect(page.locator("[data-live-card]").first()).toHaveAttribute("data-live-card", "6");
+  await expect.poll(async () => Math.abs((await card(page, 4).boundingBox()).y - before.y)).toBeLessThan(2);
+});
+
+test("a broken crest uses the club code and enlarged text leaves space for both names", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 844 });
+  const { year, url } = await setup(page, [fixture(1, -10, {
+    localTeam: { ...team("Fenerbahce", "FBT"), crestUrl: "/missing-crest.png" },
+    roadTeam: team("Panathinaikos", "PAO"),
+  })]);
+  await page.route("**/missing-crest.png*", route => route.fulfill({ status: 404 }));
+  await serveScores(page, year, [view(1, { score: [108, 110] })]);
+  await page.goto(url);
+  await expect(card(page, 1)).toContainText("108–110");
+  await expect(card(page, 1).getByText("FBT", { exact: true })).toBeVisible();
+  await page.addStyleTag({ content: "html { font-size: 200% !important }" });
+  await page.evaluate(() => document.fonts.ready);
+  const bounds = await card(page, 1).evaluate(node => {
+    const names = [...node.querySelectorAll(".live-name")];
+    return {
+      lines: names.map(el => Math.round(el.offsetHeight / parseFloat(getComputedStyle(el).lineHeight))),
+      clipped: node.scrollWidth > node.clientWidth + 1,
+      skip: document.querySelector(".skip-link").getBoundingClientRect().bottom,
+    };
+  });
+  expect(Math.max(...bounds.lines)).toBeLessThanOrEqual(2);
+  expect(bounds.clipped).toBe(false);
+  expect(bounds.skip).toBeLessThanOrEqual(0);
+  await page.locator(".skip-link").focus();
+  await expect(page.locator(".skip-link")).toBeInViewport();
+});
+
+test("the first schedule page unlocks a bounded batch and a failed page can be retried", async ({ page }) => {
+  const games = Array.from({ length: 401 }, (_, i) => fixture(i + 1, i === 400 ? 15 : null));
+  const { url } = await setup(page, games);
+  const offsets = [];
+  let release;
+  const hold = new Promise(resolve => { release = resolve; });
+  await page.route("**/api/seasons/*/games?*", async route => {
+    const offset = Number(new URL(route.request().url()).searchParams.get("offset"));
+    offsets.push(offset);
+    if (offset === 100) await hold;
+    if (offset === 400 && offsets.length === 5) return route.fulfill({ status: 503 });
+    return route.fallback();
+  });
+  await page.goto(url);
+  try {
+    await expect.poll(() => offsets.length).toBe(4);
+    expect([...offsets].sort((a, b) => a - b)).toEqual([0, 100, 200, 300]);
+    await expect(page.locator("#live-heading")).toBeVisible();
+    await expect(page.getByRole("status", { name: "Loading live games" })).toBeVisible();
+  } finally {
+    release();
+  }
+  await expect(page.getByRole("alert")).toContainText("Could not load the schedule.");
+  await expect(page.locator("#live-heading")).toBeVisible();
+  await page.getByRole("button", { name: "Retry" }).click();
+  await expect(card(page, 401)).toBeVisible();
 });
 
 test("only visible cards request scores", async ({ page }) => {
@@ -724,11 +852,11 @@ test("a halted game keeps its last score and clock without a live count or open 
   await page.getByRole("link", { name: "Back to Live" }).first().click();
   await expect(card(page, 1)).toContainText("Last score");
   await expect(card(page, 1)).toContainText("42–40");
-  await expect(card(page, 1)).toContainText("Q3 · 09:02");
+  await expect(card(page, 1)).not.toContainText("09:02");
   await expect(page.locator("[data-live-count]")).toHaveCount(0);
   await expect.poll(() => calls.length).toBe(2);
   await revisit();
-  await expect(card(page, 1)).toContainText("Q3 · 09:02");
+  await expect(card(page, 1)).toContainText("42–40");
   expect(calls).toHaveLength(2);
   expect(await page.evaluate(() => window.feeds.length)).toBe(1);
 });
@@ -994,14 +1122,16 @@ test("an expired score leaves the Live group and its total until it recovers", a
   await refresh();
   await expect(card(page, 1)).toContainText("Last score");
   await expect(card(page, 1)).toContainText("85–82");
-  await expect(card(page, 1)).toContainText("Q4 · 02:18");
+  await expect(card(page, 1)).not.toContainText(/02:18|Delayed|Updated/);
   await expect(total("Live")).toHaveText("1");
-  await expect(total("Awaiting update")).toHaveText("1");
+  await expect(card(page, 1)).toHaveAccessibleName(/Last score.*85.*82/i);
+  await expect(heading("Awaiting update")).toHaveCount(0);
+  await expect(total("Today")).toHaveText("1");
   await expect(nav).toHaveText("1");
   Object.assign(scores[0], { delayed: false, validAt: new Date(Date.parse(now) + 15_000).toISOString() });
   await refresh();
   await expect(total("Live")).toHaveText("2");
-  await expect(heading("Awaiting update")).toHaveCount(0);
+  await expect(heading("Today")).toHaveCount(0);
   await expect(nav).toHaveText("2");
 });
 

@@ -105,12 +105,18 @@ test("each League table row shows its club's last five results", async ({ page }
   );
   expect(rows.length).toBe(standings.length);
   for (const row of rows) expect(row.form, row.code).toBe(expected.get(row.code));
-  await expect(page.getByText("Last five, oldest first")).toHaveCount(2);
-  for (const container of [table, page.getByRole("group", { name: "Upcoming games" })]) {
-    const win = container.locator(".form-bars .is-win").first();
-    const loss = container.locator(".form-bars .is-loss").first();
-    await expect(win).toHaveCSS("height", "14px");
-    await expect(loss).toHaveCSS("height", "5px");
+  await expect(page.getByText("Last five, oldest first")).toHaveCount(1);
+  await expect(page.locator(".upcoming-panel")).not.toContainText("Last five, oldest first");
+  await expect(table.locator(".form-bars .is-win").first()).toHaveCSS("height", "14px");
+  await expect(table.locator(".form-bars .is-loss").first()).toHaveCSS("height", "5px");
+  const fixtures = page.getByRole("group", { name: "Upcoming games" });
+  await expect(fixtures.locator(".face-off-form .is-win").first()).toHaveText("W");
+  await expect(fixtures.locator(".face-off-form .is-loss").first()).toHaveText("L");
+  for (const form of await fixtures.locator(".face-off-form").all()) {
+    const letters = await form.textContent();
+    expect(letters).toMatch(/^[WL]{1,5}$/);
+    await expect(form).toHaveAttribute("aria-label",
+      `Last ${letters.length}, oldest first: ${[...letters].map(result => word[result]).join(", ")}`);
   }
 });
 
@@ -201,11 +207,10 @@ test("Game of the round is the current round's biggest game, picked once for the
     await expect(featured).toHaveCount(0);
   } else {
     await expect(featured).toHaveCount(1);
-    // The "★ Top game" badge takes the round's place in the header; its tooltip and screen readers give
-    // "Game of the round: 1st vs 4th · 8-2 vs 7-3".
+    // The featured badge keeps the selection reason available to screen readers and on hover.
     const badge = featured.locator(".match-card-head .match-card-featured-label");
     const reason = /Game of the round: \d+(st|nd|rd|th) vs \d+(st|nd|rd|th) · \d+-\d+ vs \d+-\d+/;
-    await expect(badge).toContainText("★ Top game");
+    await expect(badge).toContainText("Top game");
     await expect(badge.locator(".sr-only")).toHaveText(reason);
     await expect(badge).toHaveAttribute("title", reason);
     await checkEmphasis(page, [badge]);

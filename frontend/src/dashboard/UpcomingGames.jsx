@@ -10,8 +10,8 @@ import { resultsByClub } from "../standings/breakdownUtils";
 import { isGroupedTable } from "../standings/standingsGroups";
 import { gameOfTheRound, REGULAR_SEASON } from "./gameOfTheRound";
 import { useFixtureScores } from "../live/useFixtureScores";
-import { MatchCard } from "./RecentResults";
-import { FormKey } from "./FormBars";
+import UpcomingCard from "./UpcomingCard";
+import { roundLabel } from "./roundLabel";
 import { WidgetPanel } from "./Dashboard";
 import { UpcomingGamesSkeleton, VISIBLE_ON_MOBILE } from "./HomeSkeleton";
 import { homeStandingsOptions, upcomingGamesOptions, upcomingRoundOptions } from "./homeQueries";
@@ -93,6 +93,8 @@ export default function UpcomingGames() {
   const currentRound = allGames[0]?.phaseCode === REGULAR_SEASON ? allGames[0].roundNumber : null;
   const roundQuery = useQuery(upcomingRoundOptions(seasonCode, REGULAR_SEASON, currentRound));
   const featured = roundQuery.data ? gameOfTheRound(roundQuery.data.games.slice(0, 50), standingByClubCode) : null;
+  const firstRound = allGames.length ? roundLabel(allGames[0], format) : null;
+  const commonRound = firstRound && allGames.every(game => roundLabel(game, format) === firstRound) ? firstRound : null;
   const hiddenOnMobile = Math.max(0, allGames.length - VISIBLE_ON_MOBILE);
   const emptyMessage = !format
     ? "Season status is unavailable."
@@ -104,7 +106,8 @@ export default function UpcomingGames() {
 
   return (
     <WidgetPanel
-      kicker="SCHEDULE"
+      className="upcoming-panel"
+      trailing={commonRound && <span className="face-off-context">{commonRound}</span>}
       compact
       title="Upcoming games"
       isLoading={gamesQuery.isLoading || !standingsReady || formatQuery.isLoading || roundQuery.isLoading || resultsQuery.isLoading}
@@ -114,7 +117,6 @@ export default function UpcomingGames() {
       emptyMessage={emptyMessage}
       skeleton={<UpcomingGamesSkeleton />}
     >
-      <FormKey standings={standings} />
       {/* Below sm the first five stack and the rest wait behind a button, as in Latest scores; from sm all show in a grid.
           The cards keep tip-off order; the current round's game of the round is highlighted in place. */}
       <m.div
@@ -128,16 +130,15 @@ export default function UpcomingGames() {
         animate="show"
       >
         {allGames.map((game, index) => (
-          <MatchCard
+          <UpcomingCard
             key={game.gameCode}
             game={scores.resolve(game)}
             standingByClubCode={standingByClubCode}
             seasonCode={seasonCode}
             scores={scores}
             expanded={showAll}
-            showScore={false}
+            round={commonRound ? null : roundLabel(game, format)}
             featuredReason={featured?.gameCode === game.gameCode ? featured.reason : null}
-            showForm
             showPosition={!grouped}
             footer={<LastMeeting game={game} standingByClubCode={standingByClubCode} byClub={byClub} />}
             className={index >= VISIBLE_ON_MOBILE && !showAll ? "match-card-extra" : ""}

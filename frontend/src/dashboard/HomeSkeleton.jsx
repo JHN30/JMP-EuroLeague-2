@@ -14,9 +14,9 @@ const CARD = "match-card skeleton h-[8.4rem] sm:h-[8.6rem]";
 export function UpcomingGamesSkeleton() {
   return (
     <div className="games-row" aria-hidden="true">
-      {Array.from({ length: VISIBLE_ON_MOBILE }, (_, index) => <div key={index} className={CARD} />)}
+      {Array.from({ length: VISIBLE_ON_MOBILE }, (_, index) => <div key={index} className="match-card skeleton h-[13.25rem]" />)}
       <div className="contents max-sm:hidden">
-        {Array.from({ length: ROUND_GAMES - VISIBLE_ON_MOBILE }, (_, index) => <div key={index} className={CARD} />)}
+        {Array.from({ length: ROUND_GAMES - VISIBLE_ON_MOBILE }, (_, index) => <div key={index} className="match-card skeleton h-[13.25rem]" />)}
       </div>
     </div>
   );

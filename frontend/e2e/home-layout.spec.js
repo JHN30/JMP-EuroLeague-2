@@ -35,7 +35,7 @@ test("Home game and highlight labels stay readable at phone and desktop widths",
 test("Home tip-off times stay readable on narrow cards in both themes", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 800 });
   await page.goto("/2026/home");
-  const times = page.locator(".status-chip.upcoming");
+  const times = page.locator("#upcoming-games-list time.face-off-center");
   await expect(times.first()).toBeVisible();
   const more = page.locator('button[aria-controls="upcoming-games-list"]');
   if (await more.isVisible()) await more.click();
@@ -51,6 +51,30 @@ test("Home tip-off times stay readable on narrow cards in both themes", async ({
       expect(size).toBeGreaterThanOrEqual(12);
       expect(await time.evaluate(el => el.parentElement.scrollWidth <= el.parentElement.clientWidth)).toBe(true);
     }
+  }
+});
+
+test("Upcoming games align each team under its crest with room for the tipoff", async ({ page }) => {
+  await page.goto("/2026/home");
+  const cards = page.locator("#upcoming-games-list .face-off:visible");
+  await expect(cards.first()).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of [320, 390, 640, 1024, 1400, 1440, 1920]) {
+    await page.setViewportSize({ width, height: HEIGHT });
+    const misaligned = await cards.evaluateAll(links => links.filter(link => {
+      const midpoint = el => {
+        const { left, width } = el.getBoundingClientRect();
+        return left + width / 2;
+      };
+      const center = link.querySelector(".face-off-center").getBoundingClientRect();
+      const [home, away] = [...link.querySelectorAll(".face-off-team")];
+      const names = [home, away].map(team => team.querySelector("strong"));
+      return [home, away].some(team => [...team.children].some(child => Math.abs(midpoint(child) - midpoint(team)) > 1)) ||
+        home.firstElementChild.getBoundingClientRect().right >= center.left ||
+        away.firstElementChild.getBoundingClientRect().left <= center.right ||
+        names.some(name => name.offsetHeight > Math.ceil(parseFloat(getComputedStyle(name).lineHeight)));
+    }).map(link => link.href));
+    expect(misaligned, `width ${width}`).toEqual([]);
   }
 });
 

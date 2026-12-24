@@ -4,92 +4,48 @@ import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { getSeasonGames, getStandingsRace } from "../lib/api";
 import { homeStandingsOptions } from "./homeQueries";
-import { formatDateTime as formatTime } from "../lib/format";
 import { cardHover, listContainer, listItem } from "../lib/motion";
 import { isForfeit } from "../lib/forfeit";
 import { useSeasonFormat } from "../lib/useSeasonFormat";
-import { eliminationStageLabel } from "../postseason/eliminationBracket";
+import { roundLabel } from "./roundLabel";
 import { displayName, nameParts } from "../lib/playerName";
 import { ordinal } from "../teams/teamLeague";
 import { shortTeamName, teamCode } from "../games/gameUtils";
 import { WidgetPanel } from "./Dashboard";
 import { LatestScoresSkeleton, VISIBLE_ON_MOBILE } from "./HomeSkeleton";
 import Crest from "../lib/Crest";
-import FormBars from "./FormBars";
 import { useFixtureScore } from "../live/useFixtureScores";
 
 const MotionLink = m.create(Link);
 
-function roundLabel(game, format) {
-  const stage = eliminationStageLabel(format, game);
-  if (stage) return stage;
-  if (game.phaseCode && game.phaseCode !== "RS") {
-    return game.phaseName ?? game.phaseCode;
-  }
-  return game.roundName ?? (game.roundNumber ? `Round ${game.roundNumber}` : game.phaseName);
-}
-
 const LIST_ID = "latest-scores-list";
 
-// One club's line on a card: crest and name, then (Upcoming games) its last five results and table position, its record and
-// (Latest scores) its score.
-function TeamLine({ team, entry, won, score, showScore, reserveScore, showForm, showPosition }) {
-  const position = showPosition ? entry?.basic?.position : null;
+function TeamLine({ team, entry, won, score }) {
   return (
     <div className={`game-team${won ? " win" : ""}`}>
       <Crest url={team?.crestUrl} className="h-6 w-6 flex-none" keepSlot animate={false} />
-      <span className="min-w-0 flex-1 leading-tight wrap-anywhere">
-        {shortTeamName(team)}
-      </span>
-      {showForm ? <FormBars entry={entry} /> : null}
-      {/* Fixed-width, right-aligned columns, so the form, places, records and scores line up from row to row. */}
-      {showPosition ? <span className="record match-card-place">{position != null ? ordinal(position) : ""}</span> : null}
+      <span className="min-w-0 flex-1 leading-tight wrap-anywhere">{shortTeamName(team)}</span>
       <span className="record match-card-record">{entry?.basic ? `${entry.basic.gamesWon}-${entry.basic.gamesLost}` : ""}</span>
-      {showScore ? (
-        <>{reserveScore && <span className="sr-only">Score </span>}<span className="score">{score ?? "-"}</span></>
-      ) : reserveScore ? <span aria-hidden="true" className="score" /> : null}
+      <span className="score">{score ?? "-"}</span>
     </div>
   );
 }
 
-// `featuredReason` (Upcoming games only) marks the card as Game of the round: a highlighted card whose header shows the badge in
-// place of the round (every card in that panel is the same round), with the reason in its tooltip and for screen readers, so the
-// card stays as tall as the others in the grid. `footer` fills the card's last line, which every card has, empty or not, so the
-// cards stay the same height.
-export function MatchCard({ game, scores, expanded, standingByClubCode, seasonCode, showScore, className = "", featuredReason = null, showForm = false, showPosition = false, footer = null }) {
+function MatchCard({ game, standingByClubCode, seasonCode, className, footer }) {
   const format = useSeasonFormat(seasonCode).data;
-  const localEntry = game.localTeam?.clubCode ? standingByClubCode.get(game.localTeam.clubCode) : null;
-  const roadEntry = game.roadTeam?.clubCode ? standingByClubCode.get(game.roadTeam.clubCode) : null;
-  const result = showScore || game.played;
-  const localWon = result && game.localScore != null && game.roadScore != null && game.localScore > game.roadScore;
-  const roadWon = result && game.localScore != null && game.roadScore != null && game.roadScore > game.localScore;
-  const { view, tip, link, status, eligible } = useFixtureScore(game, seasonCode, scores, expanded);
-  const points = status && view?.score;
-  const lineProps = { showScore: result || !!points, reserveScore: eligible, showForm, showPosition };
-
+  const { link } = useFixtureScore(game, seasonCode);
+  const scored = game.localScore != null && game.roadScore != null;
   return (
-    <MotionLink {...link} className={`match-card ${featuredReason ? "match-card-featured" : ""} ${className}`}
-      data-testid={featuredReason ? "game-of-the-round" : undefined}
-      variants={listItem}
-      {...cardHover}
-    >
+    <MotionLink {...link} className={`match-card ${className}`} variants={listItem} {...cardHover}>
       <div className="match-card-head">
-        {featuredReason ? (
-          // "Top game" is short enough to sit beside the date on the narrowest card; the tooltip and screen readers get it in full.
-          <span className="match-card-featured-label" title={`Game of the round: ${featuredReason}`}>
-            <span aria-hidden="true">★ Top game</span>
-            <span className="sr-only">Game of the round: {featuredReason}</span>
-          </span>
-        ) : (
-          <span>{roundLabel(game, format)}</span>
-        )}
-        <span className={`status-chip ${result ? "final" : "upcoming"} ${status ? "tabular-nums text-primary" : ""}`}>
-          {result ? (isForfeit(game) ? "Forfeit" : "Final") : status ?? formatTime(tip)}
-        </span>
+        <span>{roundLabel(game, format)}</span>
+        <span className="status-chip final">{isForfeit(game) ? "Forfeit" : "Final"}</span>
       </div>
       <div className="game-teams">
-        <TeamLine team={game.localTeam} entry={localEntry} won={localWon} score={points?.[0] ?? game.localScore} {...lineProps} />
-        <TeamLine team={game.roadTeam} entry={roadEntry} won={roadWon} score={points?.[1] ?? game.roadScore} {...lineProps} />
+        <TeamLine team={game.localTeam} entry={standingByClubCode.get(game.localTeam?.clubCode)}
+          won={scored && game.localScore > game.roadScore} score={game.localScore} />
+        <TeamLine team={game.roadTeam} entry={standingByClubCode.get(game.roadTeam?.clubCode)}
+          won={scored && game.roadScore > game.localScore} score={game.roadScore} />
       </div>
       <div className="match-card-foot">{footer}</div>
     </MotionLink>
@@ -207,7 +163,6 @@ export default function RecentResults() {
               game={game}
               standingByClubCode={standingByClubCode}
               seasonCode={seasonCode}
-              showScore
               footer={<ResultFooter game={game} racePositions={racePositions} />}
               className={index >= VISIBLE_ON_MOBILE && !showAll ? "match-card-extra" : ""}
             />

@@ -27,11 +27,11 @@ import UpcomingGames from "./UpcomingGames";
 import { homeStandingsOptions, upcomingGamesOptions, upcomingRoundOptions } from "./homeQueries";
 
 // `skeleton` stands in for the content while it loads (see `AsyncState`).
-export function WidgetPanel({ kicker, title, compact = false, isLoading, isError, onRetry, isEmpty, emptyMessage, skeleton = null, className = "", style, children }) {
+export function WidgetPanel({ kicker, title, trailing, compact = false, isLoading, isError, onRetry, isEmpty, emptyMessage, skeleton = null, className = "", style, children }) {
   const status = isLoading ? "loading" : isError ? "error" : isEmpty ? "empty" : "ready";
   return (
     <Panel as="section" className={`flex flex-col p-4 sm:p-5 lg:p-6 ${className}`} style={style}>
-      <PanelHeader kicker={kicker} title={title} compact={compact} />
+      <PanelHeader kicker={kicker} title={title} trailing={trailing} compact={compact} />
       <AnimatePresence mode="wait" initial={false}>
         <m.div
           key={status}

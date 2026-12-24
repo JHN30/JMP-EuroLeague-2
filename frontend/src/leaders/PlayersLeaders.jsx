@@ -1,7 +1,7 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { m } from "motion/react";
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
 import { getLeaderForm, getSeasonGames } from "../lib/api";
 import AsyncState from "../lib/AsyncState";
 import { BoardSkeleton, FormSkeleton } from "./LeadersSkeleton";
@@ -229,6 +229,14 @@ function PlayersLanding({ seasonCode, phaseCode, stage, params, setParams, openM
     queryFn: () => fetchQualifiedPool(seasonCode, phaseCode, mode, rule.minGames),
     enabled: Boolean(phaseCode) && !rule.roundLoading,
   });
+  const form = useRef(null);
+  const { hash } = useLocation();
+  useEffect(() => {
+    if (hash !== "#player-form" || poolQuery.isPending) return;
+    form.current?.focus({ preventScroll: true });
+    form.current?.scrollIntoView({ block: "start" });
+  }, [hash, poolQuery.isPending]);
+
   const setMode = (key) =>
     setParams((current) => {
       const next = new URLSearchParams(current);
@@ -257,7 +265,9 @@ function PlayersLanding({ seasonCode, phaseCode, stage, params, setParams, openM
           </section>
         );
       })}
-      <FormSection seasonCode={seasonCode} phaseCode={phaseCode} openMetric={openMetric} />
+      <div ref={form} id="player-form" tabIndex={-1} className="scroll-mt-[calc(var(--app-nav-height)+1rem)]">
+        <FormSection seasonCode={seasonCode} phaseCode={phaseCode} openMetric={openMetric} />
+      </div>
     </div>
   );
 }

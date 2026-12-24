@@ -1,4 +1,4 @@
-import { SkeletonChip, SkeletonPageHeader, SkeletonPanel } from "../lib/Skeleton";
+import { SkeletonPageHeader, SkeletonPanel } from "../lib/Skeleton";
 
 // Home's skeletons, shared by each panel (while its data loads) and the whole Home page (while its code loads), so the two
 // always match. This file imports none of Home's code, so the page skeleton stays out of Home's bundle.
@@ -8,7 +8,6 @@ export const VISIBLE_ON_MOBILE = 5;
 
 // A round's games, and the height of a loaded game card.
 const ROUND_GAMES = 10;
-const CARD = "match-card skeleton h-[8.4rem] sm:h-[8.6rem]";
 
 // Five stacked cards below sm (the rest wait behind "Show more"), all ten in the grid from sm, as in the loaded panel.
 export function UpcomingGamesSkeleton() {
@@ -39,60 +38,34 @@ export function LeagueTableSkeleton() {
 
 export function LatestScoresSkeleton() {
   return (
-    // The box is the container the list's two-column rule measures, as in the loaded panel.
-    <div className="games-list-box" aria-hidden="true">
-      <div className="games-list">
-        {Array.from({ length: VISIBLE_ON_MOBILE }, (_, index) => <div key={index} className={CARD} />)}
-        {/* The rest wait behind "Show all" on a phone. A wrapper hides them, since the card's own display rule would win
-            over a utility on the card; from sm it adds no box of its own, so the cards stay in the list's grid. */}
-        <div className="contents max-sm:hidden">
-          {Array.from({ length: ROUND_GAMES - VISIBLE_ON_MOBILE }, (_, index) => <div key={index} className={CARD} />)}
-        </div>
-      </div>
+    <div className="space-y-2" aria-hidden="true">
+      {Array.from({ length: ROUND_GAMES }, (_, index) => (
+        <div key={index} className={`skeleton h-14 ${index >= VISIBLE_ON_MOBILE ? "max-sm:hidden" : ""}`} />
+      ))}
     </div>
   );
 }
 
-// A row of four player cards (Round in review, Hot right now), with `labels` when the panel knows them.
-export function PlayerCardsSkeleton({ labels = [] }) {
+export function HighlightRowsSkeleton() {
   return (
-    <div className="leaders-row" aria-hidden="true">
-      {Array.from({ length: 4 }, (_, index) => <SkeletonChip key={index} label={labels[index]} image="person" />)}
+    <div className="space-y-3" aria-hidden="true">
+      {Array.from({ length: 4 }, (_, index) => <div key={index} className="skeleton h-14" />)}
     </div>
   );
 }
 
-// The whole Home page while its code loads, laid out as `Dashboard` lays out the loaded page.
 export default function HomeSkeleton() {
   return (
     <div aria-hidden="true" className="flex flex-col gap-6 lg:gap-4">
       <SkeletonPageHeader description />
-      <SkeletonPanel>
-        <UpcomingGamesSkeleton />
-      </SkeletonPanel>
-      {/* From lg the table panel takes the scores panel's height, as the loaded table does (it scrolls inside). */}
-      <div className="grid gap-6 lg:grid-cols-2 lg:gap-4">
-        <div className="lg:relative">
-          <SkeletonPanel className="overflow-hidden lg:absolute lg:inset-0">
-            <LeagueTableSkeleton />
-          </SkeletonPanel>
-        </div>
-        <SkeletonPanel>
-          <LatestScoresSkeleton />
-        </SkeletonPanel>
+      <SkeletonPanel><UpcomingGamesSkeleton /></SkeletonPanel>
+      <div className="grid items-start gap-6 lg:grid-cols-2 lg:gap-4">
+        <SkeletonPanel><LatestScoresSkeleton /></SkeletonPanel>
+        <SkeletonPanel><LeagueTableSkeleton /></SkeletonPanel>
+        <SkeletonPanel><HighlightRowsSkeleton /></SkeletonPanel>
+        <SkeletonPanel><HighlightRowsSkeleton /></SkeletonPanel>
       </div>
-      {/* The team cards, then Round in review and Hot right now side by side from lg. */}
-      <div className="kpi-strip kpi-strip-4">
-        {Array.from({ length: 4 }, (_, index) => <SkeletonChip key={index} />)}
-      </div>
-      <div className="home-player-row grid gap-6 lg:grid-cols-2 lg:gap-4">
-        {Array.from({ length: 2 }, (_, index) => (
-          <SkeletonPanel key={index}>
-            <div className="skeleton mb-2 h-4 w-28" />
-            <PlayerCardsSkeleton />
-          </SkeletonPanel>
-        ))}
-      </div>
+      <SkeletonPanel><div className="skeleton h-24" /></SkeletonPanel>
     </div>
   );
 }

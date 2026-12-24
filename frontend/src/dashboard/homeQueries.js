@@ -1,4 +1,4 @@
-import { getSeasonGames, getSeasonStandings } from "../lib/api";
+import { getSeasonGames, getSeasonStandings, getStandingsRace } from "../lib/api";
 
 export function homeStandingsOptions(seasonCode, phaseCode) {
   return {
@@ -19,5 +19,20 @@ export function upcomingRoundOptions(seasonCode, phaseCode, roundNumber) {
     queryKey: ["fixtures", seasonCode, phaseCode, roundNumber],
     queryFn: () => getSeasonGames(seasonCode, { phase: phaseCode, round: roundNumber, limit: 100, order: "asc" }),
     enabled: Boolean(phaseCode) && roundNumber != null,
+  };
+}
+
+export function recentGamesOptions(seasonCode) {
+  return {
+    queryKey: ["games", seasonCode, "played", "desc", "cards"],
+    queryFn: () => getSeasonGames(seasonCode, { status: "played", order: "desc", limit: 10, cards: true }),
+  };
+}
+
+export function raceOptions(seasonCode, phaseCode) {
+  return {
+    queryKey: ["standings-race", seasonCode, phaseCode],
+    queryFn: () => getStandingsRace(seasonCode, phaseCode),
+    enabled: Boolean(phaseCode),
   };
 }

@@ -10,6 +10,7 @@ import { resultsByClub } from "../standings/breakdownUtils";
 import { isGroupedTable } from "../standings/standingsGroups";
 import { gameOfTheRound, REGULAR_SEASON } from "./gameOfTheRound";
 import { useFixtureScores } from "../live/useFixtureScores";
+import GameListToggle from "./GameListToggle";
 import UpcomingCard from "./UpcomingCard";
 import { roundLabel } from "./roundLabel";
 import { WidgetPanel } from "./Dashboard";
@@ -62,7 +63,7 @@ function LastMeeting({ game, standingByClubCode, byClub }) {
   );
 }
 
-export default function UpcomingGames() {
+export default function UpcomingGames({ pageTitle }) {
   const { seasonCode } = useParams();
 
   const gamesQuery = useQuery(upcomingGamesOptions(seasonCode));
@@ -107,7 +108,7 @@ export default function UpcomingGames() {
   return (
     <WidgetPanel
       className="upcoming-panel"
-      trailing={commonRound && <span className="face-off-context">{commonRound}</span>}
+      trailing={commonRound && commonRound !== pageTitle && <span className="face-off-context">{commonRound}</span>}
       compact
       title="Upcoming games"
       isLoading={gamesQuery.isLoading || !standingsReady || formatQuery.isLoading || roundQuery.isLoading || resultsQuery.isLoading}
@@ -145,17 +146,7 @@ export default function UpcomingGames() {
           />
         ))}
       </m.div>
-      {hiddenOnMobile > 0 ? (
-        <button
-          type="button"
-          className="btn btn-ghost btn-sm mt-3 w-full sm:hidden"
-          aria-expanded={showAll}
-          aria-controls={LIST_ID}
-          onClick={() => setShowAll((current) => !current)}
-        >
-          {showAll ? "Show fewer" : `Show ${hiddenOnMobile} more`}
-        </button>
-      ) : null}
+      <GameListToggle listId={LIST_ID} hiddenCount={hiddenOnMobile} expanded={showAll} setExpanded={setShowAll} />
     </WidgetPanel>
   );
 }

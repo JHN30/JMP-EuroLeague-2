@@ -1,10 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
-import { m } from "motion/react";
 import { useState } from "react";
 import { Link, useParams } from "react-router";
-import { getSeasonGames, getStandingsRace } from "../lib/api";
-import { homeStandingsOptions } from "./homeQueries";
-import { cardHover, listContainer, listItem } from "../lib/motion";
+import { recentGamesOptions, raceOptions } from "./homeQueries";
+import { formatShortDate, localDayKey } from "../lib/format";
+import { gamePath } from "../lib/pagePaths";
+import { ELIMINATION_STAGES, eliminationStageOf } from "../postseason/eliminationBracket";
 import { isForfeit } from "../lib/forfeit";
 import { useSeasonFormat } from "../lib/useSeasonFormat";
 import { roundLabel } from "./roundLabel";
@@ -14,41 +14,38 @@ import { shortTeamName, teamCode } from "../games/gameUtils";
 import { WidgetPanel } from "./Dashboard";
 import { LatestScoresSkeleton, VISIBLE_ON_MOBILE } from "./HomeSkeleton";
 import Crest from "../lib/Crest";
-import { useFixtureScore } from "../live/useFixtureScores";
-
-const MotionLink = m.create(Link);
+import GameListToggle from "./GameListToggle";
 
 const LIST_ID = "latest-scores-list";
 
-function TeamLine({ team, entry, won, score }) {
+function Team({ team, won, home }) {
   return (
-    <div className={`game-team${won ? " win" : ""}`}>
-      <Crest url={team?.crestUrl} className="h-6 w-6 flex-none" keepSlot animate={false} />
-      <span className="min-w-0 flex-1 leading-tight wrap-anywhere">{shortTeamName(team)}</span>
-      <span className="record match-card-record">{entry?.basic ? `${entry.basic.gamesWon}-${entry.basic.gamesLost}` : ""}</span>
-      <span className="score">{score ?? "-"}</span>
-    </div>
+    <span className={`flex min-w-0 items-center gap-1.5 leading-tight wrap-anywhere ${home ? "flex-row-reverse text-right" : ""} ${won ? "font-bold" : "muted"}`}>
+      <Crest url={team?.crestUrl} className="size-6 flex-none max-[410px]:hidden" animate={false} />
+      {shortTeamName(team)}
+    </span>
   );
 }
 
-function MatchCard({ game, standingByClubCode, seasonCode, className, footer }) {
-  const format = useSeasonFormat(seasonCode).data;
-  const { link } = useFixtureScore(game, seasonCode);
+function ResultRow({ game, racePositions, seasonCode }) {
   const scored = game.localScore != null && game.roadScore != null;
+  const homeWon = scored && game.localScore > game.roadScore;
+  const awayWon = scored && game.roadScore > game.localScore;
   return (
-    <MotionLink {...link} className={`match-card ${className}`} variants={listItem} {...cardHover}>
-      <div className="match-card-head">
-        <span>{roundLabel(game, format)}</span>
-        <span className="status-chip final">{isForfeit(game) ? "Forfeit" : "Final"}</span>
+    <Link to={gamePath(seasonCode, game)} className="result-row flex grow flex-col justify-center rounded-field py-2 sm:py-2.5 hover:bg-base-200 focus-visible:bg-base-200">
+      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-1 text-xs sm:gap-2 sm:text-sm">
+        <Team team={game.localTeam} won={homeWon} home />
+        <span className="grid grid-cols-[1.6em_auto_1.6em] items-center gap-1 font-display text-[1.375rem] leading-6 font-bold tabular-nums">
+          <span className={`text-right ${homeWon ? "result-winner" : ""}`}>{game.localScore ?? "-"}</span>
+          <span className="muted text-base">-</span>
+          <span className={awayWon ? "result-winner" : ""}>{game.roadScore ?? "-"}</span>
+        </span>
+        <Team team={game.roadTeam} won={awayWon} />
       </div>
-      <div className="game-teams">
-        <TeamLine team={game.localTeam} entry={standingByClubCode.get(game.localTeam?.clubCode)}
-          won={scored && game.localScore > game.roadScore} score={game.localScore} />
-        <TeamLine team={game.roadTeam} entry={standingByClubCode.get(game.roadTeam?.clubCode)}
-          won={scored && game.roadScore > game.localScore} score={game.roadScore} />
+      <div className="match-card-foot mt-1 flex flex-wrap items-center justify-center gap-x-2 text-xs empty:hidden">
+        <ResultFooter game={game} racePositions={racePositions} />
       </div>
-      <div className="match-card-foot">{footer}</div>
-    </MotionLink>
+    </Link>
   );
 }
 
@@ -95,7 +92,7 @@ function resultTag(game, racePositions) {
 
 // A result's last line: its top scorer (the surname, the full name in the tooltip and for screen readers) and its tag.
 function ResultFooter({ game, racePositions }) {
-  if (isForfeit(game)) return null;
+  if (isForfeit(game)) return <span className="match-card-tag">Forfeit</span>;
   const { scorer = null, team = null } = topScorer(game) ?? {};
   const tag = resultTag(game, racePositions);
   const full = scorer ? displayName(scorer.personName ?? scorer.personKey) : null;
@@ -105,7 +102,7 @@ function ResultFooter({ game, racePositions }) {
       {scorer ? (
         <span className="match-card-scorer" title={`Top scorer: ${full} (${club}), ${scorer.points} points`}>
           <span aria-hidden="true">
-            {nameParts(scorer.personName ?? scorer.personKey).last || full} <span className="opacity-70">{teamCode(team)}</span> <b>{scorer.points} PTS</b>
+            {nameParts(scorer.personName ?? scorer.personKey).last || full} {teamCode(team)} <b>{scorer.points} PTS</b>
           </span>
           <span className="sr-only">Top scorer: {full} ({club}), {scorer.points} points</span>
         </span>
@@ -120,26 +117,24 @@ function ResultFooter({ game, racePositions }) {
   );
 }
 
+function resultsPath(seasonCode, game, format) {
+  const params = new URLSearchParams({ phase: game.phaseCode });
+  if (format?.family === "eliminationSeries" && game.phaseCode === "PO") {
+    params.set("stage", ELIMINATION_STAGES[eliminationStageOf(game.groupName)]?.id ?? "other");
+  } else if (game.roundNumber != null) {
+    params.set("round", game.roundNumber);
+  }
+  return `/${seasonCode}/games?${params}`;
+}
+
 export default function RecentResults() {
   const { seasonCode } = useParams();
-  // With `cards`, each game carries its top scorers and overtimes.
-  const query = useQuery({
-    queryKey: ["games", seasonCode, "played", "desc", "cards"],
-    queryFn: () => getSeasonGames(seasonCode, { status: "played", order: "desc", limit: 10, cards: true }),
-  });
-  // The regular-season table after every round (the Standings page's Race view request), for the upsets. Its trouble only
-  // leaves the upset tags out.
-  const raceQuery = useQuery({
-    queryKey: ["standings-race", seasonCode, "RS"],
-    queryFn: () => getStandingsRace(seasonCode, "RS"),
-  });
-  const standingsQuery = useQuery(homeStandingsOptions(seasonCode, "RS"));
+  const format = useSeasonFormat(seasonCode).data;
+  const query = useQuery(recentGamesOptions(seasonCode));
+  // Upset tags can arrive later than the scores.
+  const raceQuery = useQuery(raceOptions(seasonCode, "RS"));
   const [showAll, setShowAll] = useState(false);
   const games = query.data?.games ?? [];
-  const hiddenOnMobile = Math.max(0, games.length - VISIBLE_ON_MOBILE);
-  const standingByClubCode = new Map(
-    (standingsQuery.data?.standings ?? []).map((entry) => [entry.clubCode, entry]),
-  );
   const racePositions = new Map(
     (raceQuery.data?.rounds ?? []).map(({ round, standings }) => [round, new Map(standings.map((entry) => [entry.clubCode, entry]))]),
   );
@@ -147,39 +142,36 @@ export default function RecentResults() {
   return (
     <WidgetPanel
       compact
+      className="lg:h-full"
       title="Latest scores"
-      isLoading={query.isLoading || !(standingsQuery.isSuccess || standingsQuery.isError) || raceQuery.isLoading}
+      isLoading={query.isLoading}
       isError={query.isError}
       onRetry={() => query.refetch()}
       isEmpty={query.isSuccess && games.length === 0}
       emptyMessage="No results yet."
       skeleton={<LatestScoresSkeleton />}
     >
-      <div className="games-list-box">
-        <m.div id={LIST_ID} className="games-list" variants={listContainer} initial="hidden" animate="show">
-          {games.map((game, index) => (
-            <MatchCard
-              key={game.gameCode}
-              game={game}
-              standingByClubCode={standingByClubCode}
-              seasonCode={seasonCode}
-              footer={<ResultFooter game={game} racePositions={racePositions} />}
-              className={index >= VISIBLE_ON_MOBILE && !showAll ? "match-card-extra" : ""}
-            />
-          ))}
-        </m.div>
-        {hiddenOnMobile > 0 ? (
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm mt-3 w-full sm:hidden"
-            aria-expanded={showAll}
-            aria-controls={LIST_ID}
-            onClick={() => setShowAll((current) => !current)}
-          >
-            {showAll ? "Show fewer" : `Show ${hiddenOnMobile} more`}
-          </button>
-        ) : null}
+      <div id={LIST_ID} className="lg:grid lg:grow">
+        {games.map((game, index) => {
+          const previous = games[index - 1];
+          const label = roundLabel(game, format);
+          const start = !previous || localDayKey(previous.scheduledAt) !== localDayKey(game.scheduledAt)
+            || previous.roundNumber !== game.roundNumber || roundLabel(previous, format) !== label;
+          return (
+            <div key={game.gameCode} className={`lg:flex lg:flex-col ${index >= VISIBLE_ON_MOBILE && !showAll ? "max-sm:hidden" : ""}`}>
+              {start ? (
+                <h3 className="result-date flex items-center justify-between gap-2 rounded-field bg-base-200 px-2 py-1.5 text-xs font-semibold">
+                  <span>{game.scheduledAt ? formatShortDate(game.scheduledAt) : "Date unknown"}</span>
+                  <span className="muted">{label}</span>
+                </h3>
+              ) : null}
+              <ResultRow seasonCode={seasonCode} game={game} racePositions={racePositions} />
+            </div>
+          );
+        })}
       </div>
+      <GameListToggle listId={LIST_ID} hiddenCount={games.length - VISIBLE_ON_MOBILE} expanded={showAll} setExpanded={setShowAll} />
+      {games.length > 0 && <Link to={resultsPath(seasonCode, games[0], format)} className="panel-link mt-4 self-start">All results &rarr;</Link>}
     </WidgetPanel>
   );
 }

@@ -19,16 +19,30 @@ test("first-place numerals contrast with the gold tint in both themes", async ({
 
 test("Home game and highlight labels stay readable at phone and desktop widths", async ({ page }) => {
   await page.goto("/2026/home");
-  for (const width of [320, 1280]) {
+  for (const width of [320, 390, 1024, 1280, 1536]) {
     await page.setViewportSize({ width, height: HEIGHT });
-    for (const selector of [".match-card-head", ".game-team .record", ".match-card-foot", ".status-chip.final", ".home-chips .label"]) {
+    for (const selector of [".match-card-head", ".result-date", ".match-card-foot", ".round-high-label"]) {
       await expect(page.locator(selector).first()).toHaveCSS("font-size", "12px");
     }
-    const cards = page.locator(".match-card:visible");
+    const cards = page.locator(".match-card:visible, .result-row:visible");
     expect(await cards.evaluateAll(els => els.every(el => el.scrollWidth <= el.clientWidth))).toBe(true);
-    const names = cards.locator(".game-team > span.flex-1");
-    await expect(names.first()).toBeVisible();
-    expect(await names.evaluateAll(els => els.every(el => el.scrollWidth <= el.clientWidth))).toBe(true);
+    const scores = cards.locator(".result-winner");
+    await expect(scores.first()).toHaveCSS("font-size", "22px");
+    const table = page.locator("#standings ol");
+    await expect(table).toBeVisible();
+    const gap = await page.locator("#standings").evaluate(el => el.querySelector(".panel-link").getBoundingClientRect().top - el.querySelector("ol li:last-child").getBoundingClientRect().bottom);
+    expect(gap).toBeLessThan(100);
+    if (width >= 1024) {
+      const [scoresPanel, standingsPanel] = await page.locator("#latest-scores > section, #standings > section").evaluateAll(panels =>
+        panels.map(panel => ({
+          bottom: panel.getBoundingClientRect().bottom,
+          footer: panel.querySelector(".panel-link").getBoundingClientRect().top,
+        })),
+      );
+      expect(Math.abs(scoresPanel.bottom - standingsPanel.bottom)).toBeLessThan(1);
+      expect(Math.abs(scoresPanel.footer - standingsPanel.footer)).toBeLessThan(1);
+    }
+    expect(await scores.evaluateAll(els => els.every(el => el.scrollWidth <= el.clientWidth))).toBe(true);
   }
 });
 
@@ -99,13 +113,99 @@ test("Home shortcuts focus each section below the sticky header on phones", asyn
   await expect(shortcuts).toBeHidden();
 });
 
-// An older season has no player photos: a leaders card shows a silhouette in the photo's place, so it keeps its shape.
-test("2004: a leaders card without a photo shows a silhouette in its place", async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: HEIGHT });
+test("Home uses the archived form heading and stays compact without portraits", async ({ page }) => {
   await page.goto("/2004/home");
-  const row = page.getByRole("group", { name: "Hot right now" }).first();
-  await expect(row.getByRole("link")).toHaveCount(4, { timeout: 30_000 });
-  // Every card has a photo or the silhouette, never neither.
-  await expect(row.locator("img.kpi-chip-image, [data-testid=leader-photo-placeholder]")).toHaveCount(4);
-  await expect(row.locator("[data-testid=leader-photo-placeholder]").first()).toBeVisible();
+  const table = page.getByRole("table", { name: "Closing stretch" });
+  await expect(table.getByRole("link")).toHaveCount(4, { timeout: 30_000 });
+  await expect(table.locator("[data-testid=leader-photo-placeholder]")).toHaveCount(0);
+  await expect(table.getByRole("link").first()).toHaveAttribute("href", /^\/2004\/players\//);
+});
+
+test("Expanding either list focuses the first new game and collapsing restores the button", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/2026/home");
+  for (const id of ["upcoming-games-list", "latest-scores-list"]) {
+    const button = page.locator(`button[aria-controls="${id}"]`);
+    await expect(button).toBeVisible();
+    expect((await button.boundingBox()).height).toBeGreaterThanOrEqual(44);
+    await button.press("Enter");
+    const sixth = page.locator(`#${id} a`).nth(5);
+    await expect(sixth).toBeFocused();
+    await expect(sixth).toBeInViewport();
+    await button.press("Enter");
+    await expect(sixth).toBeHidden();
+    await expect(button).toBeFocused();
+    await expect(button).toBeInViewport();
+  }
+});
+
+test("Scores render before standings history and team stats retry independently", async ({ page }) => {
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  await page.route("**/standings/race*", async route => {
+    await pending;
+    await route.continue();
+  });
+  const stats = "**/team-stats?*";
+  await page.route(stats, route => route.fulfill({ status: 503, json: {} }));
+  await page.goto("/2026/home", { waitUntil: "domcontentloaded" });
+  const results = page.locator("#latest-scores-list");
+  try {
+    await expect(results.locator(".result-row").first()).toBeVisible();
+    await expect(results.locator(".result-date").first()).toBeVisible();
+    await expect(results.locator(".record")).toHaveCount(0);
+  } finally {
+    release();
+  }
+  const teams = page.getByTestId("home-kpi-strip");
+  await expect(teams).toContainText("5 points or fewer");
+  await expect(teams.getByRole("alert")).toContainText("Could not load scoring averages", { timeout: 15000 });
+  await page.unroute(stats);
+  await teams.getByRole("button", { name: "Retry" }).click();
+  await expect(teams.locator(".team-highlight")).toHaveCount(4);
+  await expect(teams).toContainText("League avg");
+});
+
+test("Latest scores and form link to the corresponding results and player form", async ({ page }) => {
+  await page.goto("/2026/home");
+  await expect(page.getByRole("link", { name: "All results" })).toHaveAttribute("href", /\/2026\/games\?phase=RS&round=\d+/);
+  const table = page.getByRole("table", { name: "Hot right now" });
+  await expect(table.locator("tbody tr")).toHaveCount(4);
+  for (const row of await table.locator("tbody tr").all()) {
+    const [last, season, change] = (await row.locator("td").allTextContents()).map(Number);
+    expect(change).toBeCloseTo(last - season, 1);
+  }
+  await page.getByRole("link", { name: "All form leaders" }).click();
+  await expect(page.locator("#player-form")).toBeFocused({ timeout: 15000 });
+  await expect(page.getByRole("region", { name: "Player form" })).toBeInViewport();
+});
+
+test("Round movement connects a verified win to two snapshots and respects group changes", async ({ page }) => {
+  const game = {
+    gameCode: 40, phaseCode: "RS", roundNumber: 4, roundName: "Round 4", played: true,
+    localTeam: { clubCode: "MAD", abbreviatedName: "Madrid" },
+    roadTeam: { clubCode: "VIR", abbreviatedName: "Virtus" },
+    localScore: 105, roadScore: 113, scheduledAt: "2026-10-12T18:00:00Z",
+  };
+  let previousGroup = "Regular Season";
+  await page.route("**/games?*", route => {
+    const params = new URL(route.request().url()).searchParams;
+    if (params.get("status") !== "played") return route.fallback();
+    return route.fulfill({ json: { games: [game] } });
+  });
+  await page.route("**/standings/race*", route => route.fulfill({ json: { rounds: [
+    { round: 3, standings: [{ clubCode: "VIR", position: 11, groupName: previousGroup }] },
+    { round: 4, standings: [{ clubCode: "VIR", position: 8, groupName: "Regular Season" }] },
+  ] } }));
+  await page.route("**/season-highs?*", route => route.fulfill({ json: { cards: [
+    { metric: "pir", record: { gameCode: 40, playerName: "Smith, John", clubCode: "VIR", value: 36 } },
+  ] } }));
+  await page.goto("/2026/home");
+  const review = page.getByRole("group", { name: "Round in review" });
+  await expect(review).toContainText("Virtus climbed from 11th to 8th");
+  await expect(review.getByRole("link", { name: /113-105 win/ })).toHaveAttribute("href", /-40$/);
+  previousGroup = "Group A";
+  await page.reload();
+  await expect(review.getByTestId("round-standout")).toContainText("John Smith");
+  await expect(review).not.toContainText("climbed");
 });

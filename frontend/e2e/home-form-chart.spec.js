@@ -100,19 +100,24 @@ test("each League table row shows its club's last five results", async ({ page }
   const rows = await table.getByRole("listitem").evaluateAll((els) =>
     els.map((el) => ({
       code: el.querySelector("a").getAttribute("href").split("/").at(-1).split("-").at(-1).toUpperCase(),
-      form: el.querySelector(".form-bars")?.getAttribute("aria-label") ?? null,
+      form: el.querySelector(".team-form")?.getAttribute("aria-label") ?? null,
+      letters: el.querySelector(".team-form")?.textContent ?? "",
     })),
   );
   expect(rows.length).toBe(standings.length);
-  for (const row of rows) expect(row.form, row.code).toBe(expected.get(row.code));
-  await expect(page.getByText("Last five, oldest first")).toHaveCount(1);
-  await expect(page.locator(".upcoming-panel")).not.toContainText("Last five, oldest first");
-  await expect(table.locator(".form-bars .is-win").first()).toHaveCSS("height", "14px");
-  await expect(table.locator(".form-bars .is-loss").first()).toHaveCSS("height", "5px");
+  for (const row of rows) {
+    expect(row.form, row.code).toBe(expected.get(row.code));
+    if (row.form) {
+      expect(row.letters).toMatch(/^[WL]{1,5}$/);
+      expect(row.form).toBe(`Last ${row.letters.length}, oldest first: ${[...row.letters].map(letter => word[letter]).join(", ")}`);
+    }
+  }
+  await expect(page.getByText("Last five, oldest first")).toHaveCount(0);
+  await expect(page.locator("#standings").getByText(/^(Win|Loss)$/)).toHaveCount(0);
   const fixtures = page.getByRole("group", { name: "Upcoming games" });
-  await expect(fixtures.locator(".face-off-form .is-win").first()).toHaveText("W");
-  await expect(fixtures.locator(".face-off-form .is-loss").first()).toHaveText("L");
-  for (const form of await fixtures.locator(".face-off-form").all()) {
+  await expect(fixtures.locator(".team-form .is-win").first()).toHaveText("W");
+  await expect(fixtures.locator(".team-form .is-loss").first()).toHaveText("L");
+  for (const form of await fixtures.locator(".team-form").all()) {
     const letters = await form.textContent();
     expect(letters).toMatch(/^[WL]{1,5}$/);
     await expect(form).toHaveAttribute("aria-label",
@@ -138,14 +143,14 @@ test("Round in review shows the newest finished round's best games, each opening
   }
   const { cards } = await get(page, `${code}/season-highs?phase=${latest.phaseCode}&round=${round}`);
   const byMetric = new Map(cards.map((card) => [card.metric, card.record]));
-  await expect(review.locator(".kpi-chip")).toHaveCount(4, { timeout: 30_000 });
+  await expect(review.locator('a[href*="tab=box-score"]')).toHaveCount(4, { timeout: 30_000 });
   const pir = byMetric.get("pir");
-  const featured = review.getByTestId("player-of-the-round");
-  await expect(featured.locator(".label")).toHaveText("Player of the round");
-  await checkEmphasis(page, [featured.locator(".label"), page.locator(".game-team.win .score").first(), page.locator("main .eyebrow").first()]);
-  await expect(featured.locator(".value")).toHaveText(String(Number(pir.value)));
-  await expect(featured).toHaveAttribute("href", new RegExp(`${pir.gameCode}$`));
-  const values = await review.locator(".kpi-chip .value").allTextContents();
+  const featured = review.getByTestId("round-standout");
+  await expect(featured.locator(".round-high-label")).toHaveText("Highest Performance Index Rating");
+  await checkEmphasis(page, [featured.locator(".round-high-label"), page.locator(".result-winner").first(), page.locator("main .eyebrow").first()]);
+  await expect(featured.locator(".round-value")).toHaveText(String(Number(pir.value)));
+  await expect(featured).toHaveAttribute("href", new RegExp(`${pir.gameCode}[?]tab=box-score$`));
+  const values = await review.locator(".round-value").allTextContents();
   expect(values).toEqual(["pir", "pointsScored", "totalRebounds", "assists"].map((metric) => String(Number(byMetric.get(metric).value))));
 });
 
@@ -264,13 +269,13 @@ test("Latest scores show each game's top scorer and at most one tag", async ({ p
   test.skip(games.length === 0, "No results yet");
 
   await page.goto(`/${slug}/home`);
-  const cards = page.locator("section", { has: page.getByRole("heading", { name: "Latest scores" }) }).locator(".match-card");
+  const cards = page.locator("section", { has: page.getByRole("heading", { name: "Latest scores" }) }).locator(".result-row");
   await expect(cards.first().locator(".match-card-foot")).toBeVisible({ timeout: 30_000 });
   await expect(cards).toHaveCount(games.length);
   for (const [index, game] of games.entries()) {
     const foot = cards.nth(index).locator(".match-card-foot");
     if (game.gameStatus === "Walkover") {
-      await expect(foot).toHaveText("");
+      await expect(foot).toHaveText("Forfeit");
       continue;
     }
     const { local, road } = game.topScorers ?? {};
@@ -311,11 +316,11 @@ for (const slug of ["2025", "2012"]) {
     test.skip(!clutch || !comeback, "No close-game or comeback win yet");
 
     await page.goto(`/${season.slug}/home`);
-    const chips = page.getByTestId("home-kpi-strip").locator(".kpi-chip");
-    await expect(chips.locator(".label")).toHaveText(["Clutch team", "Comeback kings", "Best offense", "Best defense"], { timeout: 30_000 });
-    await expect(chips.nth(0).locator(".name")).toContainText(clutch.entry.clubName);
-    await expect(chips.nth(0).locator(".value")).toHaveText(`${clutch.won}-${clutch.lost}`);
-    await expect(chips.nth(1).locator(".name")).toContainText(comeback.entry.clubName);
-    await expect(chips.nth(1).locator(".value")).toHaveText(String(comeback.won));
+    const chips = page.getByTestId("home-kpi-strip").locator(".team-highlight");
+    await expect(chips.locator("h3")).toHaveText(["Clutch team", "Comeback wins", "Best offense", "Best defense"], { timeout: 30_000 });
+    await expect(chips.nth(0).locator(".team-name")).toContainText(clutch.entry.clubName);
+    await expect(chips.nth(0).locator(".team-value")).toHaveText(`${clutch.won}-${clutch.lost}`);
+    await expect(chips.nth(1).locator(".team-name")).toContainText(comeback.entry.clubName);
+    await expect(chips.nth(1).locator(".team-value")).toHaveText(`${comeback.won}-${comeback.lost}`);
   });
 }

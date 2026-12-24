@@ -8,7 +8,7 @@ import { formatDate, formatTimeOfDay } from "../lib/format";
 import { cardHover, listItem } from "../lib/motion";
 import { useFixtureScore } from "../live/useFixtureScores";
 import { ordinal } from "../teams/teamLeague";
-import FormBars from "./FormBars";
+import TeamForm from "./TeamForm";
 
 const MotionLink = m.create(Link);
 
@@ -23,7 +23,7 @@ function FaceOffTeam({ team, entry, showPosition }) {
           {position != null && `${ordinal(position)} · `}{entry.basic.gamesWon}-{entry.basic.gamesLost}
         </span>
       )}
-      <FormBars entry={entry} letters />
+      <TeamForm entry={entry} />
     </div>
   );
 }

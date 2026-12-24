@@ -1,10 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { m } from "motion/react";
 import { Link, useParams } from "react-router";
-import { getStandingsRace } from "../lib/api";
-import { homeStandingsOptions } from "./homeQueries";
+import { homeStandingsOptions, raceOptions, recentGamesOptions, upcomingGamesOptions } from "./homeQueries";
 import { listContainer, listItem } from "../lib/motion";
-import ShortLabel from "../lib/ShortLabel";
 import CompetitionContext from "../lib/CompetitionContext";
 import { seasonSlug } from "../lib/seasonSlug";
 import { tableTiers, tierForPosition } from "../lib/seasonFormat";
@@ -14,7 +12,7 @@ import { groupLabel, groupStandings, isGroupedTable } from "../standings/standin
 import { WidgetPanel } from "./Dashboard";
 import { LeagueTableSkeleton } from "./HomeSkeleton";
 import Crest from "../lib/Crest";
-import FormBars, { FormKey } from "./FormBars";
+import TeamForm from "./TeamForm";
 import { teamPath } from "../lib/pagePaths";
 
 const MotionLink = m.create(Link);
@@ -47,7 +45,7 @@ function placeMoves(raceRounds) {
 
 // A club's move: "▲2" up, "▼1" down, a muted "–" when it held its place. The slot keeps its width, so every row's record lines up.
 function PlaceMove({ by, since }) {
-  const slot = "w-7 flex-none text-center text-xs font-bold tabular-nums";
+  const slot = "w-7 max-[380px]:w-6 flex-none text-center text-xs font-bold tabular-nums";
   // No comparison (first round, a group change, no race): blank. Held its place: a quiet dash, as the big tables mark it.
   if (by == null) return <span className={slot} />;
   if (by === 0) {
@@ -67,42 +65,47 @@ function PlaceMove({ by, since }) {
   );
 }
 
-function StandingRow({ entry, seasonCode, line = null, labels, move = null, since = null }) {
+function StandingRow({ entry, shortNames, seasonCode, line = null, labels, move = null, since = null }) {
   return (
-      <m.li variants={listItem} className={`flex items-center gap-3 ${line ? `border-b-2 pb-1 ${LINE[line]}` : ""}`}>
-        <span className={`rank ${entry.basic?.position === 1 ? "rank-1" : ""}`}>
-          {entry.basic?.position ?? "-"}
+    <m.li variants={listItem} className={`flex items-center gap-1 sm:gap-3 ${line ? `border-b-2 pb-1 ${LINE[line]}` : ""}`}>
+      <span className={`rank ${entry.basic?.position === 1 ? "rank-1" : ""}`}>
+        {entry.basic?.position ?? "-"}
+      </span>
+      <Link to={teamPath(seasonCode, { clubCode: entry.clubCode, name: entry.clubName })} className="link-hover flex min-w-0 flex-1 items-center gap-1 text-xs font-medium wrap-anywhere sm:gap-2 sm:text-base">
+        <Crest url={entry?.crestUrl} className="size-6 flex-none max-[360px]:hidden max-[380px]:size-5" animate={false} />
+        <span className="relative min-w-0">
+          <span aria-hidden="true" className="sm:max-lg:hidden min-[1400px]:hidden">
+            {shortNames.get(entry.clubCode) ?? entry.clubName ?? entry.clubTvCode ?? entry.clubCode}
+          </span>
+          <span className="max-sm:sr-only lg:max-[1400px]:sr-only">{entry.clubName ?? entry.clubCode}</span>
         </span>
-        <Link to={teamPath(seasonCode, { clubCode: entry.clubCode, name: entry.clubName })} className="link-hover flex flex-1 items-center gap-2 font-medium">
-          <Crest url={entry?.crestUrl} className="h-6 w-6 flex-none" animate={false} />
-          {entry.clubTvCode ? (
-            <ShortLabel short={entry.clubTvCode} full={entry.clubName ?? entry.clubCode} />
-          ) : (
-            (entry.clubName ?? entry.clubCode)
-          )}
-        </Link>
-        <FormBars entry={entry} />
-        <PlaceMove by={move} since={since} />
-        <span className="muted min-w-[2.6rem] flex-none text-right font-semibold tabular-nums">
-          {entry.basic?.gamesWon ?? "-"}-{entry.basic?.gamesLost ?? "-"}
-        </span>
-        {line ? <span className="sr-only">Last {labels[line]} place</span> : null}
-      </m.li>
+      </Link>
+      <TeamForm entry={entry} />
+      <PlaceMove by={move} since={since} />
+      <span className="muted min-w-9 flex-none text-right text-sm font-semibold tabular-nums sm:min-w-[2.6rem] sm:text-base">
+        {entry.basic?.gamesWon ?? "-"}-{entry.basic?.gamesLost ?? "-"}
+      </span>
+      {line ? <span className="sr-only">Last {labels[line]} place</span> : null}
+    </m.li>
   );
 }
 
-export default function StandingsSnapshot({ height }) {
+export default function StandingsSnapshot() {
   const { seasonCode } = useParams();
   const phaseCode = useSummaryTableStage(seasonCode);
   const query = useQuery(homeStandingsOptions(seasonCode, phaseCode));
 
   const standings = query.data?.standings ?? [];
   // The table after every round (the Standings page's Race view request), for each club's move since the previous round.
-  const raceQuery = useQuery({
-    queryKey: ["standings-race", seasonCode, phaseCode],
-    queryFn: () => getStandingsRace(seasonCode, phaseCode),
-    enabled: Boolean(phaseCode),
-  });
+  const raceQuery = useQuery(raceOptions(seasonCode, phaseCode));
+  const recent = useQuery(recentGamesOptions(seasonCode));
+  const upcoming = useQuery(upcomingGamesOptions(seasonCode));
+  const shortNames = new Map();
+  for (const game of [...(recent.data?.games ?? []), ...(upcoming.data?.games ?? [])]) {
+    for (const team of [game.localTeam, game.roadTeam]) {
+      if (team?.abbreviatedName) shortNames.set(team.clubCode, team.abbreviatedName);
+    }
+  }
   const { moves, since } = placeMoves(raceQuery.data?.rounds);
   // Grouped tables repeat positions, so each group is its own list under its heading and no overall order is implied.
   const grouped = isGroupedTable(standings);
@@ -118,6 +121,7 @@ export default function StandingsSnapshot({ height }) {
   return (
     <WidgetPanel
       compact
+      className="lg:h-full"
       title={grouped ? "Group tables" : "League table"}
       isLoading={query.isLoading}
       isError={query.isError}
@@ -125,13 +129,10 @@ export default function StandingsSnapshot({ height }) {
       isEmpty={query.isSuccess && standings.length === 0}
       emptyMessage="Standings not available yet."
       skeleton={<LeagueTableSkeleton />}
-      className="lg:h-(--results-height)"
-      style={height != null ? { "--results-height": `${height}px` } : undefined}
     >
-      <FormKey standings={standings} />
       {grouped ? (
         <m.div
-          className="min-h-0 flex-1 space-y-4 lg:overflow-y-auto lg:overscroll-y-contain lg:pr-4"
+          className="min-h-0 flex-1 space-y-4 lg:flex lg:flex-col lg:justify-between"
           variants={listContainer}
           initial="hidden"
           animate="show"
@@ -142,7 +143,7 @@ export default function StandingsSnapshot({ height }) {
               <h3 className="micro-label mb-2">{groupLabel(group.name)}</h3>
               <ol className="space-y-1">
                 {tierLines(group.standings, tiers).map((line, index) => (
-                  <StandingRow key={group.standings[index].clubCode} entry={group.standings[index]} seasonCode={seasonCode} line={line} labels={labels} move={moves.get(group.standings[index].clubCode)} since={since} />
+                  <StandingRow shortNames={shortNames} key={group.standings[index].clubCode} entry={group.standings[index]} seasonCode={seasonCode} line={line} labels={labels} move={moves.get(group.standings[index].clubCode)} since={since} />
                 ))}
               </ol>
             </section>
@@ -150,13 +151,13 @@ export default function StandingsSnapshot({ height }) {
         </m.div>
       ) : (
         <m.ol
-          className="min-h-0 flex-1 space-y-1 lg:overflow-y-auto lg:overscroll-y-contain lg:pr-4"
+          className="min-h-0 flex-1 space-y-1 lg:flex lg:flex-col lg:justify-between"
           variants={listContainer}
           initial="hidden"
           animate="show"
         >
           {tierLines(standings, tiers).map((line, index) => (
-            <StandingRow key={standings[index].clubCode} entry={standings[index]} seasonCode={seasonCode} line={line} labels={labels} move={moves.get(standings[index].clubCode)} since={since} />
+            <StandingRow shortNames={shortNames} key={standings[index].clubCode} entry={standings[index]} seasonCode={seasonCode} line={line} labels={labels} move={moves.get(standings[index].clubCode)} since={since} />
           ))}
         </m.ol>
       )}

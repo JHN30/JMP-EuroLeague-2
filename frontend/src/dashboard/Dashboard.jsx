@@ -1,7 +1,7 @@
 import { useDefaultSeasonCode } from "../season/useDefaultSeasonCode";
 import { useQuery } from "@tanstack/react-query";
 import { AnimatePresence, m } from "motion/react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
 import { getRounds } from "../lib/api";
 import { useConfirmedGames, useKnownResults } from "../live/useLive";
@@ -27,10 +27,10 @@ import UpcomingGames from "./UpcomingGames";
 import { homeStandingsOptions, upcomingGamesOptions, upcomingRoundOptions } from "./homeQueries";
 
 // `skeleton` stands in for the content while it loads (see `AsyncState`).
-export function WidgetPanel({ kicker, title, trailing, compact = false, isLoading, isError, onRetry, isEmpty, emptyMessage, skeleton = null, className = "", style, children }) {
+export function WidgetPanel({ kicker, title, trailing, compact = false, isLoading, isError, onRetry, isEmpty, emptyMessage, skeleton = null, className = "", children }) {
   const status = isLoading ? "loading" : isError ? "error" : isEmpty ? "empty" : "ready";
   return (
-    <Panel as="section" className={`flex flex-col p-4 sm:p-5 lg:p-6 ${className}`} style={style}>
+    <Panel as="section" className={`flex flex-col p-4 sm:p-5 lg:p-6 ${className}`}>
       <PanelHeader kicker={kicker} title={title} trailing={trailing} compact={compact} />
       <AnimatePresence mode="wait" initial={false}>
         <m.div
@@ -57,23 +57,6 @@ export function WidgetPanel({ kicker, title, trailing, compact = false, isLoadin
   );
 }
 
-function useMeasuredHeight() {
-  const ref = useRef(null);
-  const [height, setHeight] = useState(null);
-
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return undefined;
-    const observer = new ResizeObserver((entries) => {
-      setHeight(entries[0].contentRect.height);
-    });
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
-
-  return [ref, height];
-}
-
 // The current time, refreshed every minute, so the header's round line moves on ("in 3 days", "tomorrow", "under way") without a reload.
 function useNow(intervalMs) {
   const [now, setNow] = useState(() => new Date());
@@ -89,7 +72,6 @@ export default function Dashboard() {
   const { seasonCode } = useParams();
   const standingsQuery = useQuery(homeStandingsOptions(seasonCode, "RS"));
   const round = standingsQuery.data?.round ?? null;
-  const [resultsRef, resultsHeight] = useMeasuredHeight();
 
   // The current round is the round of the next unplayed game (the first of Upcoming games' own query); its games, under the key the
   // Compare page uses for the same request, say where it stands.
@@ -173,24 +155,23 @@ export default function Dashboard() {
       </m.div>
       {!finishedWithNoGames && (
         <m.div variants={sectionItem}>
-          <UpcomingGames />
+          <UpcomingGames pageTitle={title} />
         </m.div>
       )}
-      <m.div variants={sectionItem} className="grid items-start gap-6 lg:grid-cols-2 lg:gap-4">
-        <div id="standings" tabIndex={-1} className="min-w-0 scroll-mt-[calc(var(--app-nav-height)+1rem)]">
-          <StandingsSnapshot height={resultsHeight} />
-        </div>
-        <div ref={resultsRef} id="latest-scores" tabIndex={-1} className="min-w-0 scroll-mt-[calc(var(--app-nav-height)+1rem)]">
+      <m.div variants={sectionItem} className="grid gap-6 lg:grid-cols-2 lg:gap-4">
+        <div id="latest-scores" tabIndex={-1} className="min-w-0 scroll-mt-[calc(var(--app-nav-height)+1rem)]">
           <RecentResults />
         </div>
+        <div id="standings" tabIndex={-1} className="min-w-0 scroll-mt-[calc(var(--app-nav-height)+1rem)]">
+          <StandingsSnapshot />
+        </div>
       </m.div>
-      {/* The team cards sit under the table they come from; then the player panels, side by side from lg. */}
-      <m.div variants={sectionItem}>
-        <KpiStrip />
-      </m.div>
-      <m.div variants={sectionItem} className="home-player-row grid gap-6 lg:grid-cols-2 lg:gap-4">
+      <m.div variants={sectionItem} className="grid gap-6 lg:grid-cols-2 lg:gap-4">
         <RoundInReview />
         <HotRightNow />
+      </m.div>
+      <m.div variants={sectionItem}>
+        <KpiStrip />
       </m.div>
     </m.div>
   );

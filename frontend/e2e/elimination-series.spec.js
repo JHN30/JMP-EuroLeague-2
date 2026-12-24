@@ -126,8 +126,8 @@ test.describe("E2000 stage names and the champion", () => {
     await expect(page.getByText("Final", { exact: true }).first()).toBeVisible({ timeout: 30_000 });
     await expect(page.locator("main")).not.toContainText(/Game 8|Round 22/);
     await page.goto(`/${SEASON}/home`);
-    await expect(page.locator(".match-card-head").first()).toBeVisible({ timeout: 30_000 });
-    await expect(page.locator(".match-card-head span:first-child").first()).toHaveText("Final");
+    await expect(page.locator(".result-date").first()).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator(".result-date span:last-child").first()).toHaveText("Final");
   });
 
   test("Overview names the champion and the four series on the road to the title", async ({ page }) => {

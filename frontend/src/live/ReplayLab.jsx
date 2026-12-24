@@ -5,6 +5,7 @@ import SourceHealth from "./SourceHealth";
 import LiveAnalysis from "./LiveAnalysis";
 import { LiveMatch } from "./LiveMatch";
 import { stamp } from "./lib/format";
+import { freshFor } from "./lib/sources";
 import { example, readRecording, RecordingError } from "./replay";
 
 function Controls({ recording, position, seek }) {
@@ -60,8 +61,10 @@ function Game({ recording }) {
     localTeam: { name: h?.home || "Home", clubCode: h?.homeCode, tvCode: h?.tvCodes[0] },
     roadTeam: { name: h?.away || "Away", clubCode: h?.awayCode, tvCode: h?.tvCodes[1] },
   };
-  const delayed = h && frame.sources.header.status !== "ok";
-  const view = delayed ? { ...frame, delayed, notice: "Updates delayed" } : frame;
+  const { validAt } = frame.sources.header;
+  // A seek can cross a freshness deadline even when no new checks were recorded.
+  const delayed = frame.halted || !validAt || position - Date.parse(validAt) > freshFor(frame.phase);
+  const view = { ...frame, validAt, delayed, elapsed: h?.elapsed };
   return <>
     <Panel className="grid min-w-0 gap-2 p-3">
       <Controls recording={recording} position={position} seek={seek} />

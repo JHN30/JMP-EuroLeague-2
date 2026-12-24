@@ -162,7 +162,7 @@ function SeasonNote({ note }) {
 // advanced groups in two columns from lg. The box score is the base; the advanced stats, play-by-play figures and shots load on their own, so
 // trouble with one only touches its own rows.
 export default function TeamComparisonTab({ game, boxScoreQuery, advancedQuery, teamFlowQuery, shotsQuery }) {
-  if (boxScoreQuery.isLoading) return <AsyncState status="loading" label="Loading team comparison" skeleton={<TeamComparisonSkeleton />} />;
+  if (boxScoreQuery.isPending) return <AsyncState status="loading" label="Loading team comparison" skeleton={<TeamComparisonSkeleton />} />;
   if (boxScoreQuery.isError) {
     return <AsyncState status="error" message="Could not load team comparison." onRetry={() => boxScoreQuery.refetch()} />;
   }

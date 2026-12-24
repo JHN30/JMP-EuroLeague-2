@@ -1,18 +1,14 @@
 import { lazy, Suspense, useEffect, useMemo, useRef } from "react";
 import LiveAnalysis from "./LiveAnalysis";
-import Panel from "../lib/Panel";
-import { formatSeasonLabel } from "../lib/format";
+import GameScoreboard from "./GameScoreboard";
 import { inWindow } from "./gameDay";
 import { useGameClock } from "./useGameClock";
 import { useLiveGame } from "./useLive";
 import { useRetainedGame } from "./useRetainedGame";
-import PinnedScore from "./PinnedScore";
-import { LiveMatch } from "./LiveMatch";
 
 const SourceHealth = import.meta.env.DEV ? lazy(() => import("./SourceHealth")) : null;
 
 export default function NativeGame({ game, season, report, children, back }) {
-  const board = useRef(null);
   const games = useMemo(() => [game], [game]);
   const now = useGameClock(games);
   const open = inWindow(game, now);
@@ -37,17 +33,11 @@ export default function NativeGame({ game, season, report, children, back }) {
     return () => clearInterval(timer);
   }, [awaiting, refetch]);
 
+  const started = now >= Date.parse(game.scheduledAt) && !view?.scheduled;
   const upcoming = !open && !past && now < Date.parse(game.scheduledAt) &&
     game.status !== "postponed" && game.status !== "cancelled";
   return (
-    <div className="grid min-w-0 grid-cols-1 gap-3">
-      <div className="max-sm:contents">{back}</div>
-      <h1 className="eyebrow">{formatSeasonLabel(season)} · Scoreboard</h1>
-      <PinnedScore board={board} game={game} view={view} />
-      <Panel as="section" ref={board} tabIndex={-1} aria-label="Game scoreboard"
-        className="min-w-0 scroll-mt-[calc(var(--app-nav-height)+1rem)] overflow-hidden border-t-2 border-t-primary focus-visible:outline-2 focus-visible:outline-primary">
-        <LiveMatch game={game} view={view} now={now} large />
-      </Panel>
+    <GameScoreboard back={back} season={season} game={game} view={view} now={now}>
       {past && <div className="flex flex-wrap items-center justify-center gap-2 text-sm">
         <p role="status">
           {loading ? "Checking for a saved result…" : error ? "Could not load the saved game."
@@ -65,7 +55,7 @@ export default function NativeGame({ game, season, report, children, back }) {
       </div>}
       {SourceHealth && view && <Suspense fallback={null}><SourceHealth view={view} /></Suspense>}
       {upcoming && children}
-      {(!past || view?.score || view?.data?.boxscore) && <LiveAnalysis fixture={game} view={view} season={season} />}
-    </div>
+      {(!past || view?.score || view?.data?.boxscore) && <LiveAnalysis fixture={game} view={view} season={season} started={started} />}
+    </GameScoreboard>
   );
 }

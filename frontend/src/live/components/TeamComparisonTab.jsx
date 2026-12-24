@@ -1,4 +1,7 @@
 import { comparisonGroups } from "../lib/comparison.js";
+import { flowNeeds } from "../lib/flow.js";
+import { lastScoringPlay, settledBox } from "../lib/scoring.js";
+import { lagging } from "../lib/sources.js";
 import { Compare } from "./charts.jsx";
 import { Empty, Panel, PanelTitle } from "./ui.jsx";
 
@@ -156,19 +159,24 @@ const columns = [
  * starters vs bench) and Advanced (efficiency, four factors, rates and style, game flow).
  */
 export function TeamComparisonTab({ game }) {
-  const h = game.data.header;
+  // The figures need the teams. Team fouls and timeouts come only from Header, so they stay unknown without it.
+  const h = game.data.header ?? (game.sides && { ...game.sides, fouls: [null, null], timeouts: [null, null] });
+  const plays = game.data.playbyplay?.plays ?? [];
+  const final = game.phase === "final";
+  const { box: periods, period: current } = settledBox(game);
   const data = comparisonGroups({
     box: game.data.boxscore,
+    periods,
+    current,
     header: h,
-    plays: game.data.playbyplay?.plays ?? [],
+    plays,
+    partial: game.partial,
     points: game.data.points,
     feed: game.data.shootinggraphic,
-    final: game.phase === "final",
+    final,
   });
   const startersKnown = game.data.boxscore?.every(t => t.players.filter(p => p.starter).length === 5);
-  const hasPlays = game.data.playbyplay?.plays.length > 0;
-  const delayed = ["points", "playbyplay", "shootinggraphic"].some(name =>
-    ["error", "blocked", "empty"].includes(game.sources[name]?.status));
+  const delayed = game.playsLate || ["points", "shootinggraphic"].some(name => lagging(game, name));
   // Side by side from lg, each column's last panel stretching so both end level; stacked below that.
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-2" data-testid="team-comparison">
@@ -188,8 +196,8 @@ export function TeamComparisonTab({ game }) {
                     <div data-testid="comparison-group">
                       <PanelTitle title={g.title} note={notes[g.title]} />
                       {g.title === "Where the points came from" && <PointsBars split={data.split} codes={h.tvCodes} />}
-                      {g.title === "Game flow" && !hasPlays ? (
-                        <Empty text="Play-by-play unavailable." />
+                      {g.title === "Game flow" && !g.rows.length ? (
+                        <Empty text={game.missing?.playbyplay ?? (lastScoringPlay(plays) ? flowNeeds(plays, final) : "Waiting for scoring plays.")} />
                       ) : g.title === "Starters vs bench" && !startersKnown ? (
                         <Empty text="Starting lineups unavailable." />
                       ) : g.title === "Starters vs bench" ? (
@@ -206,7 +214,7 @@ export function TeamComparisonTab({ game }) {
         </div>
       ) : (
         <Panel>
-          <Empty text="Waiting for team statistics." />
+          <Empty text={game.missing?.header ?? "Waiting for team statistics."} />
         </Panel>
       )}
     </div>

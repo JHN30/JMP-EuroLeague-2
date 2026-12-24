@@ -12,6 +12,7 @@ import { useCardReturn } from "./useCardReturn";
 import LiveCards from "./LiveCards";
 import { gameDay } from "./gameDay";
 import { useGameClock } from "./useGameClock";
+import { useKnownResults } from "./useLive";
 
 const ReplayLab = import.meta.env.DEV ? lazy(() => import("./ReplayLab")) : null;
 const empty = [];
@@ -40,9 +41,10 @@ function LiveList({ season }) {
     retry: false,
   });
   const { remember } = useCardReturn(Boolean(query.data));
-  const games = query.data ?? empty;
+  const resolve = useKnownResults(season);
+  const games = (query.data ?? empty).map(resolve);
   const now = useGameClock(games);
-  const { today, next } = gameDay(games, now);
+  const { today, recent, next } = gameDay(games, now);
   if (query.isPending) return loading;
   if (query.isError && !query.data) {
     return <AsyncState status="error" message="Could not load the schedule." onRetry={() => query.refetch()} />;
@@ -54,6 +56,7 @@ function LiveList({ season }) {
       {query.isError && <AsyncState status="error" message="Schedule updates delayed." onRetry={() => query.refetch()} />}
       {!today.length && <p role="status" className="muted">No games today.</p>}
       {today.length > 0 && <LiveCards remember={remember} season={season} games={today} now={now} />}
+      {recent.length > 0 && <LiveCards remember={remember} season={season} games={recent} now={now} recent />}
       {next.length > 0 && <LiveCards remember={remember} season={season} games={next} now={now} fallback />}
       {!today.length && !next.length && <Panel className="p-5">No upcoming games scheduled.</Panel>}
     </div>

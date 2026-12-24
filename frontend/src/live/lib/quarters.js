@@ -1,3 +1,4 @@
+import { periodLabel } from "../model.js";
 import { playerName } from "./events.js";
 
 const order = (s) => (s.startsWith("Extra") ? 4 + Number(s.replace("Extra", "")) : Number(s.replace("Quarter", "")));
@@ -7,6 +8,19 @@ export const periodNumber = (label) => {
   const m = label?.match(/^(Q|OT)(\d+)$/);
   return m ? Number(m[2]) + (m[1] === "OT" ? 4 : 0) : 0;
 };
+
+/**
+ * The period whose end Header reports: no period and the game time at a period boundary (10:00 is Q1, 45:00 is OT1).
+ * The clock can still hold its last seconds then, or already the next period's 10:00. Undefined while Header reports a
+ * period or before tip-off.
+ */
+export function breakPeriod(header) {
+  if (header?.period !== "") return undefined;
+  const minute = Number(header.elapsed?.split(":")[0]);
+  if (minute > 0 && minute <= 40 && minute % 10 === 0) return periodLabel(minute / 10);
+  if (minute > 40 && minute % 5 === 0) return periodLabel(4 + (minute - 40) / 5);
+  return undefined;
+}
 
 /** Q1 to Q4 always, then every overtime the feed reported, in game order, with their short labels (`Q1`, `OT1`). */
 export function periodColumns(box) {

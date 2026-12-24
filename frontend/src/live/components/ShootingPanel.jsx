@@ -32,7 +32,7 @@ export function ShootingPanel({
 }) {
   const set = onView;
 
-  const h = game.data.header;
+  const h = game.sides;
   const code = (side === "home" ? h?.homeCode : h?.awayCode) ?? "";
   const mine = (game.data.points ?? []).filter((s) => isFieldGoal(s) && s.team === code);
   const missing = countWithoutLocation(mine);

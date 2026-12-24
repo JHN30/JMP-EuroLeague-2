@@ -1,6 +1,7 @@
 import Crest from "../lib/Crest";
 import { formatDateTime, formatTimeOfDay } from "../lib/format";
-import { groupFor, published, unavailable } from "./gameDay";
+import { groupFor, published, stale, unavailable } from "./gameDay";
+import { gameSituation } from "./fixtureStatus";
 
 function Club({ team, side, large }) {
   const name = team?.abbreviatedName || team?.name || side;
@@ -21,21 +22,23 @@ function Club({ team, side, large }) {
 
 export function LiveMatch({ game, view, now, large = false, showDate = false }) {
   const group = groupFor(game, view, now);
-  const playing = group === "Live";
   const changed = unavailable(game);
+  const held = !changed && !published(game) && stale(view);
+  const playing = group === "Live";
   const finished = group === "Finished";
   const upcoming = group === "Upcoming";
   const scheduled = view?.scheduled ? new Date(view.opensAt + 300_000).toISOString() : game.scheduledAt;
   const score = published(game) ? [game.localScore, game.roadScore] : changed ? null : view?.score;
   const status = changed ? (game.status === "postponed" ? "Postponed" : "Cancelled")
     : finished ? (game.gameStatus === "Walkover" ? "Forfeit" : "Final")
-    : playing ? "Live" : view?.phase === "finalizing" ? "Finalizing"
-    : view?.phase === "pregame" ? "Pregame" : !scheduled ? "Time to be confirmed"
+    : held ? "Last score" : playing ? "Live" : view?.phase === "finalizing" ? "Finalizing"
+    : upcoming && view?.phase === "pregame" ? "Pregame" : !scheduled ? "Time to be confirmed"
     : upcoming ? "Upcoming" : view?.done ? "Awaiting result" : "Awaiting update";
-  const clock = playing && [view.period, view.clock].filter(Boolean).join(" · ");
+  const clock = (playing || held) && gameSituation(view);
   const phase = game.phaseName || game.phaseCode;
   const round = game.roundName || (game.roundNumber != null ? `Round ${game.roundNumber}` : "");
   const context = [phase, round].filter(Boolean).join(" · ");
+  const updated = large && view?.delayed && score && !published(game) ? view.validAt : null;
   const time = upcoming && scheduled ? formatTimeOfDay(scheduled) : null;
 
   return (
@@ -58,10 +61,10 @@ export function LiveMatch({ game, view, now, large = false, showDate = false }) 
         </div>
         <Club team={game.roadTeam} large={large} side="Away" />
       </div>
-      {(showDate || large || view?.notice) && (
+      {(showDate || large) && (
         <div className="flex flex-wrap items-center justify-center gap-2 border-t border-base-300 px-3 py-2 text-center text-xs">
-          {(showDate || large) && scheduled && <time className="muted" dateTime={scheduled}>{formatDateTime(scheduled)}</time>}
-          {view?.notice && <span role="status" className="font-semibold">{view.notice}</span>}
+          {scheduled && <time className="muted" dateTime={scheduled}>{formatDateTime(scheduled)}</time>}
+          {updated && <span role="status" className="muted">Last updated <time dateTime={updated}>{formatTimeOfDay(updated)}</time></span>}
         </div>
       )}
     </>

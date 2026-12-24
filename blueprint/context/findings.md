@@ -69,7 +69,7 @@
 **Found:** 2026-12-23 by /audit independent (scope: current, lens: performance)
 **Why it matters:** The adapter accepts every nonnegative safe integer as a game minute. The chart builds one guide per minute and searches all period boundaries for each one. With two synthetic observations at 0 and 3600, the adapter and chart scale accepted 3600. The chart's enumeration produced 716 period labels, 2885 minute guides and 2322345 comparisons. This would run again on chart updates. Only feed data or a developer recording can supply this value. No such game-night input or browser slowdown was observed.
 **Suggested fix:** Reject impossible game minutes in the adapter using the existing six-hour game limit and retain the previous valid series. Guard chart generation against out-of-range restored data. Cover an outlier and a valid overtime.
-**Resolution:**
+**Resolution:** Still open at 03818fb. The adapter accepts arbitrary nonnegative integer minutes and Evolution uses the maximum to generate guides.
 
 ### F-38 [P3] open - Several imported Live helpers have no callers
 
@@ -77,4 +77,4 @@
 **Found:** 2026-12-23 by /audit independent (scope: current, lens: quality)
 **Why it matters:** The new modules include unused event grouping, lead, gain, foul and timeout calculations. Project searches found only the definitions of eventRows, biggestLeads, scoreGains, periodFouls and timeoutsLeft. Maintaining a second set of score calculations makes it harder to identify where to fix corrections.
 **Suggested fix:** Remove the unused functions and their private dependencies. The active views already use pbpRows, gameFlow, timeoutsTaken and Header foul totals. No current requirement would be lost.
-**Resolution:**
+**Resolution:** Still open at 03818fb. Searching frontend/src for all five names returned their definitions only.

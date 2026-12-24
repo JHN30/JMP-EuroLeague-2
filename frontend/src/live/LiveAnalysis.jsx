@@ -5,8 +5,9 @@ import { BoxScoreTab } from "./components/BoxScoreTab";
 import { TeamComparisonTab } from "./components/TeamComparisonTab";
 import { PlayByPlayTab } from "./components/PlayByPlayTab";
 import { NO_PBP_FILTER } from "./lib/pbp";
-import { hasFinalPlay, historyGaps } from "./lib/scoring";
+import { hasFinalPlay, historyGaps, lastScoringPlay } from "./lib/scoring";
 import { periodNumber } from "./lib/quarters";
+import { freshFor, lagging, missingFeeds } from "./lib/sources";
 import { GameFlowTab } from "./components/GameFlowTab";
 import { Shooting } from "./components/ShootingTab";
 import { RotationsTab } from "./components/RotationsTab";
@@ -39,7 +40,18 @@ function Overview({ game, plays, open, position }) {
   return <OverviewTab game={game} plays={plays} reference={position ?? now} onCompare={() => open("comparison")} />;
 }
 
-export default function LiveAnalysis({ fixture, view, season, position }) {
+// Feeds arrive separately, so a basket can reach one a few seconds before another. A feed ahead of the score is not late.
+// Only the same reported points staying behind it for a whole window mean that a feed's updates have stopped.
+function useStuck(view, reported) {
+  const behind = reported && view.score && reported.some((points, i) => points !== view.score[i]) &&
+    reported[0] + reported[1] <= view.score[0] + view.score[1];
+  const mismatch = behind ? reported.join("-") : null;
+  const [gap, setGap] = useState(null);
+  if (mismatch !== (gap?.mismatch ?? null)) setGap(mismatch && { mismatch, since: view.validAt });
+  return !!mismatch && (view.done || Date.parse(view.validAt) - Date.parse(gap?.since) > freshFor(view.phase));
+}
+
+export default function LiveAnalysis({ fixture, view, season, position, started }) {
   const [shooting, setShooting] = useState("Zones");
   const [filter, setFilter] = useState(NO_PBP_FILTER);
   const { state } = useLocation();
@@ -59,28 +71,43 @@ export default function LiveAnalysis({ fixture, view, season, position }) {
     ...feed,
     plays: [...feed.plays].sort((a, b) => periodNumber(a.period) - periodNumber(b.period) || a.order - b.order),
   }), [feed]);
-  const missingEnd = view?.phase === "final" && !hasFinalPlay(ordered?.plays ?? [], view.score);
+  const plays = ordered?.plays ?? [];
+  const missingEnd = view?.phase === "final" && !hasFinalPlay(plays, view.score);
   const gaps = useMemo(() => ordered && historyGaps(ordered.plays).size > 0, [ordered]);
-  const partial = missingEnd || gaps;
-  const showPartial = active === "play-by-play" || (!missingEnd && ["game-flow", "rotations"].includes(active));
+  const boxStuck = useStuck(view, view?.data?.boxscore?.map(side => side.totals.points));
+  const playsStuck = useStuck(view, feed && (lastScoringPlay(plays)?.score ?? [0, 0]));
   const teams = [fixture.localTeam, fixture.roadTeam];
   // Plays can arrive before Header. Match permanent club codes, never TV labels.
   const header = view?.data?.header;
   const clubs = {
+    home: header?.home || teams[0]?.name || "Home",
+    away: header?.away || teams[1]?.name || "Away",
     homeCode: header?.homeCode || teams[0]?.clubCode,
     awayCode: header?.awayCode || teams[1]?.clubCode,
     tvCodes: teams.map((t, i) => header?.tvCodes?.[i] || t?.tvCode || t?.clubCode),
   };
+  // A held score can be newer than the Header that came with the details. Its clock wins, and the older
+  // Header's elapsed time no longer says which period ended.
+  const situation = header && {
+    score: view.score ?? header.score, period: view.period ?? header.period, clock: view.clock ?? header.clock,
+  };
+  const current = header && situation.period === header.period && situation.clock === header.clock;
+  const known = header && { ...header, ...clubs, ...situation, elapsed: view.elapsed ?? (current ? header.elapsed : "") };
   const game = {
     key: `E${season.slice(-4)}:${fixture.gameCode}`,
     phase: "waiting",
     ...view,
     clubs,
+    // Enough to match plays and shots to a team without the Header's other facts.
+    sides: known ?? (clubs.homeCode && clubs.awayCode && clubs.homeCode !== clubs.awayCode ? clubs : undefined),
     data: {
       ...view?.data,
-      header: header && { ...header, ...clubs },
-      playbyplay: partial && !showPartial ? undefined : ordered,
+      header: known,
+      playbyplay: ordered,
     },
+    // Lists show whatever plays arrived. Anything that needs every play since tip-off checks this first.
+    partial: missingEnd || gaps,
+    playsLate: playsStuck || (!!view && lagging(view, "playbyplay")),
     sources: view?.sources ?? {},
     schedule: fixture.scheduledAt ? {
       start: view?.scheduled ? new Date(view.opensAt + 300_000).toISOString() : fixture.scheduledAt,
@@ -88,28 +115,37 @@ export default function LiveAnalysis({ fixture, view, season, position }) {
       shortNames: teams.map(t => t?.abbreviatedName || t?.name),
     } : undefined,
   };
+  // Once a game is on, an empty panel would claim that nothing has happened. Say which feed is absent instead.
+  const playing = game.phase !== "pregame" && (started || ["in-progress", "finalizing", "final"].includes(game.phase));
+  const missing = playing ? missingFeeds({ ...game, data: view?.data ?? {} }) : {};
+  game.missing = missing;
+  const nothing = playing && !Object.keys(view?.data ?? {}).length;
+  const absent = missing[{ "box-score": "boxscore", comparison: "boxscore", shooting: "points", "game-flow": "playbyplay", "play-by-play": "playbyplay" }[active]]
+    ?? (active === "rotations" ? missing.boxscore ?? missing.playbyplay : undefined);
+
   const box = game.data.boxscore;
-  const behind = box && game.score && box.some((side, i) => side.totals.points !== game.score[i]);
-  const boxDelayed = behind || ["blocked", "error", "empty"].includes(game.sources.boxscore?.status);
-  const plays = game.data.playbyplay?.plays ?? [];
+  const boxNote = box && (boxStuck || lagging(game, "boxscore")) && "Box score updates delayed. Showing the last reported figures.";
   return (
     <div className="live-analysis grid min-w-0 grid-cols-1 gap-3">
       <TabStrip ariaLabel="Live game" panelId="live-content" tabs={tabs} activeKey={active} onChange={open} level={1} scrolling />
       <TabPanel id="live-content" focusKey={active} scroll={false} className="min-w-0">
-        {partial && <p role="status" className="mb-2 text-sm text-warning">Some plays are missing. Full-game statistics are limited.</p>}
-        {boxDelayed && <p role="status" className="mb-2 text-sm font-semibold text-warning">
-          Box score updates delayed. {box ? "Showing the last reported figures." : "Waiting for figures."}
-        </p>}
-        {["game-flow", "play-by-play", "rotations"].includes(active) && ["error", "blocked", "empty"].includes(game.sources.playbyplay?.status) &&
+        {nothing || absent ? <p role="status" className="panel p-5 text-center text-sm">
+          {!nothing ? absent : game.done ? "Game stats unavailable." : game.delayed ? "Waiting for game stats." : "Loading game stats…"}
+        </p> : <>
+        {game.partial && <p role="status" className="mb-2 text-sm text-warning">Some plays are missing. Full-game statistics are limited.</p>}
+        {boxNote && ["overview", "box-score", "rotations", "comparison"].includes(active) &&
+          <p role="status" className="mb-2 text-sm text-warning">{boxNote}</p>}
+        {["game-flow", "play-by-play", "rotations"].includes(active) && feed && game.playsLate &&
           <p role="status" className="mb-2 text-sm text-warning">Play-by-play updates delayed.</p>}
         {active === "rotations" && <RotationsTab game={game} plays={plays} />}
-        {active === "shooting" && <Shooting game={game} view={shooting} onView={setShooting} />}
-        {active === "game-flow" && <GameFlowTab game={game} plays={plays} />}
+        {active === "shooting" && <Shooting game={game} boxLate={!!boxNote} view={shooting} onView={setShooting} />}
+        {active === "game-flow" && <GameFlowTab game={game} plays={plays} boxNote={boxNote} />}
         {active === "play-by-play" && <PlayByPlayTab game={game} filter={filter} onFilter={setFilter} />}
         {active === "comparison" && <TeamComparisonTab game={game} />}
         {active === "box-score" && <BoxScoreTab game={game} team={team} onTeam={setTeam} view={boxView} onView={setBoxView} />}
-        {active === "dashboard" && <Dashboard shooting={shooting} onShooting={setShooting} game={game} plays={plays} tabs={tabs} open={open} />}
+        {active === "dashboard" && <Dashboard shooting={shooting} onShooting={setShooting} game={game} plays={plays} tabs={tabs} open={open} boxNote={boxNote} />}
         {active === "overview" && <Overview position={position} game={game} plays={plays} open={open} />}
+        </>}
       </TabPanel>
     </div>
   );

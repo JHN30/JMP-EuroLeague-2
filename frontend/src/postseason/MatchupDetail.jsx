@@ -3,6 +3,7 @@ import { upcomingGamesOptions } from "../dashboard/homeQueries";
 import { useDefaultSeasonCode } from "../season/useDefaultSeasonCode";
 import { FixtureAction } from "../live/FixtureScore";
 import { useFixtureList } from "../live/useFixtureScores";
+import { useKnownResults } from "../live/useLive";
 import { Link } from "react-router";
 import { formatShortDate, formatTimeOfDay } from "../lib/format";
 import Panel from "../lib/Panel";
@@ -68,7 +69,7 @@ function useMatchupFixtures(season, slot, games, clubs) {
 export default function MatchupDetail({ slot, seasonCode, returnContext }) {
   const clubs = slot.participants.filter((side) => side.clubCode);
   const byCode = new Map(clubs.map((side) => [side.clubCode, side]));
-  const games = slot.series?.games ?? [];
+  const games = (slot.series?.games ?? []).map(useKnownResults(seasonCode));
   const fixtures = useMatchupFixtures(seasonCode, slot, games, byCode);
   const { observe, ...scores } = useFixtureList(seasonCode, fixtures, "matchup", returnContext);
   const comparable = clubs.length === 2 && slot.state !== "done";

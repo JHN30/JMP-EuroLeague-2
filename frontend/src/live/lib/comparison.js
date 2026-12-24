@@ -2,7 +2,8 @@ import { shots, TEAM_FOULS_HINT, totals, } from "./boxstats.js";
 import { playerName } from "./events.js";
 import { gameFlow, } from "./flow.js";
 import { gameTime } from "./format.js";
-import { periodColumns, periodNumber, periodPlayed, periodScore } from "./quarters.js";
+import { periodColumns, periodPlayed, periodScore } from "./quarters.js";
+import { lastScoringPlay } from "./scoring.js";
 import { hasLocation, shotZone } from "./zones.js";
 
 /** One team's points by shot type, for the stacked bar. */
@@ -78,16 +79,21 @@ function leadersOf(sides, value) {
   );
 }
 
-/** Each team's highest-scoring period: its points and the period's label; null before any period has points. */
+/**
+ * Each team's highest-scoring period: its points and the period's label; null before any period has points, or while
+ * the periods leave some of the team's points out, since those could make another one the best.
+ */
 function bestPeriods(box) {
   const columns = periodColumns(box);
   return box.slice(0, 2).map((t) => {
-    let best = null;
+    let best = null,
+      sum = 0;
     for (const { key, label } of columns) {
       const points = t.quarters[key] ?? 0;
+      sum += points;
       if (points > (best?.points ?? 0)) best = { points, label };
     }
-    return best;
+    return sum < t.totals.points ? null : best;
   });
 }
 
@@ -123,9 +129,11 @@ export function quartersWon(box, current = 0) {
 /**
  * The Team comparison tab's groups, from box score totals and starter flags, Header's team fouls, made twos located in
  * the paint, the shooting graphic feed's rows, and the game flow. Starters vs bench leaves the team turnovers out of
- * both units (the Comparison feed adds them to the bench). Possessions = FGA + 0.44·FTA − OREB + TOV.
+ * both units (the Comparison feed adds them to the bench). Possessions = FGA + 0.44·FTA − OREB + TOV. `periods` is the
+ * box score with its period points settled (`reconcileBox`), and `current` the period being played. `partial` plays give
+ * no game flow.
  */
-export function comparisonGroups({ box, header, plays, points, feed, final }) {
+export function comparisonGroups({ box, periods: periodBox, current, header, plays, partial, points, feed, final }) {
   if (!box || box.length < 2 || !header) return null;
   const sides = box.slice(0, 2);
   const [home, away] = sides.map((t) => t.totals);
@@ -159,9 +167,9 @@ export function comparisonGroups({ box, header, plays, points, feed, final }) {
   const unit = (starter, value) =>
     sides.map((t) => t.players.filter((p) => p.starter === starter).reduce((s, p) => s + value(p), 0));
 
-  const flow = gameFlow(plays, final);
+  const flow = partial || !lastScoringPlay(plays) ? null : gameFlow(plays, final);
   const droughts = flow && [flow.droughts[0]?.seconds ?? 0, flow.droughts[1]?.seconds ?? 0];
-  const periods = bestPeriods(box);
+  const periods = bestPeriods(periodBox);
   const fouls = header.fouls;
   const split = both((p, t) => ({ two: 2 * t.twoMade, three: 3 * t.threes, ft: t.ftm, total: p.points }));
   const lead = (value) => ({ leaders: leadersOf(sides, value) });
@@ -183,7 +191,7 @@ export function comparisonGroups({ box, header, plays, points, feed, final }) {
   const signed = (v) => (v === null ? "-" : v > 0 ? `+${v.toFixed(1)}` : v.toFixed(1));
   const extra = both((p, _, side) => p.offRebounds + (side ? home : away).turnovers - p.turnovers);
   const clutch = clutchPoints(plays);
-  const quarters = quartersWon(sides, periodNumber(header.period));
+  const quarters = quartersWon(periodBox, current);
   const opp = (side) => (side ? home : away);
   const oppTeam = (side) => (side ? h : a);
 

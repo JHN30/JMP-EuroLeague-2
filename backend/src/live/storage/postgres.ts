@@ -49,6 +49,10 @@ export async function restore(pool: LivePool, key: string, detail: boolean, now:
     state.schedule = stored.schedule;
     state.phase = stored.phase;
     state.sourceTime = stored.updatedAt;
+    const changedAt = games[0].correction_due?.headerChangedAt;
+    if (stored.header && typeof changedAt === "string" && Date.parse(changedAt) <= Date.parse(stored.updatedAt)) {
+      state.sources.header.changedAt = changedAt;
+    }
     if (stored.lifecycle.finalSince !== null) {
       for (const name of endpoints) {
         const deadline = games[0].correction_due?.[name];
@@ -60,7 +64,8 @@ export async function restore(pool: LivePool, key: string, detail: boolean, now:
         }
       }
     }
-    if (detail) {
+    // A final recorded by score cards alone has no child rows to restore.
+    if (detail && stored.endpoints.some(name => name !== "header")) {
       const rows = { games } as StoredRows;
       for (const table of TABLES) if (table !== "games") rows[table] = await read(table);
       state.data = dataFromRows(rows);

@@ -1,8 +1,9 @@
 import { useState, useSyncExternalStore } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { address } from "../lib/apiClient";
+import { reconcile } from "./client";
 import { published, unavailable } from "./gameDay";
-import { gameKey, validView } from "./scores";
+import { gameKey, scoreTime, validView } from "./scores";
 
 function watchVisibility(refresh) {
   document.addEventListener("visibilitychange", refresh);
@@ -49,13 +50,15 @@ export function useRetainedGame(season, game, now, open, latest) {
   // The client already orders stream revisions. Preserve the last confirmed detail
   // before the subscription drops, including a final retracted by a newer Header.
   if (open && latest?.score && latest.data && latest !== last &&
-      (latest.validAt || (!last?.validAt && latest.phase === "final"))) {
+      (latest.validAt || (latest.phase === "final" && scoreTime(latest) >= scoreTime(last)))) {
     setLast(latest);
   }
   const stored = eligible ? saved.data : null;
-  const newer = stored?.score && stored.validAt &&
-    (!last?.validAt || Date.parse(stored.validAt) > Date.parse(last.validAt));
-  const retained = newer || !last ? stored : last;
+  // On entry from a card, merge the saved stats with its score just as the stream would.
+  // If the game stayed open, keep its full detail until we can prove the saved score is newer.
+  let retained = last ?? (eligible && latest?.score ? latest : null);
+  if (stored?.score && !last) retained = reconcile(retained, stored);
+  if (stored?.score && last && scoreTime(stored) > scoreTime(last)) retained = stored;
   const view = open ? latest : past && retained ? { ...retained, done: true } : null;
   return {
     view, past,

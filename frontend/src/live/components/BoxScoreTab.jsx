@@ -161,7 +161,7 @@ function TeamTable({
 }) {
   const leaders = columnLeaders(box.players);
   const over = game.phase === "final" || game.phase === "finalizing";
-  const h = game.data.header;
+  const h = game.sides;
   const outs = h ? foulIncidents(game.data.playbyplay?.plays ?? [], [h.homeCode, h.awayCode])[side] : [];
   const out = (p) => outs.find((x) => x.playerId === p.id && (x.what === "fouled out" || x.what === "ejected"));
   const sorted = shown.find((c) => c.label === sort);
@@ -237,7 +237,7 @@ export function BoxScoreTab({
   view,
   onView,
 }) {
-  const h = game.data.header;
+  const h = game.sides;
   const box = game.data.boxscore;
   const codes = sideCodes(h);
   const phone = !useMediaQuery("(min-width: 40rem)");

@@ -1,5 +1,4 @@
-import { periodLabel,   } from "../model.js";
-import { periodColumns, periodNumber } from "./quarters.js";
+import { breakPeriod, periodColumns, periodNumber, periodScore, runningScores } from "./quarters.js";
 
 export const basketPoints = new Map([["2FGM", 2], ["3FGM", 3], ["FTM", 1]]);
 
@@ -59,35 +58,94 @@ export function currentScore(data, phase) {
 }
 
 /**
- * The period the period tables count as current. Header reports none during breaks and, being the most cached feed,
- * keeps doing so for up to ~30 s after the next period starts, so Play-by-Play's current period fills in.
+ * The period the period tables count as current: the scoreboard's, or during a break the one just played, whose final
+ * score it still shows. It names none in the first moments of a game either. Without a scoreboard it is the latest
+ * play's. Play-by-Play's own current period is not used: during a break it already names the next one.
  */
-export function currentPeriod(data) {
-  if (data.header?.period) return data.header.period;
-  const n = data.playbyplay?.actualPeriod ?? 0;
-  return n > 0 ? periodLabel(n) : undefined;
+export function currentPeriod({ data, ...view }) {
+  const board = data.header ?? view;
+  const opening = /^0?0:/.test(board.elapsed) ? "Q1" : undefined;
+  return board.period || breakPeriod(board) || opening || data.playbyplay?.plays.at(-1)?.period;
+}
+
+const samePoints = (a, b) => a[0] === b[0] && a[1] === b[1];
+
+/** The score when period `n` ended. Null unless its end or a later basket shows that the plays have all its points. */
+function scoreAfter(plays, n) {
+  const gaps = historyGaps(plays);
+  let score = null, ended = false;
+  for (const play of plays) {
+    const period = periodNumber(play.period);
+    if (period < n) continue;
+    if (period > n) {
+      if (gaps.has(play)) return null;
+      if (play.score) return score;
+      continue;
+    }
+    if (play.score || gaps.has(play)) score = play.score;
+    if (play.type === "EP" || play.type === "EG") ended = true;
+  }
+  return ended ? score : null;
 }
 
 /**
  * The box score as period tables show it next to `score`: each team's total is the score, and the current `period`
- * is the score minus the other periods. A faster feed can be ahead of the box score, and the box score's own period
+ * is the score minus the earlier periods. A faster feed can be ahead of the box score, and the box score's own period
  * points (ByQuarter) trail its team totals in about one snapshot in six, so the periods otherwise would not add up.
+ *
+ * The box score can also stop before a period ends. Its periods are complete up to the last one it has reached. That one
+ * and any later one need the same total as `score`, or `plays` that go past their end. Without either their points are
+ * unknown (null), and the difference belongs to no period.
+ *
+ * The box score can also be the first to reach the next period. The table then waits there for `score`.
  */
-export function reconcileBox(box, score, period) {
+export function reconcileBox(box, score, period, plays = []) {
   if (box?.length !== 2 || !score) return box;
   const n = periodNumber(period);
-  const key = n > 4 ? `Extra${n - 4}` : `Quarter${n}`;
   const columns = periodColumns(box);
-  const earlier = columns.filter(column => column.n < n);
-  const ahead = columns.some(column => column.n > n && box.some(team => team.quarters[column.key] > 0));
+  const sums = runningScores(box, columns.map(column => column.key));
+  // The box score lists an overtime once it has begun.
+  const reached = Math.max(0, ...columns.filter(column => column.n > 4 || box.some(team => team.quarters[column.key] > 0)).map(column => column.n));
+  // The score when period `k` ended, then the points in `k` when it stood at `end`. Null when nothing received proves them.
+  const after = k => {
+    if (k === 0) return [0, 0];
+    if (k < reached) return sums[k - 1];
+    return sums[k - 1] && samePoints(sums[k - 1], score) ? sums[k - 1] : scoreAfter(plays, k);
+  };
+  const points = (k, end) => {
+    const start = after(k - 1);
+    const gained = start && end && end.map((p, i) => p - start[i]);
+    return gained?.every(p => p >= 0) ? gained : null;
+  };
+  const settled = new Map();
+  // Without a current period the box score's last one can still be running. Neither its own total nor an older score
+  // says anything about it.
+  const newer = sums[reached - 1] && score[0] + score[1] > sums[reached - 1][0] + sums[reached - 1][1] &&
+    !samePoints(box.map(team => team.totals.points), score);
+  const last = n ? n - 1 : newer ? reached : 0;
+  for (const { key, n: k } of columns) {
+    if (k >= reached && k <= last && periodScore(box, key)) settled.set(key, points(k, after(k)));
+    if (n && k > n && k <= reached) settled.set(key, [0, 0]);
+  }
+  if (n && (n === 1 || sums[n - 2])) settled.set(n > 4 ? `Extra${n - 4}` : `Quarter${n}`, points(n, score));
   const teams = box.map((t, i) => {
-    const known = !ahead && earlier.length === n - 1 && earlier.every(column => Number.isFinite(t.quarters[column.key]));
-    const current = known ? score[i] - earlier.reduce((sum, column) => sum + t.quarters[column.key], 0) : null;
-    const quarters = current !== null && current >= 0 && current !== t.quarters[key] ? { ...t.quarters, [key]: current } : t.quarters;
-    if (quarters === t.quarters && t.totals.points === score[i]) return t;
+    const changed = [...settled].filter(([key, pair]) => (pair?.[i] ?? null) !== (t.quarters[key] ?? null));
+    if (!changed.length && t.totals.points === score[i]) return t;
+    const quarters = changed.length ? { ...t.quarters, ...Object.fromEntries(changed.map(([key, pair]) => [key, pair?.[i] ?? null])) } : t.quarters;
     return { ...t, quarters, totals: { ...t.totals, points: score[i] } };
   });
   return teams.every((t, i) => t === box[i]) ? box : teams;
+}
+
+/** The box score with its periods settled for this game's score, and the number of the period being played. */
+export function settledBox(game) {
+  const plays = game.data.playbyplay?.plays ?? [];
+  const score = game.score ?? currentScore(game.data, game.phase);
+  // Without a scoreboard, another feed can report a newer score than the plays that name the period.
+  const latest = lastScoringPlay(plays)?.score;
+  const matched = game.score || (latest && score && samePoints(latest, score));
+  const period = matched ? currentPeriod(game) : undefined;
+  return { box: reconcileBox(game.data.boxscore, score, period, plays), period: periodNumber(period) };
 }
 
 export function lastScoringPlay(plays) {
@@ -110,6 +168,12 @@ export function playMinute(play) {
     length = overtime ? 5 : 10;
   const remaining = Number(clock[1]) + Number(clock[2]) / 60;
   return Math.max(start, Math.ceil(start + length - remaining) - 1);
+}
+
+/** The minute Header has reached, counted the same way. A break belongs to the last minute before it. */
+export function headerMinute(header) {
+  const ended = breakPeriod(header);
+  return playMinute(ended ? { period: ended, clock: "00:00" } : { ...header });
 }
 
 /**

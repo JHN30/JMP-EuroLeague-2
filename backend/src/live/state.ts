@@ -1,5 +1,5 @@
 import { normalize } from "./adapters";
-import { endpoints, emptySource, periodLabel, RECENT_CHECKS, type GameState, type RecordingEvent } from "./model";
+import { endpoints, emptySource, RECENT_CHECKS, type GameState, type RecordingEvent } from "./model";
 
 export function newGame(key: string, now: number): GameState {
   const [season, game] = key.split(":");
@@ -10,18 +10,25 @@ export function newGame(key: string, now: number): GameState {
   };
 }
 
+function periodNumber(label: string) {
+  const match = /^(Q|OT)(\d+)$/.exec(label);
+  return match ? Number(match[2]) + (match[1] === "OT" ? 4 : 0) : 0;
+}
+
 function phase({ header, playbyplay }: GameState["data"]): GameState["phase"] {
   if (!header) return "waiting";
-  if (header.period.startsWith("OT") && playbyplay && playbyplay.actualPeriod >= 5) {
-    header.period = periodLabel(Math.max(playbyplay.actualPeriod, 4 + Number(header.period.slice(2))));
-  }
   const elapsed = Number(header.elapsed.split(":")[0]);
   const tied = header.score[0] === header.score[1];
   // EG can arrive while Header still holds a break score. Confirm the result
   // only from a non-live Header through regulation, leaving ties for overtime.
   const regulationPlayed = Number.isSafeInteger(elapsed) && elapsed >= 40 && /^\d+(?::[0-5]\d)?$/.test(header.elapsed);
   if (!header.live && !tied && regulationPlayed) return "final";
-  if (playbyplay?.ended) return "finalizing";
+  // EG leads the Header, except beside a tie, which no game ends with, or once the Header names a later period.
+  // Score-only viewers can keep an old EG through overtime and a corrected final.
+  const reached = periodNumber(header.period);
+  if (playbyplay?.ended && !tied && playbyplay.plays.some(p => p.type === "EG" && periodNumber(p.period) >= reached)) {
+    return "finalizing";
+  }
   if (!header.period && elapsed === 0 && header.score.every(n => !n) && !playbyplay?.plays.some(p => p.type !== "BP")) {
     return "pregame";
   }

@@ -16,6 +16,8 @@ export function gameStream(connect, publish, delay) {
     const { key } = run;
     let source;
     let revision = 0;
+    // The snapshot is complete. Updates leave out unchanged feeds and send null for a removed one.
+    let data = {};
     function retry() {
       if (run !== current || source !== run.source) return;
       close(run);
@@ -36,9 +38,11 @@ export function gameStream(connect, publish, delay) {
           retry();
           return;
         }
+        data = Object.fromEntries(Object.entries({ ...data, ...game.data }).filter(([, feed]) => feed !== null));
         revision = game.revision;
         run.failures = 0;
-        publish(game);
+        // The display merge also needs to distinguish a withdrawal from a missing feed on reconnect.
+        publish({ ...game, data }, from ? game.data : undefined);
         if (game.done || game.scheduled) {
           close(run);
           if (!game.done) run.timer = setTimeout(() => open(run), Math.max(15_000, game.opensAt - Date.now()));

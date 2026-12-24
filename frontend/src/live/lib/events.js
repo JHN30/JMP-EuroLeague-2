@@ -75,16 +75,18 @@ export const knownCode = (type) => type in wording;
 /**
  * Each timeout and coach's challenge numbered by its team's running total for the game, in play order. The feed's own
  * counters can't be used: timeouts restart every period, and challenges run across both teams. Plays without a team
- * are left out, so they keep the feed's counter.
+ * are left out, so they keep the feed's counter. After one of the `gaps` (from `historyGaps`) the total is unknown: 0.
  */
-export function gameCounts(plays) {
+export function gameCounts(plays, gaps = new Set()) {
   const counts = new Map(),
     totals = new Map();
+  let known = true;
   for (const p of plays) {
+    if (gaps.has(p)) known = false;
     if ((p.type !== "TOUT" && p.type !== "CCH") || !p.team) continue;
     const key = `${p.type}:${p.team}`;
     totals.set(key, (totals.get(key) ?? 0) + 1);
-    counts.set(p.id, totals.get(key));
+    counts.set(p.id, known ? totals.get(key) : 0);
   }
   return counts;
 }
@@ -103,7 +105,7 @@ export function describe(p, counts) {
   if (w.detail === "count") return { title: w.title, detail: join(who, eventCounter(p.description)) };
   if (w.detail === "timeout") {
     const n = counts?.get(p.id);
-    return { title: w.title, detail: n ? ordinal(n) : eventCounter(p.description) };
+    return { title: w.title, detail: n ? ordinal(n) : n === 0 ? "" : eventCounter(p.description) };
   }
   return { title: w.title, detail: "" };
 }

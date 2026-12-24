@@ -1,11 +1,11 @@
 import { useState } from "react";
 
 import { useElementSize } from "../element-size.js";
-import { flowAxis, gameFlow, missingPlayTimes, runLabelSides } from "../lib/flow.js";
+import { flowAxis, flowNeeds, gameFlow, runLabelSides } from "../lib/flow.js";
 import { gameTime } from "../lib/format.js";
 import { readable } from "../lib/overview.js";
-import { periodNumber, periodPlayed, periodScore } from "../lib/quarters.js";
-import { currentPeriod, currentScore, reconcileBox } from "../lib/scoring.js";
+import { periodPlayed, periodScore } from "../lib/quarters.js";
+import { settledBox } from "../lib/scoring.js";
 import { Empty, Panel, PanelTitle } from "./ui.jsx";
 
 const tones = ["text-primary", "text-secondary"];
@@ -360,20 +360,21 @@ function FlowNotes({ flow, teams }) {
  * droughts, lead changes, ties, and period scores. Pointing at the chart or focusing it reads out the score at each
  * basket.
  */
-export function GameFlowTab({ game, plays }) {
-  const h = game.data.header;
+export function GameFlowTab({ game, plays, boxNote }) {
+  const h = game.sides;
   const [pick, setPick] = useState(null);
-  const flow = gameFlow(plays, game.phase === "final");
-  if (!flow && missingPlayTimes(plays)) return <Empty text="Waiting for scoring play times." />;
-  if (!flow) return <Empty text={game.phase === "final" ? "Waiting for complete play-by-play." : "Game flow needs the earlier plays."} />;
+  const flow = game.partial ? null : gameFlow(plays, game.phase === "final");
+  if (!flow) return <Empty text={flowNeeds(plays, game.phase === "final")} />;
   const teams = {
     names: [h ? readable(h.home) : "Home", h ? readable(h.away) : "Away"],
     codes: h?.tvCodes ?? ["HOME", "AWAY"],
   };
   const started = flow.points.length > 1;
-  const period = currentPeriod(game.data);
-  const box = reconcileBox(game.data.boxscore, game.score ?? currentScore(game.data, game.phase), period);
+  const { box, period } = settledBox(game);
   const picked = pick !== null && pick < flow.points.length ? flow.points[pick] : null;
+  // The chart's own line follows the plays. Only the scores under its periods come from the box score.
+  const periodScores = box?.length === 2 && periods(flow.length).some(p =>
+    periodPlayed(box, p.key, p.n, period) && periodScore(box, p.key));
   return (
     <div className="grid gap-2" data-testid="game-flow">
       <SummaryStrip flow={flow} teams={teams} />
@@ -382,11 +383,12 @@ export function GameFlowTab({ game, plays }) {
         {started ? (
           <>
             <TimeLeading flow={flow} teams={teams} readout={picked ? readoutText(picked, teams.codes) : null} />
-            <LeadTracker flow={flow} teams={teams} box={box} current={periodNumber(period)} pick={picked ? pick : null} onPick={setPick} />
+            <LeadTracker flow={flow} teams={teams} box={box} current={period} pick={picked ? pick : null} onPick={setPick} />
+            {boxNote && periodScores && <p role="status" className="mt-1 text-xs text-warning">{boxNote}</p>}
             <FlowNotes flow={flow} teams={teams} />
           </>
         ) : (
-          <Empty text={game.phase === "waiting" ? "The lead tracker starts at tip-off." : "Waiting for scoring plays."} />
+          <Empty text={game.phase === "waiting" && !game.missing?.header ? "The lead tracker starts at tip-off." : "Waiting for scoring plays."} />
         )}
       </Panel>
     </div>

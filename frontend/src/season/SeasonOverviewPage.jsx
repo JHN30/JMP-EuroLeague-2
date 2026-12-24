@@ -944,10 +944,10 @@ export default function SeasonOverviewPage() {
     );
   }
 
+  const checkingResults = playedGamesQuery.isLoading || knockoutPhaseGamesQueries.some((query) => query.isLoading);
   const summaryLoading =
-    knockoutPhaseGamesQueries.some((query) => query.isLoading) ||
+    checkingResults ||
     eliminationSeriesQuery.isLoading ||
-    playedGamesQuery.isLoading ||
     finalFourGamesQuery.isLoading ||
     standingsQuery.isLoading ||
     tableStandingsQueries.some((query) => query.isLoading) ||
@@ -972,7 +972,7 @@ export default function SeasonOverviewPage() {
       </m.div>
 
       {["notStarted", "inProgress"].includes(format?.status) && (
-        <SeasonFixtures season={seasonCode} played={playedGames} phases={knockoutPhaseGamesQueries} />
+        <SeasonFixtures season={seasonCode} played={playedGames} phases={knockoutPhaseGamesQueries} checkingResults={checkingResults} />
       )}
 
       {summaryLoading ? (

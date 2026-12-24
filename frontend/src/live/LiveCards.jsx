@@ -1,16 +1,14 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { gamePath } from "../lib/pagePaths";
-import { groupFor, inWindow } from "./gameDay";
+import { groupFor, scoreWindow } from "./gameDay";
 import { useLiveScore } from "./useLive";
 import { LiveMatch } from "./LiveMatch";
 
 const order = ["Live", "Upcoming", "Awaiting update", "Finished", "Schedule changes"];
 
-function Card({ remember, game, season, now, visible, fallback, onGroup }) {
-  const eligible = inWindow(game, now);
-  const score = useLiveScore(season, game.gameCode, eligible && visible);
-  const view = eligible ? score : score?.phase === "final" && !game.played && game.status === "scheduled" ? score : undefined;
+function Card({ remember, game, season, now, visible, showDate, onGroup }) {
+  const view = useLiveScore(season, game, scoreWindow(game, now), visible);
   const group = groupFor(game, view, now);
   const tip = view?.scheduled ? view.opensAt + 300_000 : Date.parse(game.scheduledAt);
   useLayoutEffect(() => {
@@ -21,12 +19,12 @@ function Card({ remember, game, season, now, visible, fallback, onGroup }) {
     <Link onClick={event => remember(event, game.gameCode)} data-live-card={game.gameCode} to={gamePath(season, game)}
       state={{ fixtureFrom: { pathname: `/${season}/live` } }}
       className={`panel block min-w-0 overflow-hidden hover:border-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${group === "Live" ? "border-primary/60" : ""}`}>
-      <LiveMatch game={game} view={view} now={now} showDate={fallback} />
+      <LiveMatch game={game} view={view} now={now} showDate={showDate} />
     </Link>
   );
 }
 
-export default function LiveCards({ remember, games, season, now, fallback = false }) {
+export default function LiveCards({ remember, games, season, now, fallback = false, recent = false }) {
   const list = useRef(null);
   const [visible, setVisible] = useState(new Set());
   const [groups, setGroups] = useState({});
@@ -52,11 +50,11 @@ export default function LiveCards({ remember, games, season, now, fallback = fal
     setGroups(previous => previous[code]?.group === group && previous[code].tip === tip
       ? previous : { ...previous, [code]: { group, tip } });
   }, []);
-  const sections = fallback ? ["Upcoming round"] : order;
+  const sections = fallback ? ["Upcoming round"] : recent ? ["Recent games"] : order;
   return (
     <div ref={list} className="grid min-w-0 gap-3 lg:grid-cols-2 lg:gap-4">
       {sections.flatMap(group => {
-        const rows = fallback ? games : games.filter(g => (groups[g.gameCode]?.group ?? groupFor(g, null, now)) === group);
+        const rows = fallback || recent ? games : games.filter(g => (groups[g.gameCode]?.group ?? groupFor(g, null, now)) === group);
         if (group === "Upcoming") {
           const start = g => groups[g.gameCode]?.tip ?? Date.parse(g.scheduledAt);
           rows.sort((a, b) => start(a) - start(b) || a.gameCode - b.gameCode);
@@ -68,7 +66,7 @@ export default function LiveCards({ remember, games, season, now, fallback = fal
                 {group}<span aria-hidden="true" className="badge badge-sm badge-neutral">{rows.length}</span>
               </h2>
             )}
-            <Card key="match" remember={remember} game={game} season={season} now={now} visible={visible.has(game.gameCode)} fallback={fallback} onGroup={onGroup} />
+            <Card key="match" remember={remember} game={game} season={season} now={now} visible={visible.has(game.gameCode)} showDate={fallback || recent} onGroup={onGroup} />
           </Fragment>
         ));
       })}

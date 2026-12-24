@@ -169,26 +169,132 @@ assert.deepEqual(game.data.playbyplay?.plays.map(p => p.score), [null, [52, 40],
 async function overtime() {
   const final = start + 90 * 60_000;
   let now = final;
-  let data = { ...header, Live: false, GameTime: "40:00" };
-  const collector = new Collector("E2026", async url =>
-    Response.json(String(url).includes("/games") ? { data: [] } : data), () => now);
+  let data = { ...header, Live: false, Quarter: "4", GameTime: "40:00", RemainingPartialTime: "00:00" };
+  const reads: string[] = [];
+  const collector = new Collector("E2026", async input => {
+    const url = new URL(String(input));
+    reads.push(url.pathname.split("/").at(-1)!);
+    if (url.pathname.endsWith("/games")) return Response.json({ data: [{ gameCode: 66, utcDate: new Date(start).toISOString() }] });
+    const name = endpoints.find(e => url.pathname === "/api/" + paths[e])!;
+    if (name === "header") return Response.json(data);
+    if (name === "playbyplay") return Response.json({ ActualQuarter: 4, Live: false,
+      ForthQuarter: [{ NUMBEROFPLAY: 1, PLAYTYPE: "EG", MARKERTIME: "00:00" }] });
+    return Response.json(bodies[name]);
+  }, () => now);
   const entry = collector.track({ key, startAt: start, eligible: true, finalAt: null });
-  const tick = () => collector.tick(() => [{ key, level: "score", endedAt: null }]);
+  const detail: ViewerDemand = { key, level: "full", endedAt: null };
+  const tick = () => collector.tick(() => [detail, { key, level: "score", endedAt: null }]);
   await tick();
+  assert.equal(entry.state.data.playbyplay?.ended, true);
+  assert.equal(entry.state.phase, "final");
+  detail.endedAt = now;
+  reads.length = 0;
   now += 120_000;
   data.ScoreB = 46;
   await tick();
   assert.equal(entry.fixture.finalAt, final);
+  // The tie withdraws the final in the break, before anyone reads new plays.
   now += 120_000;
-  data = { ...header, Quarter: "OT", GameTime: "42:00" };
+  data = { ...data, ScoreB: 50, Quarter: "" };
   await tick();
   assert.equal(entry.fixture.finalAt, null);
+  assert.equal(entry.state.phase, "in-progress");
+  now += 15_000;
+  data = { ...header, ScoreB: 50, Quarter: "OT", GameTime: "41:00", RemainingPartialTime: "04:00" };
+  await tick();
+  assert.equal(entry.fixture.finalAt, null);
+  assert.equal(entry.state.phase, "in-progress");
+  assert.equal(entry.state.data.header?.period, "OT1");
+  assert.equal(entry.state.data.header?.clock, "04:00");
   assert.equal(Date.parse(entry.state.sources.header.nextCheckAt!), now + 15_000);
+  now += 15_000;
+  data = { ...data, ScoreA: 52, GameTime: "41:15", RemainingPartialTime: "03:45" };
+  await tick();
+  assert.equal(entry.state.phase, "in-progress");
+  assert.equal(entry.state.data.header?.clock, "03:45");
+  assert.deepEqual(reads, Array(4).fill("Header"));
+  // A real overtime EG can arrive before the confirming Header, even with an earlier EG still present.
+  observe(entry.state, { at: now, endpoint: "playbyplay", httpStatus: 200, data: {
+    ActualQuarter: 5, Live: false, ForthQuarter: [{ NUMBEROFPLAY: 1, PLAYTYPE: "EG" }],
+    ExtraTime: [{ NUMBEROFPLAY: 2, PLAYTYPE: "EG", MINUTE: 46 }],
+  } });
+  assert.equal(entry.state.phase, "finalizing");
+  // Game time counts completed minutes, so a labelled 45:00 is OT2 with any clock. The OT1 end play is over by then.
+  for (const [GameTime, RemainingPartialTime, period, phase] of [
+    ["44:00", "00:01", "OT1", "finalizing"], ["45:00", "", "OT2", "in-progress"], ["45:00", "00:00", "OT2", "in-progress"],
+    ["45:00", "04:32", "OT2", "in-progress"], ["46:00", "03:58", "OT2", "in-progress"], ["50:00", "", "OT3", "in-progress"],
+  ]) {
+    now += 15_000;
+    data = { ...data, Quarter: "OT", GameTime, RemainingPartialTime };
+    await tick();
+    assert.deepEqual([entry.state.data.header?.period, entry.state.phase], [period, phase]);
+  }
+  assert.equal(reads.length, 10);
+  assert(reads.every(name => name === "Header"));
   now = final + 600_000;
-  data.Live = false;
+  data = { ...data, Live: false, GameTime: "50:00", RemainingPartialTime: "00:00" };
   await tick();
   assert.equal(entry.fixture.finalAt, now);
   console.log("Malformed data, partial scores and retracted finals passed.");
+}
+
+// Every Header situation against an end play from Q4, OT1 and OT2. It leads the Header in its own period and in breaks.
+// It never ends a tied game or outlasts its period, whichever of the two replies arrives last.
+{
+  const live = "in-progress", ending = "finalizing", final = "final";
+  const situations: [boolean, string, string, string, string[]][] = [
+    [true, "4", "39:00", "00:13", [ending, ending, ending]], [true, "", "30:00", "00:00", [ending, ending, ending]],
+    [true, "", "40:00", "00:00", [ending, ending, ending]], [false, "", "40:00", "00:00", [final, final, final]],
+    [true, "OT", "40:00", "", [live, ending, ending]], [true, "OT", "44:00", "00:17", [live, ending, ending]],
+    [true, "", "45:00", "00:00", [ending, ending, ending]], [false, "", "45:00", "00:00", [final, final, final]],
+    [true, "OT", "45:00", "", [live, live, ending]], [true, "OT", "45:00", "04:32", [live, live, ending]],
+    [true, "OT", "50:00", "04:32", [live, live, live]],
+  ];
+  for (const [Live, Quarter, GameTime, RemainingPartialTime, phases] of situations) {
+    for (const [i, [name, MINUTE]] of ([["ForthQuarter", 41], ["ExtraTime", 46], ["ExtraTime", 51]] as const).entries()) {
+      for (const tied of [false, true]) {
+        const score = tied ? { ScoreA: 85, ScoreB: 85 } : { ScoreA: 85, ScoreB: 82 };
+        const replies = {
+          playbyplay: { ...bodies.playbyplay, ActualQuarter: 4, ForthQuarter: [], [name]: [{ NUMBEROFPLAY: 9, PLAYTYPE: "EG", MINUTE }] },
+          header: { ...header, ...score, Live, Quarter, GameTime, RemainingPartialTime },
+        };
+        for (const order of [["playbyplay", "header"], ["header", "playbyplay"]] as const) {
+          const state = newGame(key, start);
+          for (const endpoint of order) observe(state, { at: start + 60_000, endpoint, httpStatus: 200, data: replies[endpoint] });
+          assert.equal(state.phase, tied ? live : phases[i], JSON.stringify({ ...replies.header, name, MINUTE, order }));
+        }
+      }
+    }
+  }
+  console.log("End plays never end a tied game or outlast their period.");
+}
+
+// A final can be withdrawn while the same end play is read again, and an older Header can follow a genuine one.
+async function withdrawal() {
+  let now = start + 90 * 60_000;
+  const won = { ...header, Live: false, Quarter: "", GameTime: "40:00", RemainingPartialTime: "00:00", ScoreA: 85, ScoreB: 82 };
+  let data = won;
+  const collector = new Collector("E2026", async input => {
+    const name = endpoints.find(e => new URL(String(input)).pathname === "/api/" + paths[e]);
+    if (!name) return Response.json({ data: [{ gameCode: 66, utcDate: new Date(start).toISOString() }] });
+    if (name === "header") return Response.json(data);
+    if (name === "playbyplay") return Response.json({ ActualQuarter: 4, Live: false, ForthQuarter: [{ NUMBEROFPLAY: 1, PLAYTYPE: "EG" }] });
+    return Response.json(bodies[name]);
+  }, () => now);
+  const entry = collector.track({ key, startAt: start, eligible: true, finalAt: null });
+  const phaseOf = async (reply: typeof won, wait: number) => {
+    data = reply;
+    now += wait;
+    await collector.tick(() => [{ key, level: "full", endedAt: null }]);
+    return entry.state.phase;
+  };
+  assert.equal(await phaseOf(won, 0), "final");
+  for (const Live of [true, false]) assert.equal(await phaseOf({ ...won, Live, ScoreA: 82 }, 120_000), "in-progress");
+  assert.equal(entry.fixture.finalAt, null);
+  assert.equal(await phaseOf(won, 15_000), "final");
+  assert.equal(await phaseOf({ ...won, Live: true }, 120_000), "finalizing");
+  assert.equal(await phaseOf(won, 15_000), "final");
+  console.log("Withdrawn and repeated finals passed with a detail viewer.");
 }
 
 apply("playbyplay", { ...bodies.playbyplay, CodeTeamA: "A", CodeTeamB: "B",
@@ -286,6 +392,6 @@ async function breakBeforeFinal(recover: boolean) {
   assert.equal(headerCalls, 3);
 }
 
-void exercise().then(overtime).then(partialRefresh)
+void exercise().then(overtime).then(withdrawal).then(partialRefresh)
   .then(() => breakBeforeFinal(true)).then(() => breakBeforeFinal(false))
   .then(() => console.log("Break Header, end-of-game, recovery and final deadlines passed."));

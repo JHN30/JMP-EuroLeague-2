@@ -4,7 +4,7 @@ import { AnimatePresence, m } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { getRounds } from "../lib/api";
-import { useConfirmedGames } from "../live/useLive";
+import { useConfirmedGames, useKnownResults } from "../live/useLive";
 import { inWindow } from "../live/gameDay";
 import { confirmedInRound } from "../live/fixtureStatus";
 import { hasGameStillToFinishToday } from "../live/liveWindow";
@@ -115,7 +115,7 @@ export default function Dashboard() {
 
   const isCurrent = useDefaultSeasonCode().data === seasonCode;
   const confirmed = useConfirmedGames();
-  const roundGames = roundQuery.data?.games ?? [];
+  const roundGames = (roundQuery.data?.games ?? []).map(useKnownResults(seasonCode));
   const live = isCurrent && format?.status !== "cancelled"
     ? confirmedInRound(confirmed, seasonCode, roundGames) : 0;
   // The header ticks once a minute. Reserve the count line before cards enter the window between ticks.

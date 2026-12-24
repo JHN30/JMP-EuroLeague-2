@@ -37,7 +37,7 @@ function TeamLine({ team, entry, won, score, showScore, reserveScore, showForm, 
   const position = showPosition ? entry?.basic?.position : null;
   return (
     <div className={`game-team${won ? " win" : ""}`}>
-      <Crest url={team?.crestUrl} className="h-6 w-6 flex-none" animate={false} />
+      <Crest url={team?.crestUrl} className="h-6 w-6 flex-none" keepSlot animate={false} />
       <span className="min-w-0 flex-1 leading-tight wrap-anywhere">
         {shortTeamName(team)}
       </span>

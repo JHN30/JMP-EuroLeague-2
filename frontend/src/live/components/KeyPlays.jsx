@@ -16,7 +16,7 @@ export function KeyPlayFeed({ plays, codes, header, gameKey }) {
       {moments.map((m) => (
         <EventRow key={m.id} row={momentRow(m)} header={header} fresh={fresh.has(m.id)} compact chip />
       ))}
-      {!moments.length && <Empty text="No key plays yet." />}
+      {!moments.length && <Empty text="No key plays received yet." />}
     </div>
   );
 }

@@ -13,6 +13,7 @@ import ShortLabel from "../lib/ShortLabel";
 import Panel from "../lib/Panel";
 import { FormCell } from "../standings/standingsCells";
 import Crest from "../lib/Crest";
+import { published } from "../live/gameDay";
 import { useCompactScore, useFixtureList } from "../live/useFixtureScores";
 import FixtureScore, { FixtureAction } from "../live/FixtureScore";
 
@@ -44,7 +45,7 @@ function Side({ team, record, form, alignEnd }) {
 
 // One game as a compact row; choosing it opens the full comparison of its two clubs.
 function GameRow({ game, standingByClubCode, onPick, seasonCode, scores }) {
-  const hasScore = game.played && game.localScore != null && game.roadScore != null;
+  const hasScore = published(game) && game.localScore != null && game.roadScore != null;
   const standingOf = (team) => (team?.clubCode ? standingByClubCode.get(team.clubCode) : null);
   const recordOf = (team) => {
     const basic = standingOf(team)?.basic;
@@ -132,7 +133,7 @@ export default function CompareFixtures({ seasonCode, onPick }) {
       </div>
       <m.ul ref={observe} className="grid gap-2 lg:grid-cols-2" variants={listContainer} initial={reducedMotion ? false : "hidden"} animate="show">
         {games.map((game) => (
-          <GameRow key={game.gameCode} game={game} seasonCode={seasonCode} scores={scores} standingByClubCode={standingByClubCode} onPick={onPick} />
+          <GameRow key={game.gameCode} game={scores.resolve(game)} seasonCode={seasonCode} scores={scores} standingByClubCode={standingByClubCode} onPick={onPick} />
         ))}
       </m.ul>
     </Panel>

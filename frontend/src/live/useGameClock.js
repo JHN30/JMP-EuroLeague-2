@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { correctionLimit, resultLimit } from "./gameDay";
 
 // Wake at the next relevant boundary. Returning from a suspended tab rechecks the clock.
 export function useGameClock(games) {
@@ -16,7 +17,7 @@ export function useGameClock(games) {
       setNow(at);
       let next = new Date(at).setHours(24, 0, 0, 0);
       for (const tip of tips) {
-        for (const boundary of [tip - 300_000, tip, tip + 370 * 60_000]) {
+        for (const boundary of [tip - 300_000, tip, tip + correctionLimit, tip + resultLimit]) {
           if (boundary > at && boundary < next) next = boundary;
         }
       }

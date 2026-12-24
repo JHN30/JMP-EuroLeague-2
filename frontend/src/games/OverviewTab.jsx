@@ -166,7 +166,7 @@ export default function OverviewTab({ game, seasonCode, boxScoreQuery, playByPla
   if (!game.played) {
     return <GamePreview game={game} seasonCode={seasonCode} />;
   }
-  if (boxScoreQuery.isLoading) return <AsyncState status="loading" label="Loading the overview" skeleton={<GameOverviewSkeleton />} />;
+  if (boxScoreQuery.isPending) return <AsyncState status="loading" label="Loading the overview" skeleton={<GameOverviewSkeleton />} />;
   if (boxScoreQuery.isError) {
     return <AsyncState status="error" message="Could not load the overview." onRetry={() => boxScoreQuery.refetch()} />;
   }

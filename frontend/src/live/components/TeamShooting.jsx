@@ -29,7 +29,7 @@ function Line({ value }) {
  * once there are any; with them, the figures of the chosen shots and free throws.
  */
 export function TeamShooting({ game, side, figures }) {
-  const h = game.data.header;
+  const h = game.sides;
   const totals = game.data.boxscore?.[side]?.totals;
   const shown =
     figures ??

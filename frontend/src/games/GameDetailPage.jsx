@@ -1,11 +1,15 @@
 import { useMediaQuery } from "../lib/useMediaQuery";
-import { lazy, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { m } from "motion/react";
 import { Link, useLocation, useParams } from "react-router";
 import { useDefaultSeasonCode } from "../season/useDefaultSeasonCode";
 import { useAnalysisTab } from "../lib/useAnalysisTab";
 import { getBoxScore, getGame, getGameAdvanced, getGameLineups, getGameTeamFlow, getPlayByPlay, getShots } from "../lib/api";
+import { useKnownResults, useLiveScore } from "../live/useLive";
+import { scoreWindow, published, unavailable } from "../live/gameDay";
+import { useGameClock } from "../live/useGameClock";
+import GameScoreboard from "../live/GameScoreboard";
 import AsyncState from "../lib/AsyncState";
 import GamePageSkeleton, { BoxScoreSkeleton, BoxScoreTablesSkeleton, GameFlowSkeleton, GameShootingSkeleton, PlayByPlaySkeleton } from "./GamePageSkeleton";
 import CompetitionContext from "../lib/CompetitionContext";
@@ -604,6 +608,37 @@ function GameFlowTab({ events, periodScores, localTeam, roadTeam, forfeit }) {
   );
 }
 
+// Reuse the card's score, including its original expiry. Only the report can authorize opening the stream.
+function PendingGame({ season, game, report, back }) {
+  const now = useGameClock([game]);
+  const view = useLiveScore(season, game, scoreWindow(game, now), false);
+  const error = report.isError && !report.isFetching;
+  const retry = <AsyncState status="error" message="Could not load this game." onRetry={() => report.refetch()} />;
+  if (!view?.score || view.scheduled || unavailable(game)) {
+    return error ? <div>{back}{retry}</div> : <AsyncState status="loading" label="Checking game status" skeleton={<GamePageSkeleton />} />;
+  }
+  return (
+    <GameScoreboard back={back} season={season} game={game} view={view} now={now}>
+      {error ? retry : <p role="status" className="muted text-center text-sm">Checking game status…</p>}
+    </GameScoreboard>
+  );
+}
+
+function CurrentGame({ season, game, report, back }) {
+  // A failed check on entry must wait for a retry. Later refresh failures keep the open game mounted.
+  const [checked, setChecked] = useState(false);
+  if (!checked && report.isFetchedAfterMount && report.isSuccess) setChecked(true);
+  const pending = <PendingGame season={season} game={game} report={report} back={back} />;
+  if (!checked) return pending;
+  return (
+    <Suspense fallback={pending}>
+      <NativeGame season={season} game={report.data.game} report={report} back={back}>
+        <OverviewTab game={report.data.game} seasonCode={season} />
+      </NativeGame>
+    </Suspense>
+  );
+}
+
 export default function GameDetailPage() {
   const { seasonCode, gameCode: gameSegment } = useParams();
   const gameCode = codeFromSegment(gameSegment);
@@ -629,35 +664,33 @@ export default function GameDetailPage() {
     refetchOnMount: query => (current.data && !isCurrent) || query.state.data?.game?.played ? true : "always",
     retry: false,
   });
-  const game = gameQuery.data?.game;
-  useEffect(() => {
-    if (!isCurrent || !game?.played || String(game.gameCode) !== gameCode) return;
-    // Back to Live should immediately reflect the published result, even inside the schedule cache window.
-    client.setQueryData(["live-schedule", seasonCode], rows =>
-      rows?.map(row => row.gameCode === game.gameCode ? { ...row, ...game } : row));
-  }, [client, isCurrent, game, gameCode, seasonCode]);
+  const resolve = useKnownResults(seasonCode);
+  // Another page can learn the result before this report does.
+  const game = gameQuery.data?.game && resolve(gameQuery.data.game);
   useCanonicalPath(game && String(game.gameCode) === gameCode ? gamePath(seasonCode, game) : null);
   const tabs = game?.played ? GAME_TABS : UNPLAYED_TABS;
   const [tab, setTab] = useAnalysisTab(tabs);
   useDocumentTitle(game ? `${teamName(game.localTeam)} vs ${teamName(game.roadTeam)}` : "Games");
 
+  // A failed refresh can leave a usable published game, including a preview resolved by another page.
+  const loadStats = game?.played === true && (isCurrent || gameQuery.isSuccess);
   const boxScoreQuery = useQuery({
     queryKey: ["box-score", seasonCode, gameCode],
     queryFn: () => getBoxScore(seasonCode, gameCode),
-    enabled: gameQuery.isSuccess && game?.played === true,
+    enabled: loadStats,
   });
 
   const playByPlayQuery = useQuery({
     queryKey: ["play-by-play", seasonCode, gameCode],
     queryFn: () => getPlayByPlay(seasonCode, gameCode),
-    enabled: gameQuery.isSuccess && game?.played === true && (tab === "overview" || tab === "play-by-play" || tab === "game-flow" || tab === "rotations"),
+    enabled: loadStats && (tab === "overview" || tab === "play-by-play" || tab === "game-flow" || tab === "rotations"),
   });
 
   // Advanced stats only decorate the box score and the best-player card: a failure here never hides either.
   const advancedQuery = useQuery({
     queryKey: ["game-advanced", seasonCode, gameCode],
     queryFn: () => getGameAdvanced(seasonCode, gameCode),
-    enabled: gameQuery.isSuccess && game?.played === true && (tab === "overview" || tab === "box-score" || tab === "comparison"),
+    enabled: loadStats && (tab === "overview" || tab === "box-score" || tab === "comparison"),
     retry: false,
   });
 
@@ -665,7 +698,7 @@ export default function GameDetailPage() {
   const teamFlowQuery = useQuery({
     queryKey: ["game-team-flow", seasonCode, gameCode],
     queryFn: () => getGameTeamFlow(seasonCode, gameCode),
-    enabled: gameQuery.isSuccess && game?.played === true && (tab === "overview" || tab === "comparison"),
+    enabled: loadStats && (tab === "overview" || tab === "comparison"),
     retry: false,
   });
 
@@ -673,24 +706,37 @@ export default function GameDetailPage() {
   const lineupsQuery = useQuery({
     queryKey: ["game-lineups", seasonCode, gameCode],
     queryFn: () => getGameLineups(seasonCode, gameCode),
-    enabled: gameQuery.isSuccess && game?.played === true && tab === "rotations",
+    enabled: loadStats && tab === "rotations",
     retry: false,
   });
 
   const shotsQuery = useQuery({
     queryKey: ["shots", seasonCode, gameCode],
     queryFn: () => getShots(seasonCode, gameCode),
-    enabled: gameQuery.isSuccess && game?.played === true && (tab === "shooting" || tab === "comparison"),
+    enabled: loadStats && (tab === "shooting" || tab === "comparison"),
   });
 
-  const needsSeason = game && !game.played && game.status !== "completed" && !cancelled;
+  const needsSeason = game && !published(game) && !cancelled;
+  const notFound = gameQuery.error?.response?.status === 404;
+  const awaitingReport = !game && !notFound && !gameQuery.isSuccess;
+  if (isCurrent && !cancelled && (needsSeason || awaitingReport)) {
+    // Live has a season-wide schedule in memory. Other lists pass the fixture, never a copy of its score.
+    const row = (fixtureBack && state.fixture) ??
+      client.getQueryData(["live-schedule", seasonCode])?.find(row => String(row.gameCode) === gameCode);
+    const fixture = game ?? (row && resolve(row));
+    const back = fixtureBack ?? <BackLink to={`/${seasonCode}/games`} label="Games" />;
+    const sameSeason = !fixture?.seasonCode || fixture.seasonCode === seasonCode || fixture.seasonCode === `E${seasonCode}`;
+    if (fixture && sameSeason && String(fixture.gameCode) === gameCode && /^[1-9]\d{0,3}$/.test(gameCode) && !published(fixture)) {
+      return <CurrentGame key={`${seasonCode}:${gameCode}`} season={seasonCode} game={fixture} report={gameQuery} back={back} />;
+    }
+    if (game) return <div>{back}<EmptyText>Game not found.</EmptyText></div>;
+  }
   if (needsSeason && current.isError && !current.data) {
     return <AsyncState status="error" message="Could not load seasons." onRetry={() => current.refetch()} />;
   }
-  if (gameQuery.isLoading || (needsSeason && current.isPending)) return <AsyncState status="loading" label="Loading the game" skeleton={<GamePageSkeleton />} />;
+  if (gameQuery.isPending || (needsSeason && current.isPending)) return <AsyncState status="loading" label="Loading the game" skeleton={<GamePageSkeleton />} />;
 
   if (gameQuery.isError && !(isCurrent && game)) {
-    const notFound = gameQuery.error?.response?.status === 404;
     return (
       <div>
         {fixtureBack ?? <BackLink to={`/${seasonCode}/games`} label="Games" />}
@@ -705,21 +751,6 @@ export default function GameDetailPage() {
           <AsyncState status="error" message="Could not load this game." onRetry={() => gameQuery.refetch()} />
         )}
       </div>
-    );
-  }
-
-  if (isCurrent && needsSeason) {
-    const liveBack = fixtureBack ?? <BackLink to={`/${seasonCode}/games`} label="Games" />;
-    if (String(game.gameCode) !== gameCode || !/^[1-9]\d{0,3}$/.test(gameCode)) {
-      return <div>{liveBack}<EmptyText>Game not found.</EmptyText></div>;
-    }
-    if (gameQuery.isFetching && !gameQuery.isFetchedAfterMount) {
-      return <AsyncState status="loading" label="Checking game status" skeleton={<GamePageSkeleton />} />;
-    }
-    return (
-      <NativeGame key={`${seasonCode}:${gameCode}`} season={seasonCode} game={game} report={gameQuery} back={liveBack}>
-        <OverviewTab game={game} seasonCode={seasonCode} />
-      </NativeGame>
     );
   }
 
@@ -738,6 +769,9 @@ export default function GameDetailPage() {
     <div>
       {fixtureBack ?? <BackLink to={`/${seasonCode}/games${listQuery}`} label="Games" />}
       <MatchupHeader game={game} officials={gameQuery.data?.officials} venue={gameQuery.data?.venue} seasonCode={seasonCode} localWon={localWon} roadWon={roadWon} />
+      {gameQuery.isRefetchError && !gameQuery.isFetching && (
+        <AsyncState status="error" compact message="Could not refresh the game report." onRetry={() => gameQuery.refetch()} />
+      )}
       <CompetitionContext seasonCode={seasonCode} gameCode={game.gameCode} game={game} />
 
       <TabStrip
@@ -756,7 +790,7 @@ export default function GameDetailPage() {
         {tab === "overview" ? <OverviewTab game={game} seasonCode={seasonCode} boxScoreQuery={boxScoreQuery} playByPlayQuery={playByPlayQuery} advancedQuery={advancedQuery} teamFlowQuery={teamFlowQuery} /> : null}
 
         {tab === "box-score" ? (
-          boxScoreQuery.isLoading ? (
+          boxScoreQuery.isPending ? (
             <AsyncState status="loading" label="Loading the box score" skeleton={<BoxScoreSkeleton />} />
           ) : boxScoreQuery.isError ? (
             <AsyncState status="error" message="Could not load box score." onRetry={() => boxScoreQuery.refetch()} />
@@ -775,7 +809,7 @@ export default function GameDetailPage() {
         {tab === "rotations" ? <RotationsTab game={game} seasonCode={seasonCode} boxScoreQuery={boxScoreQuery} playByPlayQuery={playByPlayQuery} lineupsQuery={lineupsQuery} /> : null}
 
         {tab === "game-flow" ? (
-          boxScoreQuery.isLoading || playByPlayQuery.isLoading ? (
+          boxScoreQuery.isPending || playByPlayQuery.isPending ? (
             <AsyncState status="loading" label="Loading game flow" skeleton={<GameFlowSkeleton />} />
           ) : boxScoreQuery.isError || playByPlayQuery.isError ? (
             <AsyncState
@@ -799,7 +833,7 @@ export default function GameDetailPage() {
         {tab === "comparison" ? <TeamComparisonTab game={game} boxScoreQuery={boxScoreQuery} advancedQuery={advancedQuery} teamFlowQuery={teamFlowQuery} shotsQuery={shotsQuery} /> : null}
 
         {tab === "shooting" ? (
-          boxScoreQuery.isLoading || shotsQuery.isLoading ? (
+          boxScoreQuery.isPending || shotsQuery.isPending ? (
             <AsyncState status="loading" label="Loading shot chart" skeleton={<GameShootingSkeleton />} />
           ) : boxScoreQuery.isError || shotsQuery.isError ? (
             <AsyncState
@@ -821,7 +855,7 @@ export default function GameDetailPage() {
         ) : null}
 
         {tab === "play-by-play" ? (
-          playByPlayQuery.isLoading ? (
+          playByPlayQuery.isPending ? (
             <AsyncState status="loading" label="Loading play-by-play" skeleton={<PlayByPlaySkeleton />} />
           ) : playByPlayQuery.isError ? (
             <AsyncState status="error" message="Could not load play-by-play." onRetry={() => playByPlayQuery.refetch()} />

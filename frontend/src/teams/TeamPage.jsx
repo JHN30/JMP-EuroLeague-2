@@ -117,7 +117,7 @@ function ClubFacts({ club, countryCode }) {
 
 function NextGameChip({ seasonCode, nextGame, clubCode, active }) {
   const { observe, ...list } = useFixtureList(seasonCode, active ? [nextGame] : [], "team-chip");
-  const fixture = useCompactScore(nextGame, seasonCode, active ? list : null, clubCode);
+  const fixture = useCompactScore(nextGame, seasonCode, list, clubCode);
   const Control = fixture.eligible || fixture.official ? Link : "div";
   const { team, home } = opponent(nextGame, clubCode);
   return (

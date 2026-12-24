@@ -1,7 +1,7 @@
-import { sharedScores } from "./scores.js";
+import { scoreTime, sharedScores } from "./scores.js";
 import { gameStream } from "./stream.js";
-
-const notice = "Live updates delayed";
+import { freshFor } from "./lib/sources.js";
+import { officialResults } from "./results.js";
 
 function older(previous, incoming) {
   const before = Date.parse(previous);
@@ -11,22 +11,25 @@ function older(previous, incoming) {
 
 // A reconnect can reach a different process. The seven sources refresh independently,
 // so a newer Header does not imply newer plays, and a shorter list can be a correction.
-function reconcile(old, game) {
+export function reconcile(old, game, changes) {
   if (!old || game.scheduled) return game;
-  const keepScore = old.score && (!game.score || older(old.validAt, game.validAt));
+  const keepScore = old.score && (!game.score || scoreTime(old) > scoreTime(game));
   const result = { ...game };
   if (keepScore) {
     const matches = game.score?.[0] === old.score[0] && game.score[1] === old.score[1];
-    const final = matches && game.done && game.phase === "final";
+    const final = matches && game.done && game.phase === "final" && old.phase === "final";
     result.score = old.score;
     result.validAt = old.validAt;
+    result.finalAt = old.finalAt;
     if (!final) {
       result.period = old.period;
       result.clock = old.clock;
+      result.elapsed = old.elapsed;
       result.phase = old.phase;
-      result.delayed = true;
+      // After collection ends no newer Header can settle the difference.
+      result.delayed = !!old.delayed || game.done;
     }
-    if (!matches && game.data) {
+    if ((!matches || old.phase !== game.phase) && game.data) {
       result.data = { ...game.data };
       delete result.data.header;
     }
@@ -35,13 +38,15 @@ function reconcile(old, game) {
   result.data = { ...result.data };
   result.sources = { ...game.sources };
   for (const [name, data] of Object.entries(old.data)) {
+    if (changes?.[name] === null) continue;
+    // The Header belongs to the chosen score, including a restored final with no feed timestamp.
+    if (name === "header" && !keepScore && game.data.header) continue;
     const previous = old.sources?.[name];
     const next = game.sources?.[name];
     if ((name === "header" && keepScore) || older(previous?.validAt, next?.validAt) ||
         (keepScore && !next?.validAt) || game.data[name] === undefined) {
       result.data[name] = data;
       if (previous) result.sources[name] = previous;
-      if (name !== "header") result.delayed = true;
     }
   }
   return result;
@@ -55,18 +60,21 @@ export function createLiveClient(queryClient, { read, connect, page = document, 
   const observers = new Set();
   let confirmed = new Set();
 
-  // This snapshot has no viewer lifetime. The existing score/stream expiry removes stale keys.
-  function observeConfirmed(notify) {
+  // These snapshots have no viewer lifetime. The existing score/stream expiry removes stale confirmed keys.
+  function observe(notify) {
     observers.add(notify);
     return () => observers.delete(notify);
   }
   const expiry = new Map();
+  // Estimate when the Header was observed on the local timeline, even for a late join.
+  const observations = new Map();
+  let published = new Map();
   let paused = false;
   let offline = browser.navigator.onLine === false;
 
   function update(key, value) {
     values.set(key, value);
-    const playing = value.phase === "in-progress" && !!value.validAt && !!value.score &&
+    const playing = !published.has(key) && value.phase === "in-progress" && !!value.validAt && !!value.score &&
       !value.done && !value.scheduled && !value.delayed;
     if (confirmed.has(key) !== playing) {
       confirmed = new Set(confirmed);
@@ -78,39 +86,94 @@ export function createLiveClient(queryClient, { read, connect, page = document, 
   }
 
   function clearExpiry(key) {
-    clearTimeout(expiry.get(key));
+    clearTimeout(expiry.get(key)?.timer);
     expiry.delete(key);
   }
 
-  function delay(key) {
+  function expire(key) {
     clearExpiry(key);
     const old = values.get(key);
     if (old?.delayed || old?.done) return;
-    update(key, { ...old, key, delayed: true, notice });
+    update(key, { ...old, key, delayed: true });
   }
 
-  function publish(incoming) {
-    const game = reconcile(values.get(incoming.key), incoming);
-    clearExpiry(game.key);
-    const timeout = game.phase === "final" ? 150_000 : 45_000;
-    if (!game.delayed && !game.done && !game.scheduled) {
-      expiry.set(game.key, setTimeout(() => delay(game.key), timeout));
-    }
-    update(game.key, { ...game, notice: game.delayed ? notice : null });
+  const fresh = key => expiry.get(key)?.at > Date.now();
+
+  // A failed request says nothing about a score confirmed seconds ago. Leave it to its expiry.
+  function delay(key) {
+    if (!fresh(key)) expire(key);
   }
+
+  // Timers stop while a page is suspended. Compare the clock when it returns.
+  function sweep() {
+    for (const key of [...expiry.keys()]) delay(key);
+  }
+
+  function publish(incoming, changes) {
+    const { key } = incoming;
+    const game = { ...reconcile(values.get(key), incoming, changes) };
+    clearExpiry(key);
+    const now = Date.now();
+    const previous = observations.get(key);
+    // Both timestamps come from the server. The browser's clock can be ahead or behind.
+    const age = game.validAt && Number.isFinite(game.serverTime)
+      ? Math.max(0, game.serverTime - Date.parse(game.validAt)) : 0;
+    const observed = now - age;
+    // A repeat can shorten our estimate but must never restart the window.
+    const at = previous && previous.validAt === game.validAt ? Math.min(previous.at, observed) : observed;
+    observations.set(key, { validAt: game.validAt, at });
+    if (!game.delayed && !game.done && !game.scheduled) {
+      const deadline = at + freshFor(game.phase);
+      const left = deadline - now;
+      if (left > 0) expiry.set(key, { at: deadline, timer: setTimeout(() => expire(key), left) });
+      else game.delayed = true;
+    }
+    for (const viewer of viewers) if (viewer.key === key) viewer.place.halted = game.status === "halted" ? key : null;
+    update(key, game);
+  }
+
+  // An official result replaces a live score. Read it from every response, whichever page asked for it, and
+  // keep it for lists that were read before publication.
+  function supersede(query) {
+    // Series and standings rows know less than a game's own row, so they only add to it.
+    const changed = [...officialResults(query)].flatMap(([key, result]) => {
+      const known = published.get(key);
+      const next = { ...known, ...result };
+      return known && Object.keys(next).every(name => next[name] === known[name]) ? [] : [[key, next]];
+    });
+    if (!changed.length) return;
+    published = new Map([...published, ...changed]);
+    for (const [key] of changed) if (values.has(key)) update(key, values.get(key));
+    for (const notify of observers) notify();
+  }
+  const cache = queryClient.getQueryCache();
+  cache.getAll().forEach(supersede);
+  cache.subscribe(event => {
+    if (event.type === "updated" && event.action.type === "success") supersede(event.query);
+  });
 
   const stream = gameStream(connect, publish, delay);
   const scores = sharedScores(queryClient, read, publish, delay);
+  // Saved results have their own selection so a failed archive read never joins the live heartbeat.
+  const archived = sharedScores(queryClient, read, game => {
+    if (game.done && !game.scheduled && game.score) publish(game);
+  }, delay, { once: true });
 
   function sync() {
+    sweep();
     const visible = !page.hidden && !paused && !offline;
-    const all = [...viewers];
+    // The server stays halted until it restarts. Returning to the tab or the card must not ask again, only a new one.
+    const all = [...viewers].filter(v => v.place.halted !== v.key);
     const open = all.findLast(v => v.level === "full")?.key;
     const cards = all.filter(v => v.level === "score" && v.key !== open).map(v => v.key);
+    const saved = all.filter(v => v.level === "saved" && v.key !== open && !cards.includes(v.key)).map(v => v.key);
     stream(visible ? open : undefined);
     scores(visible ? cards : []);
-    if (!visible) for (const { key, level } of all) if (level !== "passive") delay(key);
+    archived(visible ? saved : []);
   }
+
+  // Navigation can show a count without any viewer.
+  page.addEventListener("visibilitychange", sweep);
 
   const events = [
     [page, "visibilitychange", sync],
@@ -122,9 +185,10 @@ export function createLiveClient(queryClient, { read, connect, page = document, 
     [browser, "online", () => { offline = false; sync(); }],
   ];
 
-  function subscribe(key, level, notify) {
+  // A card or page passes the same `place` each time it subscribes, so a halt outlives scrolling out of view.
+  function subscribe(key, level, notify, place = {}) {
     if (!key) return () => {};
-    const viewer = { key, level, notify };
+    const viewer = { key, level, notify, place };
     viewers.add(viewer);
     if (viewers.size === 1) {
       paused = false;
@@ -143,10 +207,9 @@ export function createLiveClient(queryClient, { read, connect, page = document, 
         delete summary.sources;
         update(key, summary);
       }
-      if (level !== "passive" && last && !remaining.some(v => v.level !== "passive")) delay(key);
       sync();
       if (!viewers.size) for (const [target, name, fn] of events) target.removeEventListener(name, fn);
     };
   }
-  return { subscribe, get: key => values.get(key), observeConfirmed, confirmed: () => confirmed };
+  return { subscribe, get: key => values.get(key), observe, confirmed: () => confirmed, results: () => published };
 }

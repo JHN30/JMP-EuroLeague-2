@@ -16,20 +16,30 @@ function select(season: unknown, games: unknown) {
   return keys;
 }
 
-const payloads = new WeakMap<LiveView, string>();
+type Payload = { fields: string; feeds: Map<string, string> };
+const payloads = new WeakMap<LiveView, Payload>();
+// Every connection shares one serialized copy of each feed.
 function encode(view: LiveView) {
-  let body = payloads.get(view);
-  if (!body) {
-    body = JSON.stringify(view);
-    if (Buffer.byteLength(body) > 2_000_000) throw new SelectionError(503);
-    payloads.set(view, body);
+  let payload = payloads.get(view);
+  if (!payload) {
+    const { data, ...fields } = view;
+    const feeds = new Map(Object.entries(data).map(([name, feed]) => [name, JSON.stringify(feed)]));
+    payload = { fields: JSON.stringify(fields), feeds };
+    if (Buffer.byteLength(gameJson(payload)) > 2_000_000) throw new SelectionError(503);
+    payloads.set(view, payload);
   }
-  return body;
+  return payload;
+}
+
+function gameJson({ fields, feeds }: Payload) {
+  const data = [...feeds].map(([name, feed]) => `"${name}":${feed}`).join();
+  return `${fields.slice(0, -1)},"data":{${data}}}`;
 }
 
 function stream(hub: LiveHub, res: Response, first: LiveView) {
   res.set({ "Content-Type": "text/event-stream; charset=utf-8", "X-Accel-Buffering": "no" });
   let revision = 0, blocked = false;
+  let sent: Payload["feeds"] = new Map();
   let leave: (() => void) | undefined;
   let keepalive: NodeJS.Timeout | undefined;
   let expiry: NodeJS.Timeout | undefined;
@@ -53,7 +63,13 @@ function stream(hub: LiveHub, res: Response, first: LiveView) {
     if (!view || view.revision <= revision) return end();
     try {
       const event = revision ? "update" : "snapshot";
-      write(`id: ${view.revision}\nevent: ${event}\ndata: {"from":${revision},"game":${encode(view)}}\n\n`);
+      const { fields, feeds } = encode(view);
+      // Compare the text, not changedAt. A reload from storage can change or drop a feed without a new check.
+      const changed = new Map([...feeds].filter(([name, feed]) => sent.get(name) !== feed));
+      for (const name of sent.keys()) if (!feeds.has(name)) changed.set(name, "null");
+      const game = gameJson({ fields, feeds: changed });
+      write(`id: ${view.revision}\nevent: ${event}\ndata: {"from":${revision},"game":${game}}\n\n`);
+      sent = feeds;
       revision = view.revision;
       if (view.done || view.scheduled) end();
     } catch { end(); }
@@ -99,7 +115,7 @@ export function liveRouter(hub: LiveHub, origin: string) {
     const views = await hub.read(keys, list ? "score" : "full", gone);
     if (gone()) return;
     if (mode === "events") return stream(hub, res, views[0]);
-    const body = list ? JSON.stringify({ games: views.map(summary) }) : encode(views[0]);
+    const body = list ? JSON.stringify({ games: views.map(summary) }) : gameJson(encode(views[0]));
     res.type("json").end(body);
   };
   router.get("/games", serve("summary"));

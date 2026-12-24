@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { FIT_SCREEN_WIDTH } from "../lib/court.js";
 import { playerName } from "../lib/events.js";
+import { lagging } from "../lib/sources.js";
 import {
   areaRows,
   chartShots,
@@ -119,7 +120,7 @@ function TeamSwitch({
  * period filter acts on both courts, a player filter on that player's court; phones show one court, the one the team
  * switch picks. In Chart a shot can be picked to name it under its court. All of it resets when another game opens.
  */
-export function Shooting({ game, view, onView }) {
+export function Shooting({ game, view, onView, boxLate }) {
   const fresh = {
     key: game.key,
     period: null,
@@ -128,7 +129,7 @@ export function Shooting({ game, view, onView }) {
     shot: null,
   };
   const [choice, setChoice] = useState(fresh);
-  const h = game.data.header;
+  const h = game.sides;
   const fieldGoals = (game.data.points ?? []).filter(isFieldGoal);
   const periods = shotPeriods(fieldGoals);
   const codes = [h?.homeCode ?? "", h?.awayCode ?? ""];
@@ -154,6 +155,11 @@ export function Shooting({ game, view, onView }) {
   const markers = chosen.map((shots) => (h ? chartShots(shots, h) : []));
   const picked = view === "Chart" ? markers.flat().find((m) => m.id === own.shot) : undefined;
   const missing = countWithoutLocation(chosen.flat());
+  // The totals normally come from the box score. While it is late or absent, count the shots on the court instead.
+  const counted = boxLate || !game.data.boxscore;
+  // A count needs every play so far.
+  const plays = game.partial ? [] : game.data.playbyplay?.plays;
+  const freeThrowsLate = (counted || period || players.some(Boolean)) && plays?.length > 0 && game.playsLate;
 
   const selection = [period, ...players.map((p, i) => p && `${playerName(p)} (${teams[i]})`)].filter(Boolean).join(", ");
   const note = [
@@ -195,10 +201,10 @@ export function Shooting({ game, view, onView }) {
           game={game}
           side={i}
           figures={
-            period || players[i]
+            period || players[i] || counted
               ? {
                   ...shootingFigures(chosen[i]),
-                  ft: game.data.playbyplay?.plays.length ? freeThrows(game.data.playbyplay.plays, codes[i], period, players[i]) : "-",
+                  ft: plays?.length ? freeThrows(plays, codes[i], period, players[i]) : "-",
                 }
               : undefined
           }
@@ -245,8 +251,9 @@ export function Shooting({ game, view, onView }) {
         <PanelTitle title={view === "Zones" ? "Shot zones" : "Shot chart"} note={note}>
           {controls}
         </PanelTitle>
-        {["error", "blocked", "empty"].includes(game.sources.points?.status) &&
+        {game.data.points && lagging(game, "points") &&
           <p role="status" className="text-sm text-warning">Shot updates delayed.</p>}
+        {freeThrowsLate && <p role="status" className="text-sm text-warning">Free throw updates delayed.</p>}
         {missing > 0 && <p className="mb-2 text-sm text-base-content/75">
           {missing} {missing === 1 ? "shot has" : "shots have"} no recorded location. Only located shots appear on the court.
         </p>}
@@ -298,7 +305,7 @@ export function Shooting({ game, view, onView }) {
           </>
         ) : (
           <Empty
-            text={view === "Zones" ? "Shot zones appear once shots are recorded." : "The shot chart appears once shots are recorded."}
+            text={!h && fieldGoals.length && game.missing?.header ? game.missing.header : view === "Zones" ? "Shot zones appear once shots are recorded." : "The shot chart appears once shots are recorded."}
           />
         )}
       </Panel>

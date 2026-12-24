@@ -1,6 +1,5 @@
-import { periodLabel,  } from "../model.js";
 import { describe, gameCounts, playerName } from "./events.js";
-import { periodNumber } from "./quarters.js";
+import { breakPeriod, periodNumber } from "./quarters.js";
 import { extendRun, historyGaps, RUN_POINTS } from "./scoring.js";
 import { tvCode } from "./teams.js";
 
@@ -11,18 +10,6 @@ function lastRealPlay(plays) {
 }
 
 const periodEnd = (period) => (period === "Q2" ? "Halftime" : `End of ${period}`);
-
-/**
- * The period whose end Header reports: no period, clock run out, and the game time at a period boundary (10:00 is Q1,
- * 45:00 is OT1). Undefined while Header reports a period or before tip-off.
- */
-function breakPeriod(header) {
-  if (header?.period !== "" || header.clock !== "00:00") return undefined;
-  const minute = Number(header.elapsed?.split(":")[0]);
-  if (minute > 0 && minute <= 40 && minute % 10 === 0) return periodLabel(minute / 10);
-  if (minute > 40 && minute % 5 === 0) return periodLabel(4 + (minute - 40) / 5);
-  return undefined;
-}
 
 /** "Halftime" or "End of Q3" while Header reports a period break, else undefined. */
 export function breakLabel(header) {
@@ -51,8 +38,12 @@ export function displayPeriod(header, plays) {
  */
 export function gameStatus(phase, header, plays) {
   if (!header || phase === "waiting" || phase === "pregame") return null;
+  // Only the collector can confirm an end play against the score and period. A tie can still go to overtime.
   if (phase === "final") return { label: "Final", tone: "end" };
-  const last = lastRealPlay(plays);
+  if (phase === "finalizing") return { label: "Finalizing", tone: "end" };
+  // The first play after a break can arrive after Header has already restarted the clock.
+  const latest = lastRealPlay(plays);
+  const last = periodNumber(latest?.period) < periodNumber(header.period) ? undefined : latest;
   const team = last?.team ? ` · ${tvCode(header, last.team)}` : "";
   switch (last?.type) {
     case "TOUT":
@@ -65,10 +56,7 @@ export function gameStatus(phase, header, plays) {
       return { label: `Coach's challenge${team}`, tone: "pause" };
     case "EP":
       return { label: periodEnd(last.period), tone: "pause" };
-    case "EG":
-      return { label: "End of game", tone: "end" };
   }
-  if (phase === "finalizing") return { label: "Finalizing", tone: "end" };
   // Header confirms a break before Play-by-Play logs the period end. A real play in a later period (BP included) means
   // the next period has begun per Play-by-Play, the fresher feed then, so play is on.
   const ended = breakPeriod(header);
@@ -109,9 +97,9 @@ const freeThrows = { FTM: "freethrow", FTA: "freethrow" };
  */
 export function keyMoments(plays, withFreeThrows = false, header) {
   const moments = [];
-  const counts = gameCounts(plays);
-  let score = null; // latest scoring play's score
   const gaps = historyGaps(plays);
+  const counts = gameCounts(plays, gaps);
+  let score = null; // latest scoring play's score
   let leader = 0; // sign of the last nonzero margin (home minus away)
   for (const play of plays) {
     if (gaps.has(play)) {
@@ -173,11 +161,18 @@ function scoringTags(plays, moments) {
   const tags = new Map();
   const add = (id, tag) => tags.set(id, [...(tags.get(id) ?? []), tag]);
   for (const m of moments) if (m.kind === "lead") add(m.play.id, m.title);
+  const gaps = historyGaps(plays);
   let run = null,
     score = [0, 0];
   for (const p of plays) {
+    // Points from missing plays belong to no run.
+    if (gaps.has(p)) {
+      run = null;
+      score = p.score;
+      continue;
+    }
     if (!p.score) continue;
-    const next = extendRun(run, score, p.score);
+    const next = score && extendRun(run, score, p.score);
     if (next && next !== run && (run?.side === next.side ? run.points : 0) < RUN_POINTS && next.points >= RUN_POINTS)
       add(p.id, `${next.points}–0 run`);
     run = next;

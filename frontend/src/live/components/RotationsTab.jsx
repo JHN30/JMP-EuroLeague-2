@@ -307,9 +307,9 @@ function TeamPanel({
 
 /** Who played when: each player's spells on court, their baskets and fouls, plus/minus, the minutes check, and the most-used fives. */
 export function RotationsTab({ game, plays }) {
-  const h = game.data.header;
+  const h = game.sides;
   const final = game.phase === "final";
-  const ready = h && plays.length && game.data.boxscore?.length === 2 &&
+  const ready = h && plays.length && !game.partial && game.data.boxscore?.length === 2 &&
     game.data.boxscore.every(t => t.players.filter(p => p.starter).length === 5);
   const teams = ready ? rotations(game.data.boxscore, plays, [h.homeCode, h.awayCode], final) : [];
   const { length } = gameSpan(plays, final);

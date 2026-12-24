@@ -11,7 +11,7 @@ export default function NavBar() {
       aria-label="Sections"
       className="hidden min-h-0 flex-1 items-center border-t border-base-300 px-3 sm:flex sm:px-5 lg:px-8"
     >
-      {/* Eleven tabs (ten on an older season, which has no Live) need the tablet width: 3px of padding each side, a medium weight
+      {/* Eleven tabs (ten on an older season, which has no Live) need the tablet width: 2-3px of padding each side, a medium weight
           and tight tracking below lg (Inter is wider than the system fonts), 13px labels below md, and the row reaches 4px into the
           gutter so the first label stays on its edge. Below lg the tabs share the row's width, so a wider tablet spaces them out
           instead of leaving the room on the right. */}
@@ -23,10 +23,10 @@ export default function NavBar() {
             key={tab.label}
             to={`/${seasonCode}/${tab.path}`}
             data-label={tab.label}
-            className={({ isActive }) => `tab px-[3px] font-medium tracking-tight max-md:text-[13px] lg:px-2 lg:font-semibold lg:tracking-normal ${isActive ? "tab-active" : ""}`}
+            className={({ isActive }) => `tab px-[3px] max-md:px-0.5 font-medium tracking-tight max-md:text-[13px] lg:px-2 lg:font-semibold lg:tracking-normal ${isActive ? "tab-active" : ""}`}
           >
-            {tab.label}
-            {tab.path === "live" && <LiveIndicator season={seasonCode} />}
+            {/* From lg the tab is a column, so the label and its count share one row. */}
+            {tab.path === "live" ? <span className="inline-flex items-center">{tab.label}<LiveIndicator season={seasonCode} /></span> : tab.label}
           </NavLink>
         ))}
       </div>

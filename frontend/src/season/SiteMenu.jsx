@@ -163,8 +163,7 @@ export default function SiteMenu({ children }) {
                       {({ isActive }) => (
                         <>
                           {Icon ? <Icon aria-hidden="true" size={20} stroke={1.75} className={`flex-none ${isActive ? "" : "opacity-70"}`} /> : null}
-                          {tab.label}
-                          {tab.path === "live" && <LiveIndicator season={seasonCode} />}
+                          {tab.path === "live" ? <span className="inline-flex items-center">{tab.label}<LiveIndicator season={seasonCode} /></span> : tab.label}
                         </>
                       )}
                     </NavLink>

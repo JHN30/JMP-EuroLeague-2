@@ -1,5 +1,6 @@
 import { gameCounts, ordinal, playerName } from "./events.js";
 
+import { periodNumber } from "./quarters.js";
 import { extendRun, historyGaps, RUN_POINTS } from "./scoring.js";
 
 /** A sentence piece: plain text, or a player's name (shown bold). */
@@ -186,10 +187,9 @@ const tagFor = {
  * Plays as readable rows in play order: plays recorded for one action share a row (a basket and its assist, a foul and
  * the foul drawn, a turnover and the steal, a missed shot and its block, a substitution's ins and outs). Every play is
  * in exactly one row. `moments` (from `keyMoments` over the same game) tag their rows; a team's unanswered points
- * reaching `RUN_POINTS` add a run tag. Timeouts and challenges are numbered from `counts`, built from the whole game so
- * a one-period list still reads game totals.
+ * reaching `RUN_POINTS` add a run tag. Timeouts and challenges are numbered by their team's game total.
  */
-export function pbpRows(plays, moments, counts = gameCounts(plays)) {
+export function pbpRows(plays, moments) {
   const tags = new Map();
   for (const m of moments) {
     const tag = tagFor[m.kind]?.(m);
@@ -198,6 +198,7 @@ export function pbpRows(plays, moments, counts = gameCounts(plays)) {
   const rows = [];
   const used = new Set();
   const gaps = historyGaps(plays);
+  const counts = gameCounts(plays, gaps);
   let score = [0, 0];
   let run = null;
   for (let i = 0; i < plays.length; i++) {
@@ -266,9 +267,14 @@ export function momentPbpRow(m) {
 export function periodDividers(plays) {
   const byPeriod = new Map();
   const gaps = historyGaps(plays);
-  let score = [0, 0];
+  let score = [0, 0],
+    known = 0; // the period of the last reported score
   for (const p of plays) {
-    if (gaps.has(p)) score = null;
+    if (gaps.has(p)) {
+      score = null;
+      // The missing points can belong to any period since then.
+      for (const d of byPeriod.values()) if (periodNumber(d.period) >= known) d.points = d.end = null;
+    }
     let d = byPeriod.get(p.period);
     if (!d) {
       d = { period: p.period, points: score ? [0, 0] : null, end: score, ended: false };
@@ -281,6 +287,7 @@ export function periodDividers(plays) {
     if (p.score) {
       if (d.points) d.points = [d.points[0] + p.score[0] - score[0], d.points[1] + p.score[1] - score[1]];
       score = p.score;
+      known = periodNumber(p.period);
       d.end = [...score];
     }
     if (p.type === "EP" || p.type === "EG") d.ended = true;

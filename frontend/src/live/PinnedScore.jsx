@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import { useMediaQuery } from "../lib/useMediaQuery";
+import { fixtureStatus } from "./fixtureStatus";
+import { groupFor } from "./gameDay";
 
 function short(team, fallback) {
   return team?.tvCode || team?.clubCode || team?.abbreviatedName || fallback;
 }
 
-export default function PinnedScore({ board, game, view }) {
+export default function PinnedScore({ board, game, view, now }) {
   const compact = useMediaQuery("(width < 64rem)");
   const [above, setAbove] = useState(false);
   useEffect(() => {
@@ -25,10 +27,11 @@ export default function PinnedScore({ board, game, view }) {
     };
   }, [board, compact]);
 
-  if (!compact || !above || !view?.score || view.scheduled) return null;
+  // Before the game the board shows its time, not a score.
+  if (!compact || !above || !view?.score || groupFor(game, view, now) === "Upcoming") return null;
   const [home, away] = view.score;
-  const status = view.delayed ? "Delayed" : view.phase === "final" ? "Final"
-    : view.phase === "finalizing" ? "Finalizing" : [view.period, view.clock].filter(Boolean).join(" · ");
+  // The narrow bar leaves out "Live". Every other state keeps the words the cards use.
+  const status = fixtureStatus(view)?.replace("Live · ", "");
   return (
     <button type="button" data-pinned-score className="fixed inset-x-0 top-[var(--app-nav-height)] z-20 flex h-12 items-center justify-center gap-2 border-b border-base-300 bg-base-100 px-3 text-sm shadow-sm lg:hidden"
       onClick={() => {

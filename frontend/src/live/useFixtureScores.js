@@ -1,25 +1,24 @@
 import { useEffect, useMemo, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import { useSeasonFormat } from "../lib/useSeasonFormat";
 import { useLocation } from "react-router";
 import { gamePath } from "../lib/pagePaths";
 import { useCardReturn } from "./useCardReturn";
 import { useDefaultSeasonCode } from "../season/useDefaultSeasonCode";
-import { inWindow, published, unavailable } from "./gameDay";
+import { scoreWindow, published, unavailable } from "./gameDay";
 import { fixtureStatus } from "./fixtureStatus";
 import { gameKey } from "./scores";
 import { useGameClock } from "./useGameClock";
-import { useLiveScore } from "./useLive";
+import { useKnownResults, useLiveScore } from "./useLive";
 
 const empty = [];
 
 // Observe the actual links, including CSS-collapsed cards. One callback changes the
 // selection for a whole viewport, so the shared client can batch the visible keys.
 export function useFixtureScores(season, rows, format, rendered = rows, placement) {
-  const client = useQueryClient();
   const current = useDefaultSeasonCode();
   const enabled = current.data === season && !!format && !["cancelled", "completed"].includes(format.status);
   const games = enabled && rows ? rows : empty;
+  const resolve = useKnownResults(season);
   const now = useGameClock(games);
   const [list, setList] = useState(null);
   const { pathname, search } = useLocation();
@@ -27,7 +26,7 @@ export function useFixtureScores(season, rows, format, rendered = rows, placemen
   const [observed, setObserved] = useState(null);
   // A compact game action can first appear when its live window opens.
   const ids = enabled ? rendered?.map(game => placement
-    ? `${game.gameCode}:${inWindow(game, now)}` : game.gameCode).join(",") : null;
+    ? `${game.gameCode}:${scoreWindow(game, now)}` : game.gameCode).join(",") : null;
   // A newly mounted round must earn visibility again, even if it contains a previous key.
   const selection = useMemo(() => ({ list, ids, season }), [list, ids, season]);
   const visible = observed?.selection === selection ? observed.codes : null;
@@ -46,14 +45,6 @@ export function useFixtureScores(season, rows, format, rendered = rows, placemen
     return () => observer.disconnect();
   }, [selection]);
 
-  // A report opened from this list can publish while the schedule query is still fresh.
-  // Prefer that known result on return without writing a played game into a scheduled-only query.
-  function resolve(game) {
-    if (!enabled || published(game) || unavailable(game)) return game;
-    const report = client.getQueryData(["game", season, String(game.gameCode)])?.game;
-    return report?.played && report.gameCode === game.gameCode ? { ...game, ...report } : game;
-  }
-
   return { resolve, observe: setList, season: enabled ? season : null, now, visible, remember, expanded,
     placement, origin: { pathname, search } };
 }
@@ -61,20 +52,22 @@ export function useFixtureScores(season, rows, format, rendered = rows, placemen
 export function useFixtureScore(game, season, list, expanded = false) {
   const eligible = list?.season && gameKey(list.season, game.gameCode) &&
     !unavailable(game) && !published(game) && Number.isFinite(Date.parse(game.scheduledAt));
-  const open = eligible && inWindow(game, list.now);
-  const score = useLiveScore(eligible ? list.season : null, game.gameCode, open && list.visible?.has(String(game.gameCode)));
-  const view = eligible && (open || score?.phase === "final") ? score : null;
+  const level = eligible && scoreWindow(game, list.now);
+  const open = !!level;
+  const view = useLiveScore(eligible ? list.season : null, game, level, open && list.visible?.has(String(game.gameCode)));
   const tip = view?.scheduled ? new Date(view.opensAt + 300_000).toISOString() : game.scheduledAt;
   const link = {
     to: gamePath(season, game),
     "data-fixture-code": list ? game.gameCode : undefined,
     "data-fixture-place": list?.placement,
-    state: eligible ? { fixtureFrom: list.origin } : undefined,
+    state: eligible ? { fixtureFrom: list.origin, fixture: view?.score ? game : undefined } : undefined,
     onClick: eligible ? event => list.remember(event, game.gameCode, expanded, list.context) : undefined,
   };
   let status = fixtureStatus(view);
   if (list?.season && unavailable(game)) status = game.status === "postponed" ? "Postponed" : "Cancelled";
-  if (open && !view && Date.parse(tip) <= list.now) status = "Awaiting update";
+  if (open && !view) status = level === "saved" ? "Awaiting result" : "Awaiting update";
+  // Before tip-off the schedule is still the best information, also when collection has stopped.
+  if (status?.startsWith("Awaiting") && Date.parse(tip) > list.now) status = null;
   return { link, view, tip, status, eligible, open };
 }
 

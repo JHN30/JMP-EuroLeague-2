@@ -22,7 +22,7 @@ function Game({ season, game, scores }) {
   );
 }
 
-export default function SeasonFixtures({ season, played, phases }) {
+export default function SeasonFixtures({ season, played, phases, checkingResults }) {
   const current = useDefaultSeasonCode().data === season;
   const upcoming = useQuery({ ...upcomingGamesOptions(season), enabled: current });
   // The recap already has knockout games. Keep its published results authoritative over a stale schedule.
@@ -34,8 +34,9 @@ export default function SeasonFixtures({ season, played, phases }) {
   const games = [...known.values()].filter(game => !published(game) && !unavailable(game));
   const { observe, ...scores } = useFixtureList(season, games, "season-overview");
   if (!current || !games.length) return null;
+  // Keep known scores visible, but wait for the initial results before requesting updates for a cached schedule.
   return (
-    <section ref={observe} aria-label="Game updates" className="hidden has-[a]:block">
+    <section ref={checkingResults ? null : observe} aria-label="Game updates" className="hidden has-[a]:block">
       <h2 className="eyebrow mb-2">Game updates</h2>
       <div className="grid gap-2 lg:grid-cols-2">
         {games.map(game => <Game key={game.gameCode} season={season} game={game} scores={scores} />)}

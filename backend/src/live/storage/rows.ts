@@ -74,6 +74,17 @@ export function rowsOf(state: GameState, lifecycle: Lifecycle = NO_LIFECYCLE): G
   const add = (table: TableName, row: Row) => rows[table].set(keyOf(table, row), row);
   const { header: h, boxscore, playbyplay, points, evolution, comparison, shootinggraphic } = state.data;
 
+  // Keep the Header change time alongside correction deadlines. It survives a restart
+  // and only moves when the Header changes, so ordinary polls do not cause writes.
+  const correction: Record<string, string> = {};
+  if (h && state.sources.header.changedAt) correction.headerChangedAt = state.sources.header.changedAt;
+  if (lifecycle.finalSince !== null) {
+    for (const endpoint of endpoints) {
+      const due = state.sources[endpoint].nextCheckAt;
+      if (due) correction[endpoint] = due;
+    }
+  }
+
   add("games", {
     ...id,
     home: h?.home ?? null,
@@ -108,10 +119,7 @@ export function rowsOf(state: GameState, lifecycle: Lifecycle = NO_LIFECYCLE): G
     collection: lifecycle.collection,
     opened_at: iso(lifecycle.openedAt),
     final_since: iso(lifecycle.finalSince),
-    // The correction clock advances even if all seven responses are unchanged.
-    correction_due: lifecycle.finalSince === null ? null : Object.fromEntries(
-      endpoints.filter(e => state.sources[e].nextCheckAt).map(e => [e, state.sources[e].nextCheckAt!]),
-    ),
+    correction_due: Object.keys(correction).length ? correction : null,
     schedule: state.schedule ?? null,
     data_endpoints: endpoints.filter((e) => state.data[e] !== undefined),
   });

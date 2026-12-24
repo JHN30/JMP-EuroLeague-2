@@ -33,8 +33,103 @@ import { Pool } from "pg";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { LiveSession } from "../src/live/storage/session";
-import { restore, RETENTION, save } from "../src/live/storage/postgres";
+import { restore, RETENTION, save, type LivePool } from "../src/live/storage/postgres";
 import { type ViewerDemand } from "../src/live/coverage";
+
+async function scoreOnlyFinal() {
+  // Keep just the games row in memory, exercising the real session, diff and restore.
+  const games: StoredRows["games"] = [];
+  let writes = 0, queries = 0;
+  const query = async (sql: string | { text: string; values: unknown[] }) => {
+    queries++;
+    if (typeof sql !== "string") {
+      const columns = /^insert into "live"\."games" \(([^)]+)\)/.exec(sql.text);
+      assert(columns, "unexpected detail write");
+      games[0] = Object.fromEntries([...columns[1].matchAll(/"(\w+)"/g)].map((m, i) => [m[1], sql.values[i]]));
+      writes++;
+    } else if (sql.startsWith("select * from")) {
+      assert(sql.startsWith('select * from live."games"'), "unexpected detail read");
+      return { rows: games };
+    }
+    return { rowCount: 1, rows: [] };
+  };
+  const pool = { query, connect: async () => ({ query, on() {}, off() {}, release() {} }) } as unknown as LivePool;
+  let now = start;
+  let current = header;
+  const calls: string[] = [];
+  const open = () => new LiveSession(pool, "E2026", async input => {
+    if (String(input).includes("/games")) return Response.json({ data: [{ gameCode: 66, utcDate: new Date(start).toISOString() }] });
+    calls.push(new URL(String(input)).pathname);
+    return Response.json(current);
+  }, () => now);
+  const fixtures = [{ key, startAt: start, eligible: true, finalAt: null }];
+  const cards = (): ViewerDemand[] => [{ key, level: "score", endedAt: null }];
+  let session = open();
+  const tick = () => session.tick(fixtures, cards);
+  try {
+    await tick();
+    assert.equal(writes, 0);
+    now += 15_000;
+    current = { ...header, Live: false, GameTime: "40:00", ScoreA: 81, ScoreB: 78 };
+    await tick();
+    assert.equal(writes, 1);
+    assert.deepEqual(games[0].data_endpoints, ["header"]);
+    const firstFinal = now;
+    await session.close();
+    session = open();
+    now += 60_000;
+    await tick();
+    assert.equal(calls.length, 2);
+    now += 60_000;
+    await tick(); // Same final at +2 minutes. Only the next check moves.
+    const repeated = await restore(pool, key, false, now);
+    assert.equal(repeated?.state.sources.header.changedAt, new Date(firstFinal).toISOString());
+    now += 120_000;
+    current = { ...current, ScoreA: 80 };
+    await tick();
+    assert.equal(games[0].home_score, 80);
+    assert.equal(games[0].final_since, new Date(firstFinal).toISOString());
+    const correctedAt = now;
+    for (const detail of [false, true]) {
+      const saved = await restore(pool, key, detail, now + 86400_000);
+      assert.deepEqual(saved?.state.data.header?.score, [80, 78]);
+      assert.equal(saved?.lifecycle.finalSince, firstFinal);
+      assert.equal(saved?.state.sources.header.changedAt, new Date(correctedAt).toISOString());
+      assert.equal(saved?.state.sources.header.validAt, null);
+      assert.equal(saved?.state.sources.header.nextCheckAt, new Date(now + 120_000).toISOString());
+    }
+    now += 120_000;
+    current = { ...current, ScoreB: 80 };
+    await tick();
+    assert.equal(games[0].final_since, null);
+    assert.equal(games[0].phase, "in-progress");
+    assert.equal((await restore(pool, key, false, now))?.state.sources.header.changedAt, new Date(now).toISOString());
+    const before = writes;
+    now += 15_000;
+    await tick();
+    assert.equal(writes, before, "An unchanged in-progress Header must not trigger a write");
+    now += 15_000;
+    current = { ...current, GameTime: "45:00", ScoreB: 83 };
+    await tick();
+    const final = now;
+    now += 600_000;
+    await tick();
+    assert.equal(session.status, "idle");
+    const idle = queries;
+    now += 24 * 3600_000;
+    await tick();
+    assert.equal(queries, idle);
+    assert.equal(calls.length, 7);
+    assert(calls.every(path => path.includes("Header")));
+    const saved = await restore(pool, key, false, now);
+    assert.equal(saved?.lifecycle.finalSince, final);
+    assert.equal(saved?.state.phase, "final");
+    assert.deepEqual(saved?.state.data.header?.score, [80, 83]);
+    console.log("Score-only final, restart, corrections and next-day restore passed.");
+  } finally {
+    await session.close();
+  }
+}
 
 async function postgres(port: number, password: string) {
   // Only the isolated test cluster, initialized with its own user and empty database.
@@ -183,9 +278,10 @@ async function postgres(port: number, password: string) {
         if (String(input).includes("/games")) return Response.json({ data: [] });
         if (String(input).includes("Header")) {
           if (now > at) resumed++;
-          return Response.json(now === at ? finalHeader : { ...header, Quarter: "OT", GameTime: "41:00" });
+          return Response.json(now === at ? finalHeader : { ...finalHeader, ScoreA: 50, ScoreB: 50 });
         }
-        return Response.json(String(input).includes("PlaybyPlay") ? plays : {});
+        return Response.json(String(input).includes("PlaybyPlay")
+          ? { ActualQuarter: 4, Live: false, ForthQuarter: [{ NUMBEROFPLAY: 1, PLAYTYPE: "EG" }] } : {});
       };
       let owner = new LiveSession(pool, "E2026", feed, () => now);
       await owner.tick(fixtures, watch);
@@ -194,15 +290,21 @@ async function postgres(port: number, password: string) {
         owner = new LiveSession(pool, "E2026", feed, () => now);
       }
       now += 120_000;
-      await owner.tick(fixtures, () => [{ key, level: "score", endedAt: null }]);
+      // The first check reloads the stored end play, so the next one reads it beside the tie.
+      for (const wait of [0, 15_000]) {
+        now += wait;
+        await owner.tick(fixtures, () => [{ key, level: "score", endedAt: null }]);
+        assert.equal(owner.games.get(key)?.state.phase, "in-progress");
+      }
       await owner.close();
-      const ot = await restore(pool, key, true, now);
-      assert.equal(ot?.lifecycle.finalSince, null);
-      assert.equal(ot?.state.data.playbyplay?.plays.length, 1);
+      const tie = await restore(pool, key, true, now);
+      assert.equal(tie?.state.phase, "in-progress");
+      assert.equal(tie?.lifecycle.finalSince, null);
+      assert.equal(tie?.state.data.playbyplay?.plays.length, 1);
       now = at + 601_000;
       const rejoined = new LiveSession(pool, "E2026", feed, () => now);
       await rejoined.tick(fixtures, watch);
-      assert.equal(resumed, 2);
+      assert.equal(resumed, 3);
       await rejoined.close();
     }
     console.log("Correction cadence and withdrawn finals through idle and restart passed.");
@@ -324,6 +426,8 @@ async function postgres(port: number, password: string) {
   }
 }
 
-if (process.env.LIVE_SCRATCH_PORT && process.env.LIVE_SCRATCH_PASSWORD) {
-  void postgres(Number(process.env.LIVE_SCRATCH_PORT), process.env.LIVE_SCRATCH_PASSWORD);
-}
+void scoreOnlyFinal().then(() => {
+  if (process.env.LIVE_SCRATCH_PORT && process.env.LIVE_SCRATCH_PASSWORD) {
+    return postgres(Number(process.env.LIVE_SCRATCH_PORT), process.env.LIVE_SCRATCH_PASSWORD);
+  }
+});

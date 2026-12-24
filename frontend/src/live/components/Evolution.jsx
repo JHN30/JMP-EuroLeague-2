@@ -2,7 +2,7 @@ import { useId, useState } from "react";
 
 import { useElementSize } from "../element-size.js";
 import { useSeriesTween } from "../series-tween.js";
-import { currentScore, extendEvolution, lastScoringPlay, playMinute } from "../lib/scoring.js";
+import { currentScore, extendEvolution, headerMinute, lastScoringPlay, playMinute } from "../lib/scoring.js";
 import { leadPoints, leadScale } from "../lib/lead-chart.js";
 import { sideCodes } from "../lib/teams.js";
 import { gameFlow } from "../lib/flow.js";
@@ -13,7 +13,9 @@ export function Evolution({ game, fill = false, animate = false }) {
   const id = useId();
   const [selection, setSelection] = useState(null);
   const scoring = lastScoringPlay(game.data.playbyplay?.plays);
-  const series = extendEvolution(game.data.evolution, game.score ?? currentScore(game.data, game.phase), scoring && playMinute(scoring), game.phase === "final");
+  // The score belongs to the latest minute any feed reports, not to the last one a late series has.
+  const minute = Math.max((scoring && playMinute(scoring)) ?? 0, headerMinute(game.data.header) ?? 0);
+  const series = extendEvolution(game.data.evolution, game.score ?? currentScore(game.data, game.phase), minute, game.phase === "final");
   const tween = useSeriesTween(series, game.key, animate);
   if (!series?.minutes.length || !tween?.minutes.length) return <Empty text="Not available yet." />;
   const actual = leadPoints(series), drawn = leadPoints(tween);
@@ -25,18 +27,18 @@ export function Evolution({ game, fill = false, animate = false }) {
   const y = (lead) => 20 + (bound - lead) / (2 * bound) * (height - 50);
   const line = drawn.map(p => `${x(p.minute)},${y(p.lead)}`).join(" ");
   const area = `${x(drawn[0].minute)},${y(0)} ${line} ${x(drawn.at(-1).minute)},${y(0)}`;
-  const codes = sideCodes(game.data.header);
+  const codes = sideCodes(game.sides);
   const index = selection?.key === game.key ? actual.reduce((best, p, i) =>
     Math.abs(p.minute - selection.minute) < Math.abs(actual[best].minute - selection.minute) ? i : best, 0) : actual.length - 1;
   const point = actual[index];
   const lead = point.lead === 0 ? "Tied" : `${codes[point.lead > 0 ? 0 : 1]} leads by ${Math.abs(point.lead)}`;
   const readout = `${point.minute} min: ${codes[0]} ${point.home}, ${codes[1]} ${point.away}. ${lead}`;
-  // At rest the caption gives what only the chart knows; pointing at it or focusing it shows the minute readout.
-  const plays = game.data.playbyplay?.plays ?? [];
-  const flow = plays.length ? gameFlow(plays, game.phase === "final") : null;
+  // At rest the caption gives the leads from the plays, once they tell the whole game so far. Otherwise, and while
+  // the chart is pointed at or focused, it shows the minute readout.
+  const flow = scoring && !game.partial && !game.playsLate ? gameFlow(game.data.playbyplay.plays, game.phase === "final") : null;
   const biggest = flow?.leads.flatMap((m, i) => (m ? [`${codes[i]} +${m.size} (${m.period})`] : [])) ?? [];
   // Each fact stays whole; a narrow chart wraps between them.
-  const factParts = flow && [biggest.length ? `Biggest lead ${biggest.join(" · ")}` : "No lead yet", `Lead changes ${flow.changes}`, `Ties ${flow.ties}`];
+  const factParts = flow && [`Biggest lead ${biggest.join(" · ")}`, `Lead changes ${flow.changes}`, `Ties ${flow.ties}`];
   const facts = factParts?.join(" · ");
   const reading = selection?.key === game.key || !facts;
   const ticks = Array.from({ length: 2 * bound / step + 1 }, (_, i) => -bound + i * step);
@@ -95,7 +97,7 @@ export function Evolution({ game, fill = false, animate = false }) {
 }
 
 export function EvolutionLegend({ game }) {
-  const codes = sideCodes(game.data.header);
+  const codes = sideCodes(game.sides);
   return <p className="mt-2 flex flex-wrap justify-center gap-x-4 text-xs text-base-content/70">
     <span className="text-primary">+ {codes[0]} lead</span><span>0 tied</span><span className="text-secondary">- {codes[1]} lead</span>
   </p>;

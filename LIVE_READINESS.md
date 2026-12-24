@@ -90,6 +90,25 @@ Tested the working changes on `feature/cutover` based on `live` at `27dbf30` on 
 - The third-quarter regression kept a 45–42 score visible without inventing period points, runs, minutes tied or lineups. A known two-point gain stayed +2 through period filtering. Full history restored game flow and rotations. A retracted 85–82 final stayed corrected at 85–85 after expiry with storage both online and offline. The board's polite score announcement excluded the ticking clock. This was a DOM check.
 - The storage check distinguished missing counts from a reported zero. The disposable PostgreSQL run repeated recovery, ownership, correction and idle checks. No SQL or upstream work occurred during the two idle renewal intervals.
 
+### Update size
+
+The first event on a connection is the complete game. Each later update carries the scores, status and source times, and only the feeds that changed since the last event on that connection. These figures are synthetic, uncompressed and measured over loopback SSE. Hosted traffic was not measured. The first sample has 560 plays, 150 shots, 24 players and 30 recorded checks for each source. The API check above prints its new sizes.
+
+| One update | Before | After |
+| --- | ---: | ---: |
+| Every source checked, nothing changed | 159257 bytes | 13835 bytes |
+| Every source checked, one play added | 159451 bytes | 121383 bytes |
+
+A second run used the real collector, hub and router for ten simulated minutes with one detail viewer. Both versions sent 65 updates.
+
+| Average per minute | Before | After |
+| --- | ---: | ---: |
+| Nothing changed, 500 plays | 939 KiB | 89 KiB |
+| About six plays a minute, up to 633 plays | 1106 KiB | 479 KiB |
+
+- The play list is resent whole when a play is added, so it is most of what remains during play. The recorded checks are 12 of the 14 KB in an update without a change.
+- The server still ends each connection after 120 seconds and the reconnect sends a complete snapshot. At 177 KiB that adds about 88 KiB a minute. It is unchanged and is not in the table.
+
 ## Switch and fallback
 
 **Local preparation only.** A local merge into `live` does not authorize a merge into `master`, a push, a hosted change or a deployment. Obtain separate approvals before carrying out the hosted steps below. Keep the demo recoverable until hosted delivery and a game night are accepted.

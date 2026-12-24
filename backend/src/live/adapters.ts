@@ -91,6 +91,13 @@ function fillBasketScores(plays: Play[], codes: [string, string]) {
     }
   }
 }
+
+// Header reports every overtime as "OT". Its game time counts completed minutes on from 40:00, and the label goes
+// blank when a period ends, so "OT" at 45:00 is already OT2, whatever the clock says.
+function overtimePeriod(gameTime: string) {
+  return periodLabel(5 + Math.max(0, Math.floor((num(gameTime.split(":")[0]) - 40) / 5)));
+}
+
 export function normalize<E extends Endpoint>(endpoint: E, value: unknown, previous?: EndpointData[E]): EndpointData[E] {
   const d = object(value);
   let result: unknown;
@@ -105,10 +112,9 @@ export function normalize<E extends Endpoint>(endpoint: E, value: unknown, previ
       )
         throw Error("Incomplete Header");
       const q = text(d.Quarter);
-      const elapsed = num(text(d.GameTime).split(":")[0]);
       const period =
         q === "OT"
-          ? periodLabel(Math.max(5, 4 + Math.ceil(Math.max(1, elapsed - 40) / 5)))
+          ? overtimePeriod(text(d.GameTime))
           : /^\d+$/.test(q)
             ? periodLabel(Number(q))
             : q;

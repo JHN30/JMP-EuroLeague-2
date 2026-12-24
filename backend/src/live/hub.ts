@@ -12,7 +12,7 @@ export class SelectionError extends Error {
 }
 
 function project(key: string, start: number, now: number, status: Session["status"],
-  state: GameState | undefined, done: boolean, revision: number) {
+  state: GameState | undefined, done: boolean, revision: number, finalAt: number | null = null) {
   const h = state?.data.header;
   if (state && (state.key !== key || (h && (h.score.length !== 2 ||
     !h.score.every(n => Number.isSafeInteger(n) && n >= 0))))) throw new SelectionError(503);
@@ -20,12 +20,15 @@ function project(key: string, start: number, now: number, status: Session["statu
   const opensAt = start - 300_000;
   const final = state?.phase === "final";
   const stale = !source?.validAt || now - Date.parse(source.validAt) > (final ? 150_000 : 45_000);
-  const delayed = now >= opensAt && !(done && final) &&
-    (status !== "active" || source?.status !== "ok" || stale);
+  // One failed check says nothing about a Header read seconds ago. A blocked feed halts the session.
+  const delayed = now >= opensAt && !(done && final) && (status !== "active" || stale);
   return {
-    key, revision, opensAt, scheduled: now < opensAt, done, status, delayed,
-    phase: state?.phase ?? "waiting", validAt: source?.validAt ?? null,
-    score: h?.score ?? null, period: h?.period ?? null, clock: h?.clock ?? null,
+    key, revision, serverTime: now, opensAt, scheduled: now < opensAt, done, status, delayed,
+    phase: state?.phase ?? "waiting",
+    // A change was a successful observation. It orders a saved score but cannot satisfy freshness above.
+    validAt: source?.validAt ?? source?.changedAt ?? null,
+    finalAt: final ? finalAt : null,
+    score: h?.score ?? null, period: h?.period ?? null, clock: h?.clock ?? null, elapsed: h?.elapsed ?? null,
     data: state?.data ?? {}, sources: state?.sources ?? {},
   };
 }
@@ -114,8 +117,8 @@ export class LiveHub {
   }
 
   private async archived(f: Fixture, full: boolean) {
-    const state = (await this.loadSaved(f, full))?.state;
-    return project(f.key, f.startAt!, this.now(), "idle", state, true, ++this.revision);
+    const saved = await this.loadSaved(f, full);
+    return project(f.key, f.startAt!, this.now(), "idle", saved?.state, true, ++this.revision, saved?.finalAt);
   }
 
   async read(keys: string[], level: Level, disconnected = () => false) {
@@ -152,7 +155,7 @@ export class LiveHub {
     }
     if (active.length) await this.pulse();
     if (this.stopped || disconnected()) throw new SelectionError(503);
-    return Promise.all(selection.map(async f => {
+    const views = await Promise.all(selection.map(async f => {
       const view = this.views.get(f.key);
       if (active.includes(f)) {
         if (!view || !this.fixtures.has(f.key)) throw new SelectionError(503);
@@ -166,6 +169,10 @@ export class LiveHub {
       const stored = await this.archived(f, level === "full");
       return stored.score || !view ? stored : { ...view, done: true, status: "idle" as const, delayed: view.phase !== "final" };
     }));
+    // A first read can reuse a revision that was emitted to existing viewers much earlier.
+    // Stamp the response after any archive reads without changing the shared stream revision.
+    const serverTime = this.now();
+    return views.map(view => view.serverTime === serverTime ? view : { ...view, serverTime });
   }
 
   private async pass() {
@@ -205,7 +212,8 @@ export class LiveHub {
       const old = this.views.get(f.key);
       const view = !entry && old && effective.eligible && this.now() >= start - 300_000
         ? { ...old, revision: this.revision + 1, status: session.status, done, delayed: !(done && old.phase === "final") }
-        : project(f.key, start, this.now(), session.status, effective.eligible && this.now() >= start - 300_000 ? entry?.state : undefined, done, this.revision + 1);
+        : project(f.key, start, this.now(), session.status, effective.eligible && this.now() >= start - 300_000 ? entry?.state : undefined,
+          done, this.revision + 1, entry?.fixture.finalAt);
       if (!old || old.done !== done || old.delayed !== view.delayed || old.status !== view.status ||
           old.opensAt !== view.opensAt || old.scheduled !== view.scheduled || (entry && this.published.get(entry.state) !== entry.state.revision)) {
         if (entry && !view.scheduled) this.published.set(entry.state, entry.state.revision);

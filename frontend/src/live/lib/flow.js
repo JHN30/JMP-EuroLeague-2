@@ -64,6 +64,12 @@ export function gameSpan(plays, final) {
   return { end: final && hasFinalPlay(plays) ? length : latest, length };
 }
 
+/** Why the plays cannot give the game's leads and runs yet. */
+export function flowNeeds(plays, final) {
+  if (missingPlayTimes(plays)) return "Waiting for scoring play times.";
+  return final ? "Waiting for complete play-by-play." : "Game flow needs the earlier plays.";
+}
+
 /**
  * Lead changes and ties (counted as Key moments counts them), each team's peak lead and best run, time leading, and the
  * margin over time, all from the scoring plays. A run is consecutive points, free throws included, before the other

@@ -5,11 +5,20 @@ export function gameKey(season, game) {
   return `E${season.slice(-4)}:${Number(game)}`;
 }
 
+// A saved final can be ordered against a live observation without claiming a fresh Header.
+export function scoreTime(view) {
+  if (view?.validAt) return Date.parse(view.validAt);
+  return view?.phase === "final" && Number.isSafeInteger(view.finalAt) ? view.finalAt : -Infinity;
+}
+
 export function validView(game, key) {
   return game?.key === key && Number.isSafeInteger(game.revision) && game.revision > 0 &&
     Number.isFinite(game.opensAt) && Number.isFinite(new Date(game.opensAt + 300_000).getTime()) &&
     typeof game.scheduled === "boolean" && typeof game.done === "boolean" &&
     (game.clock == null || typeof game.clock === "string") &&
+    (game.elapsed == null || typeof game.elapsed === "string") &&
+    (game.finalAt == null || Number.isSafeInteger(game.finalAt)) &&
+    (game.serverTime == null || Number.isSafeInteger(game.serverTime)) &&
     (game.period == null || typeof game.period === "string") &&
     typeof game.delayed === "boolean" && (game.validAt === null || Number.isFinite(Date.parse(game.validAt))) &&
     (game.score === null || (Array.isArray(game.score) && game.score.length === 2 &&
@@ -45,7 +54,7 @@ export async function readScores(keys, request) {
 
 // One query for the union of visible cards. Query keys include the full selection.
 // Only the result from the current subscription is allowed to reach consumers.
-export function sharedScores(client, read, publish, delay) {
+export function sharedScores(client, read, publish, delay, { once = false } = {}) {
   let active;
   const sleepUntil = new Map();
 
@@ -53,7 +62,7 @@ export function sharedScores(client, read, publish, delay) {
     if (run !== active) return;
     const keys = run.keys.filter(key => (sleepUntil.get(key) ?? 0) <= Date.now());
     if (keys.length) {
-      const queryKey = ["live-scores", ...keys];
+      const queryKey = [once ? "saved-live-scores" : "live-scores", ...keys];
       run.queryKey = queryKey;
       try {
         const games = await client.fetchQuery({
@@ -83,7 +92,7 @@ export function sharedScores(client, read, publish, delay) {
         run.queryKey = null;
       }
     }
-    if (run !== active) return;
+    if (run !== active || once) return;
     const next = Math.min(...run.keys.map(key => sleepUntil.get(key) ?? Date.now() + 15_000));
     if (Number.isFinite(next)) run.timer = setTimeout(() => poll(run), Math.max(0, next - Date.now()));
   }

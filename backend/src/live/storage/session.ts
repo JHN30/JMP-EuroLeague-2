@@ -212,17 +212,19 @@ export class LiveSession {
     for (const [key, entry] of this.games) {
       const previous = this.baseline.get(key)!;
       if (!Object.keys(entry.state.data).length) continue;
+      // Without a detail viewer, only a confirmed final can create the first row.
+      const confirmedFinal = entry.state.phase === "final" && entry.fixture.finalAt !== null && !!entry.state.data.header;
+      if (!previous.stored && !admitted.has(key) && !confirmedFinal) continue;
       // A Header can retract a saved final even when the detailed viewer has left.
       // Reload the complete baseline before changing a stored game from a score-only session.
-      if (!previous.detailed && previous.stored && entry.state.sources.header.checkedAt !== null) {
+      if (!previous.detailed && previous.stored) {
+        if (entry.state.sources.header.checkedAt === null) continue;
         const saved = await restore(this.pool, key, true, this.now());
         if (!saved) continue;
         previous.rows = rowsOf(saved.state, saved.lifecycle);
         const { header } = entry.state.data;
         entry.state.data = header ? { ...saved.state.data, header } : saved.state.data;
-        previous.detailed = true;
       }
-      if (!previous.detailed || (!admitted.has(key) && !previous.stored)) continue;
       const next = rowsOf(entry.state, {
         collection: entry.state.phase === "final" ? "finished" : "collecting",
         finalSince: entry.fixture.finalAt, openedAt: previous.openedAt,
@@ -230,6 +232,7 @@ export class LiveSession {
       await save(this.pool, owner.id, previous.rows, next, this.now());
       previous.rows = next;
       previous.stored = true;
+      previous.detailed = true;
     }
     if (this.engine.halted || ![...this.games.values()].some(e => this.engine.coverage(e, demand).level !== "off")) {
       await this.release();

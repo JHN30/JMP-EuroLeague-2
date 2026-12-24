@@ -4,7 +4,6 @@ import { useRevealedPlays } from "../reveal";
 import { useFreshIds } from "../fresh.js";
 
 import { focusRing, selectClass, switchClass, toggleClass } from "../lib/styles.js";
-import { gameCounts } from "../lib/events.js";
 import { keyMoments } from "../lib/moments.js";
 import {
   filterPbpRows,
@@ -92,8 +91,7 @@ export function PlayByPlayTab({
     allMoments.map((m) => m.id),
     game.key,
   );
-  const counts = gameCounts(plays);
-  const all = pbpRows(plays, allMoments, counts);
+  const all = pbpRows(plays, allMoments);
   // Build across periods so the first basket keeps its true gain and run.
   const base = moments
     ? allMoments.filter((m) => inPeriod(m.play)).map(momentPbpRow)
@@ -309,7 +307,7 @@ export function PlayByPlayTab({
             ))}
           </div>
         ))}
-        {!timeline.length && <Empty text={moments ? "No key moments for this selection yet." : "No events for this selection yet."} />}
+        {!timeline.length && <Empty text={moments ? "No key moments received for this selection yet." : "No events received for this selection yet."} />}
       </div>
       {away && (
         <button

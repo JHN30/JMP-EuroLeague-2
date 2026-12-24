@@ -3,23 +3,34 @@ import { Fragment } from "react";
 import { teamStatGroups } from "../lib/boxstats.js";
 import { fullName, playerName } from "../lib/events.js";
 import { startText } from "../lib/format.js";
-import { displayPeriod, gameStatus } from "../lib/moments.js";
+import { stale } from "../gameDay.js";
+import { breakLabel, displayPeriod, gameStatus } from "../lib/moments.js";
 import { countdown, crowd, headerDate, headerStart, readable } from "../lib/overview.js";
 import { periodColumns, periodNumber, periodPlayed, runningScores, foulIncidents, timeoutsTaken } from "../lib/quarters.js";
-import { currentPeriod, currentScore, reconcileBox } from "../lib/scoring.js";
+import { currentPeriod, currentScore, settledBox } from "../lib/scoring.js";
 import { focusRing, statusTone } from "../lib/styles.js";
 import { shortName, sideCodes } from "../lib/teams.js";
 import { Compare } from "./charts.jsx";
 import { Dot, Empty, Panel, PanelTitle, TeamName } from "./ui.jsx";
 
 /** The status chip: the scoreboard's tones, with the period and clock while play is on. */
-function status(game, h, plays) {
+function status(game, h, plays, reference) {
+  if (notStarted(game)) {
+    return { label: !overdue(game, reference) ? "Not started" : game.done ? "Awaiting result" : "Awaiting update", tone: "end" };
+  }
+  const pause = breakLabel(h);
+  // Nothing is confirming this situation now, so it cannot look live.
+  if (stale(game) || (game.done && game.phase !== "final")) {
+    const last = pause ?? [displayPeriod(h, plays), h.clock].filter(Boolean).join(" · ");
+    return { label: last ? `Last · ${last}` : "Last score", tone: "end" };
+  }
   switch (game.phase) {
     case "final":
       return { label: "Final", tone: "end" };
     case "finalizing":
       return { label: "Finalizing", tone: "end" };
     case "in-progress": {
+      if (pause) return { label: pause, tone: "pause" };
       const s = gameStatus(game.phase, h, plays) ?? { label: "Play on", tone: "live" };
       // A period break says it all; otherwise the period and clock, then what stopped play, if anything.
       if (/^(End of|Halftime)/.test(s.label)) return s;
@@ -44,8 +55,8 @@ function Facts({ rows }) {
   );
 }
 
-/** Before tip-off: the game has not started, so there is no score to show yet. */
-const notStarted = (game) => game.phase === "waiting" || game.phase === "pregame";
+/** Before tip-off: the game has not started, so there is no score to show yet. After it, a missing Header proves nothing. */
+const notStarted = (game) => game.phase === "pregame" || (game.phase === "waiting" && !game.missing?.header);
 
 /** The scheduled start: the schedule's when known (live), else Header's date and hour (playback). */
 function tipOff(game) {
@@ -54,15 +65,21 @@ function tipOff(game) {
   return h ? headerStart(h.date, h.hour) : null;
 }
 
+/** The start has passed without news, so the game can be on. */
+function overdue(game, reference) {
+  const start = tipOff(game);
+  return (game.done || game.delayed) && start !== null && start <= reference;
+}
+
 /**
  * The game in one line above the facts: before tip-off the time left until it (against `reference`, the replay position
  * in playback); then who leads (or "Tied") while it is on, or who won and how, with the leading team's name in its
- * colour. No line without a known start before tip-off, or before any score.
+ * colour. No line without a known start before tip-off, before any score, or once that start has passed without news.
  */
 function Result({ game, h, reference }) {
   if (notStarted(game)) {
     const start = tipOff(game);
-    return start === null || Number.isNaN(start) ? null : (
+    return start === null || Number.isNaN(start) || overdue(game, reference) ? null : (
       <p className="text-base font-extrabold sm:col-span-2" data-testid="overview-result">
         {countdown(start - reference)}
       </p>
@@ -74,7 +91,7 @@ function Result({ game, h, reference }) {
   const [a, b] = score;
   const side = a >= b ? 0 : 1;
   const shown = `${Math.max(a, b)}–${Math.min(a, b)}`;
-  const overtimes = periodColumns(game.data.boxscore).filter((c) => c.n > 4 && periodPlayed(game.data.boxscore ?? [], c.key, c.n, periodNumber(currentPeriod(game.data)))).length;
+  const overtimes = periodColumns(game.data.boxscore).filter((c) => c.n > 4 && periodPlayed(game.data.boxscore ?? [], c.key, c.n, periodNumber(currentPeriod(game)))).length;
   const extra = overtimes === 1 ? " in overtime" : overtimes > 1 ? ` after ${overtimes} overtimes` : "";
   const name = (
     <span className={side === 0 ? "text-primary" : "text-secondary"}>
@@ -107,7 +124,7 @@ function Result({ game, h, reference }) {
 
 /** The game facts in two columns from `sm` up: status, competition, and phase; then tip-off, arena, and attendance. */
 function GamePanel({ game, h, plays, reference }) {
-  const s = status(game, h, plays);
+  const s = status(game, h, plays, reference);
   const tipOff = game.schedule
     ? startText(game.schedule)
     : h.date && `${headerDate(h.date)}${h.hour ? ` · ${h.hour} Central European time` : ""}`;
@@ -275,10 +292,10 @@ const shortClock = (clock) => clock.replace(/^0(?=\d:)/, "");
 /**
  * Per team its name and code, then label and value rows: coach, starters, timeouts per half and overtime, and fouls (any
  * player fouled out or ejected and any technical or unsportsmanlike foul, else "None"); the referees on one line under
- * both. Values wrap within their own column; from `sm` the two teams share rows (subgrid), so each row starts level.
+ * both. Unless the plays are `complete`, timeouts are Header's totals and no incident is ruled out. Values wrap within
+ * their own column; from `sm` the two teams share rows (subgrid), so each row starts level.
  */
-function TeamsPanel({ h, plays, box, schedule }) {
-  const hasPlays = plays.length > 0;
+function TeamsPanel({ h, plays, complete, box, schedule, missing }) {
   const teams = [
     { name: h.home, code: sideCodes(h)[0], text: "text-primary", edge: "border-primary" },
     { name: h.away, code: sideCodes(h)[1], text: "text-secondary", edge: "border-secondary" },
@@ -313,12 +330,12 @@ function TeamsPanel({ h, plays, box, schedule }) {
                 {starters[i].length === 5 ? (
                   <NameList names={starters[i]} testId="starting-five" />
                 ) : (
-                  <span className="text-base-content/60">Not announced yet</span>
+                  <span className="text-base-content/60">{missing ?? "Not announced yet"}</span>
                 )}
               </dd>
               <dt className={label}>Timeouts</dt>
               <dd>
-                {hasPlays ? <Timeouts blocks={timeouts} side={i} /> : h.timeouts[i] ?? "–"}
+                {complete ? <Timeouts blocks={timeouts} side={i} /> : h.timeouts[i] ?? "–"}
               </dd>
               <dt className={label}>Fouls</dt>
               <dd data-testid="team-incidents">
@@ -338,7 +355,7 @@ function TeamsPanel({ h, plays, box, schedule }) {
                     ))}
                   </ul>
                 ) : (
-                  h.fouls[i] == null && <span className="text-base-content/60">{hasPlays ? "No incidents" : "–"}</span>
+                  h.fouls[i] == null && <span className="text-base-content/60">{complete ? "No incidents" : "–"}</span>
                 )}
               </dd>
             </dl>
@@ -368,10 +385,11 @@ export function OverviewTab({
   onCompare,
 }) {
   const h = game.data.header;
-  const period = currentPeriod(game.data);
-  const box = reconcileBox(game.data.boxscore, game.score ?? currentScore(game.data, game.phase), period);
+  const { playsLate } = game;
+  const complete = plays.length > 0 && !game.partial && !playsLate;
+  const { box, period } = settledBox(game);
   const groups = teamStatGroups(game.data.boxscore, h);
-  const codes = h ? sideCodes(h) : ["", ""];
+  const codes = game.sides ? sideCodes(game.sides) : ["", ""];
   // Before tip-off the period table and team stats would only show empty rows and 0 against 0.
   const waiting = notStarted(game);
   return (
@@ -382,11 +400,11 @@ export function OverviewTab({
         <Panel>
           <PanelTitle title="Game" />
           {h ? (
-            <GamePanel game={game} h={h} plays={plays} reference={reference} />
+            <GamePanel game={game} h={h} plays={playsLate ? [] : plays} reference={reference} />
           ) : (
             <>
-              <Result game={game} h={h} reference={reference} />
-              <Empty text="Not available yet." />
+              <Result game={game} h={game.sides} reference={reference} />
+              <Empty text={game.missing?.header ?? "Not available yet."} />
             </>
           )}
         </Panel>
@@ -395,14 +413,15 @@ export function OverviewTab({
           {waiting ? (
             <Empty text="Appears once the game starts." />
           ) : box && box.length > 1 ? (
-            <PeriodTable box={box} codes={codes} period={periodNumber(period)} />
+            <PeriodTable box={box} codes={codes} period={period} />
           ) : (
-            <Empty text="Not available yet." />
+            <Empty text={game.missing?.boxscore ?? "Not available yet."} />
           )}
         </Panel>
         <Panel className="flex-1">
-          <PanelTitle title="Teams and officials" note={plays.length ? "Timeouts taken of each half's or overtime's limit" : "Timeouts taken in the game"} />
-          {h ? <TeamsPanel h={h} plays={plays} box={game.data.boxscore} schedule={game.schedule} /> : <Empty text="Not available yet." />}
+          <PanelTitle title="Teams and officials" note={complete ? "Timeouts taken of each half's or overtime's limit" : "Timeouts taken in the game"} />
+          {h && plays.length > 0 && playsLate && <p className="muted text-sm">Play-by-play updates delayed.</p>}
+          {h ? <TeamsPanel h={h} plays={plays} complete={complete} box={game.data.boxscore} schedule={game.schedule} missing={game.missing?.boxscore} /> : <Empty text={game.missing?.header ?? "Not available yet."} />}
         </Panel>
       </div>
       <Panel>
@@ -425,7 +444,7 @@ export function OverviewTab({
             </button>}
           </div>
         ) : (
-          <Empty text="Appears once the game starts." />
+          <Empty text={game.missing?.boxscore ?? "Appears once the game starts."} />
         )}
       </Panel>
     </div>

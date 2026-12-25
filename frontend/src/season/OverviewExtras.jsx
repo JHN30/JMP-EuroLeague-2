@@ -1,25 +1,27 @@
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { m } from "motion/react";
+import IconArrowRight from "@tabler/icons-react/dist/esm/icons/IconArrowRight.mjs";
 import { Link } from "react-router";
-import { getAdvancedLeaders, getSeasonHighs, getSeasonTeams } from "../lib/api";
+import { getAdvancedLeaders, getSeasonHighs, getSeasonTeams, getSeasonLeaders } from "../lib/api";
 import AsyncState from "../lib/AsyncState";
 import { formatDate, formatSignedDecimal } from "../lib/format";
 import { isForfeit } from "../lib/forfeit";
-import LeaderPhoto from "../lib/LeaderPhoto";
-import { cardHover, listContainer, listItem } from "../lib/motion";
+import PlayerPortrait from "../lib/PlayerPortrait";
+import { PHASE_NAMES } from "../lib/phaseSummary";
+import { TabPanel, TabStrip } from "../lib/TabStrip";
+import { listContainer, listItem } from "../lib/motion";
 import Panel from "../lib/Panel";
 import PanelHeader from "../lib/PanelHeader";
 import { displayName } from "../lib/playerName";
 import ShortLabel from "../lib/ShortLabel";
-import { SkeletonChip } from "../lib/Skeleton";
 import { Avatar, BOARD_AVATAR, RankBadge, TeamTag } from "../leaders/LeaderParts";
 import Crest from "../lib/Crest";
 import { gamePath, playerPath, teamPath } from "../lib/pagePaths";
 
-const MotionLink = m.create(Link);
 
 const HIGH_LABELS = { pointsScored: "Points", totalRebounds: "Rebounds", assists: "Assists", steals: "Steals", blocks: "Blocks", pir: "PIR" };
-const MVP_COUNT = 5;
+const WIN_SHARES_COUNT = 5;
 
 // A leader card's club: its short name (Olympiacos) from sm, its TV code (OLY) on a phone, and the full name as the tip. A traded
 // player's TV codes ("PAR;MAD") stay codes at every width, joined by a slash. The season's teams are the request the Compare
@@ -38,60 +40,111 @@ export function ClubLabel({ seasonCode, clubCode, tvCodes, fullName }) {
 
 const signed = (value) => formatSignedDecimal(value);
 
-function HighCard({ seasonCode, card }) {
-  const label = `${HIGH_LABELS[card.metric] ?? card.label} in a game`;
-  const record = card.record;
-  if (!record) {
-    return (
-      <div className="kpi-chip">
-        <div className="kpi-chip-body">
-          <span className="label">{label}</span>
-          <AsyncState inline status="empty" message="Not available yet." />
-        </div>
-      </div>
-    );
+function Lineup({ seasonCode, phase }) {
+  const query = useQuery({
+    queryKey: ["season-leaders", seasonCode, phase, "perGame"],
+    queryFn: () => getSeasonLeaders(seasonCode, { phase, mode: "perGame", stats: Object.keys(HIGH_LABELS) }),
+  });
+  const players = new Map();
+  const missing = [];
+  for (const [key, label] of Object.entries(HIGH_LABELS)) {
+    const player = query.data?.leaders[key];
+    const value = player?.traditional?.[key];
+    if (value == null) {
+      missing.push(label);
+      continue;
+    }
+    if (!players.has(player.personKey)) players.set(player.personKey, { player, stats: [] });
+    players.get(player.personKey).stats.push({ label, value });
   }
+  const status = query.isLoading ? "loading" : query.isError ? "error" : players.size ? "ready" : "empty";
   return (
-    <MotionLink to={gamePath(seasonCode, { gameCode: record.gameCode })} className="kpi-chip kpi-chip-link" variants={listItem} {...cardHover}>
-      <div className="kpi-chip-body">
-        <span className="label">{label}</span>
-        <span className="name">{displayName(record.playerName ?? record.personKey)}</span>
-        {/* The game on one line, both clubs by TV code, so the card stays short; the club's full name is the tip. */}
-        <span className="muted mt-0.5 text-xs" title={record.clubName ?? undefined}>
-          {[record.clubTvCode?.replaceAll(";", "/") ?? record.clubCode, record.opponentTvCode ? `vs ${record.opponentTvCode}` : null].filter(Boolean).join(" ")}
-          {" · "}
-          {formatDate(record.scheduledAt)}
-        </span>
-        <span className="value">{Number(record.value)}</span>
+    <AsyncState status={status} compact onRetry={() => query.refetch()} skeleton={<div className="skeleton h-64" />}
+      message={query.isError ? "Could not load the player leaders." : "No qualifying leaders yet."}>
+      <div className="lineup" role="group" aria-label={(PHASE_NAMES[phase] ?? phase) + " leaders"}>
+        {[...players.values()].map(({ player, stats }) => {
+          const games = player.traditional.gamesPlayed;
+          return (
+            <Link className="starter" key={player.personKey} to={playerPath(seasonCode, player.personKey, player.playerName)}>
+              <div className="kit">
+                <Crest url={player.clubImageUrl} header animate={false} className="club-backdrop" />
+                <PlayerPortrait className="line-photo" imageUrl={player.playerImageUrl} sizes="200px" />
+              </div>
+              <div className="starter-info">
+                <h3>{displayName(player.playerName ?? player.personKey)}</h3>
+                <small title={player.clubName}>{(player.clubTvCodes ?? player.clubCode)?.replaceAll(";", "/")}
+                  {games != null && " · " + Number(games) + (Number(games) === 1 ? " game" : " games")}
+                </small>
+                <div className="figures">
+                  {stats.map(stat => <span key={stat.label}><b>{stat.value}</b> {stat.label}</span>)}
+                </div>
+              </div>
+            </Link>
+          );
+        })}
       </div>
-      <LeaderPhoto imageUrl={record.playerImageUrl} />
-    </MotionLink>
+      {missing.length > 0 && <p className="muted p-3 text-xs">Unavailable · {missing.join(", ")}</p>}
+    </AsyncState>
   );
 }
 
-// The season's best single game in each of the Statistical leaders' six categories, each opening its game.
-export function SeasonHighs({ seasonCode }) {
+export function SeasonPlayers({ seasonCode, current = "RS" }) {
+  const [choice, select] = useState("RS");
+  const phase = choice === current ? current : "RS";
+  return (
+    <>
+      <Panel as="section" className="overflow-hidden">
+        <div className="match-heading">
+          <h2>Player leaders</h2>
+          {current === "RS" ? <span>Regular season</span> : (
+            <TabStrip tabs={["RS", current].map(key => ({ key, label: PHASE_NAMES[key] ?? key }))}
+              ariaLabel="Leaders by phase" activeKey={phase} onChange={select} panelId="phase-leaders" />
+          )}
+          <small>Per game</small>
+          <Link className="panel-link ml-auto" to={`/${seasonCode}/leaders?phase=${phase}`}>All leaders →</Link>
+        </div>
+        {current === "RS" ? <Lineup seasonCode={seasonCode} phase={phase} /> : (
+          <TabPanel id="phase-leaders" focusKey={phase} scroll={false}><Lineup seasonCode={seasonCode} phase={phase} /></TabPanel>
+        )}
+      </Panel>
+      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+        <SeasonHighs seasonCode={seasonCode} />
+        <WinShares seasonCode={seasonCode} />
+      </div>
+      <p className="muted mt-2 text-xs">PIR = Performance Index Rating</p>
+    </>
+  );
+}
+
+function SeasonHighs({ seasonCode }) {
   const query = useQuery({ queryKey: ["season-highs", seasonCode], queryFn: () => getSeasonHighs(seasonCode) });
   const cards = query.data?.cards ?? [];
-  const status = query.isLoading ? "loading" : query.isError ? "error" : cards.every((card) => !card.record) ? "empty" : "ready";
-
+  const status = query.isLoading ? "loading" : query.isError ? "error" : cards.every(card => !card.record) ? "empty" : "ready";
   return (
-    <Panel as="section" className="h-full p-4">
-      <PanelHeader compact kicker="SEASON HIGHS" title="Best single games" />
-      <AsyncState
-        status={status}
-        compact
-        message={query.isError ? "Could not load the season highs." : "No played games yet this season."}
-        onRetry={() => query.refetch()}
-        skeleton={
-          <div className="season-leaders-grid" aria-hidden="true">
-            {Object.values(HIGH_LABELS).map((label) => <SkeletonChip key={label} label={`${label} in a game`} image="person" />)}
-          </div>
-        }
-      >
-        <m.div className="season-leaders-grid season-highs-grid" role="group" aria-label="Season highs" variants={listContainer} initial="hidden" animate="show">
-          {cards.map((card) => <HighCard key={card.metric} seasonCode={seasonCode} card={card} />)}
-        </m.div>
+    <Panel as="section" className="p-4">
+      <PanelHeader compact title="Single-game highs" trailing={<small>All phases</small>} />
+      <AsyncState status={status} compact onRetry={() => query.refetch()} skeleton={<div className="skeleton h-64" />}
+        message={query.isError ? "Could not load the season highs." : "No single-game highs available."}>
+        <div role="group" aria-label="Season highs">
+          {cards.map(({ metric, label, record }) => {
+            const category = HIGH_LABELS[metric] ?? label;
+            if (record?.value == null) return <p key={metric} className="muted py-3">{category} · Unavailable</p>;
+            return (
+              <Link key={metric} className="high-row" to={gamePath(seasonCode, record)}>
+                <span className="muted">{category}</span>
+                <Avatar imageUrl={record.playerImageUrl} size="hidden h-10 w-10 sm:block" />
+                <span>
+                  <strong>{displayName(record.playerName ?? record.personKey)}</strong>
+                  <small className="block">{record.clubTvCode?.replaceAll(";", "/") ?? record.clubCode}
+                    {record.opponentTvCode && " vs " + record.opponentTvCode} · {formatDate(record.scheduledAt)}
+                  </small>
+                </span>
+                <b className="value">{Number(record.value)}</b>
+                <IconArrowRight size={16} aria-hidden className="shrink-0" />
+              </Link>
+            );
+          })}
+        </div>
       </AsyncState>
     </Panel>
   );
@@ -99,10 +152,10 @@ export function SeasonHighs({ seasonCode }) {
 
 // The top five by win shares over the whole season (the Leaders page's advanced board, its default games rule), with each
 // player's RAPM beside it when the season has one. A stat ranking, not an award.
-export function MostValuable({ seasonCode }) {
+function WinShares({ seasonCode }) {
   const sharesQuery = useQuery({
     queryKey: ["overview-win-shares", seasonCode],
-    queryFn: () => getAdvancedLeaders(seasonCode, { metric: "winShares", scope: "all", limit: MVP_COUNT }),
+    queryFn: () => getAdvancedLeaders(seasonCode, { metric: "winShares", scope: "all", limit: WIN_SHARES_COUNT }),
   });
   const rapmQuery = useQuery({
     queryKey: ["overview-rapm", seasonCode],
@@ -116,14 +169,14 @@ export function MostValuable({ seasonCode }) {
     <Panel as="section" className="flex h-full min-w-0 flex-col p-4">
       <PanelHeader
         compact
-        kicker="WIN SHARES"
-        title="Most valuable"
+        title="Win shares"
         trailing={
           <Link to={`/${seasonCode}/leaders?scope=advanced&metric=winShares&ascope=all`} className="panel-link">
-            Full board →
+            Full ranking →
           </Link>
         }
       />
+      <p className="muted mb-2 text-xs">Estimated wins contributed across all phases</p>
       <AsyncState
         status={status}
         compact
@@ -131,7 +184,7 @@ export function MostValuable({ seasonCode }) {
         onRetry={() => sharesQuery.refetch()}
         skeleton={
           <div className="flex flex-col gap-2" aria-hidden="true">
-            {Array.from({ length: MVP_COUNT }, (_, index) => <div key={index} className="skeleton h-10" />)}
+            {Array.from({ length: WIN_SHARES_COUNT }, (_, index) => <div key={index} className="skeleton h-10" />)}
           </div>
         }
       >
@@ -163,109 +216,80 @@ export function MostValuable({ seasonCode }) {
   );
 }
 
-// Home advantage from the season's played games. Forfeits and the Final Four (a neutral venue) are left out.
+// Compare the same regular-season games for both venues. Exclude awarded scores.
 function homeRoadSummary(playedGames) {
-  const games = playedGames.filter(
-    (game) => game.phaseCode !== "FF" && !isForfeit(game) && game.localScore != null && game.roadScore != null && game.localScore !== game.roadScore,
-  );
-  if (games.length === 0) return null;
-  const clubs = new Map();
-  const club = (team) => {
-    const key = team?.clubCode;
-    if (!key) return null;
-    if (!clubs.has(key)) clubs.set(key, { team, home: { won: 0, lost: 0 }, road: { won: 0, lost: 0 } });
-    return clubs.get(key);
-  };
-  let homeWins = 0;
-  let marginSum = 0;
-  for (const game of games) {
-    const homeWon = game.localScore > game.roadScore;
-    if (homeWon) homeWins += 1;
-    marginSum += game.localScore - game.roadScore;
-    const local = club(game.localTeam);
-    const road = club(game.roadTeam);
-    if (local) local.home[homeWon ? "won" : "lost"] += 1;
-    if (road) road.road[homeWon ? "lost" : "won"] += 1;
+  const games = playedGames.filter(game => game.phaseCode === "RS" && !isForfeit(game) &&
+    game.localScore != null && game.roadScore != null && game.localScore !== game.roadScore);
+  if (!games.length) return null;
+  const home = new Map();
+  const away = new Map();
+  function record(clubs, team, won) {
+    if (!team?.clubCode) return;
+    if (!clubs.has(team.clubCode)) clubs.set(team.clubCode, { team, wins: 0, losses: 0 });
+    clubs.get(team.clubCode)[won ? "wins" : "losses"] += 1;
   }
-  const bestAt = (side) => {
-    const rows = [...clubs.values()].filter((row) => row[side].won + row[side].lost > 0);
-    const better = (a, b) => b[side].won - a[side].won || a[side].lost - b[side].lost;
-    rows.sort(better);
-    const top = rows[0];
-    if (!top) return null;
-    return { ...top, record: top[side], level: rows.filter((row) => row !== top && better(top, row) === 0).length };
+  let homeWins = 0;
+  let homePoints = 0;
+  let awayPoints = 0;
+  for (const game of games) {
+    const won = game.localScore > game.roadScore;
+    if (won) homeWins++;
+    homePoints += game.localScore;
+    awayPoints += game.roadScore;
+    record(home, game.localTeam, won);
+    record(away, game.roadTeam, !won);
+  }
+  function leaders(clubs) {
+    const rows = Array.from(clubs.values());
+    const most = Math.max(...rows.map(row => row.wins));
+    return rows.filter(row => row.wins === most).sort((a, b) => a.losses - b.losses);
+  }
+  const total = games.length;
+  return {
+    total, homeWins, home: leaders(home), away: leaders(away),
+    homePoints: homePoints / total, awayPoints: awayPoints / total,
+    margin: (homePoints - awayPoints) / total,
   };
-  return { games: games.length, homeWins, homeShare: homeWins / games.length, margin: marginSum / games.length, bestHome: bestAt("home"), bestRoad: bestAt("road") };
 }
 
-// One of the two best clubs: its crest, its name and its record at that venue.
-function BestClub({ seasonCode, label, best }) {
-  if (!best) return null;
-  const name = best.team.name ?? best.team.abbreviatedName ?? best.team.clubCode;
-  return (
-    <li className="flex items-center gap-3 border-t border-base-300 py-2.5 first:border-t-0">
-      <Crest url={best?.team?.crestUrl} className="h-8 w-8 flex-none" animate={false} />
-      <div className="min-w-0 flex-1">
-        <p className="micro-label">{label}</p>
-        <Link to={teamPath(seasonCode, best.team)} className="link-hover block truncate font-semibold">
-          {name}
-        </Link>
-      </div>
-      <div className="flex-none text-right">
-        <p className="text-xl font-display font-bold leading-tight tabular-nums">
-          {best.record.won}-{best.record.lost}
-        </p>
-        {best.level > 0 ? <p className="muted text-xs">+{best.level} level</p> : null}
-      </div>
-    </li>
-  );
-}
-
-// Home advantage at a glance: the share of games the home side won as a split bar (home against road wins), the average
-// home margin beside it, and the clubs with the best record at home and on the road.
 export function HomeVsRoad({ seasonCode, playedGames }) {
   const summary = homeRoadSummary(playedGames);
-  const homePercent = summary ? Math.round(summary.homeShare * 100) : 0;
+  const percent = summary && Math.round(100 * summary.homeWins / summary.total);
   return (
-    <Panel as="section" className="flex h-full min-w-0 flex-col p-4">
-      <PanelHeader compact kicker="VENUES" title="Home and away" />
-      {!summary ? (
-        <p className="muted text-sm">No played games yet this season.</p>
-      ) : (
+    <Panel as="section" className="flex flex-col p-4">
+      <PanelHeader compact title="Home and away" trailing={<small>Regular season</small>} />
+      {!summary ? <p className="muted">No regular-season results available.</p> : (
         <div className="flex flex-1 flex-col justify-between gap-4">
           <div>
-            <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
-              <div>
-                <p className="micro-label">Home wins</p>
-                <p className="stat-value text-3xl text-primary sm:text-4xl">{homePercent}%</p>
-              </div>
-              <div className="text-right">
-                <p className="micro-label">Home margin</p>
-                <p className="stat-value text-3xl">{signed(summary.margin)}</p>
-                <p className="muted text-xs">points a game</p>
-              </div>
+            <div className="flex justify-between gap-2">
+              <span>Home wins <b className="stat-value text-2xl">{percent}%</b></span>
+              <span>Away wins <b className="stat-value text-2xl">{100 - percent}%</b></span>
             </div>
-            <div
-              className="mt-3 flex h-3 overflow-hidden rounded-full bg-base-300"
-              role="img"
-              aria-label={`Home sides won ${summary.homeWins} of ${summary.games} games, road sides ${summary.games - summary.homeWins}`}
-            >
-              <m.div
-                className="h-full bg-primary"
-                initial={{ width: 0 }}
-                animate={{ width: `${homePercent}%` }}
-                transition={{ duration: 0.6, ease: "easeOut" }}
-              />
+            <div className="my-2 h-2 overflow-hidden rounded-full bg-base-300" aria-hidden="true">
+              <div className="h-full bg-primary" style={{ width: percent + "%" }} />
             </div>
-            <div className="muted mt-1 flex flex-wrap justify-between gap-x-3 text-xs tabular-nums">
-              <span>{summary.homeWins} of {summary.games} games won at home</span>
-              <span>{summary.games - summary.homeWins} on the road</span>
+            <div className="flex flex-wrap justify-between gap-x-3">
+              <small>{summary.homeWins} of {summary.total} games won at home</small>
+              <small>{summary.total - summary.homeWins} away wins</small>
             </div>
           </div>
-          <ul className="flex flex-col">
-            <BestClub seasonCode={seasonCode} label="Best at home" best={summary.bestHome} />
-            <BestClub seasonCode={seasonCode} label="Best on the road" best={summary.bestRoad} />
-          </ul>
+          {["home", "away"].map(side => (
+            <div key={side} className="border-t border-base-300 pt-2">
+              <small>Most {side} wins</small>
+              {summary[side].map(({ team, wins, losses }) => (
+                <Link key={team.clubCode} to={teamPath(seasonCode, team)} className="board-row-link flex items-center gap-3 py-1">
+                  <Crest url={team.crestUrl} animate={false} className="h-8 w-8 shrink-0" />
+                  <strong>{team.abbreviatedName ?? team.name ?? team.clubCode}</strong>
+                  <b className="stat-value ml-auto whitespace-nowrap text-2xl">{wins}-{losses}</b>
+                </Link>
+              ))}
+            </div>
+          ))}
+          <dl className="venue-numbers">
+            <div><dt>Home PPG</dt><dd>{summary.homePoints.toFixed(1)}</dd></div>
+            <div><dt>Away PPG</dt><dd>{summary.awayPoints.toFixed(1)}</dd></div>
+            <div><dt>Home margin</dt><dd>{signed(summary.margin)}</dd></div>
+          </dl>
         </div>
       )}
     </Panel>

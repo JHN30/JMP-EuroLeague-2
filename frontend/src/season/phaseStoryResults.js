@@ -32,12 +32,11 @@ export function tableResult(stage, standings, playedGames, isCurrent) {
 
   let progress = null;
   if (isCurrent) {
-    const planned = stage.plannedGroups && stage.plannedClubsPerGroup && stage.gamesPerClub
-      ? (stage.plannedGroups * stage.plannedClubsPerGroup * stage.gamesPerClub) / 2
-      : null;
-    const total = planned ?? stage.observed.gamesTotal;
-    const rounds = new Set(playedGames.filter((game) => game.phaseCode === stage.code && game.roundNumber != null).map((game) => game.roundNumber)).size;
-    if (total > 0) progress = { round: rounds, rounds: stage.gamesPerClub, played: stage.observed.gamesPlayed, total };
+    const rounds = stage.gamesPerClub;
+    const played = playedGames.filter(game => game.phaseCode === stage.code && game.roundNumber != null);
+    const round = stage.code === "RS" ? Math.max(0, ...played.map(game => game.roundNumber))
+      : new Set(played.map(game => game.roundNumber)).size;
+    if (round > 0 && rounds >= round) progress = { round, rounds };
   }
   return { kind: "table", grouped, lines, progress };
 }

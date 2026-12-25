@@ -611,11 +611,15 @@ test("Season Overview starts at the opening boundary and keeps the recap indepen
   await expect(page.locator("main h1")).toHaveText(before);
   await expect(recap).toBeVisible();
   await openAndReturn(page, link, "Overview");
-  const seen = calls.length;
+});
+
+// Returning to the current season can still refresh its visible score. Isolate the historical page's requests.
+test("Season Overview for a completed season never requests live scores", async ({ page }) => {
+  const { year, calls } = await fixtures(page, 1);
   await page.goto(`/${year - 1}/overview`);
-  await expect(recap).toBeVisible({ timeout: 20000 });
-  await expect(link).toHaveCount(0);
-  expect(calls).toHaveLength(seen);
+  await expect(page.getByRole("heading", { name: "Defining games" })).toBeVisible({ timeout: 20000 });
+  await expect(placement(page, "season-overview")).toHaveCount(0);
+  expect(calls).toEqual([]);
 });
 
 async function seededClubs(page, year) {

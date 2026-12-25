@@ -53,19 +53,6 @@ export function PhaseResult({ seasonCode, result }) {
             </li>
           ))}
         </ul>
-        {result.progress ? (
-          <div className="mt-2">
-            <progress
-              className="progress progress-primary block h-1.5 w-full"
-              value={result.progress.played}
-              max={result.progress.total}
-              aria-label={`${result.progress.played} of ${result.progress.total} games played`}
-            />
-            <p className="muted mt-1 text-xs tabular-nums">
-              Round {result.progress.round} of {result.progress.rounds} · {result.progress.played} of {result.progress.total} games
-            </p>
-          </div>
-        ) : null}
       </div>
     );
   }

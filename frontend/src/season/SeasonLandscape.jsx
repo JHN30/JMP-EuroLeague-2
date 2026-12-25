@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { Chart } from "../lib/chartSetup";
@@ -63,7 +63,11 @@ function cornersPlugin(average, lineColor, textColor) {
 
 // Every club of the Regular Season table by offensive rating (across) and defensive rating (up, reversed: fewer points allowed
 // is higher). Each point is the club's crest once it has loaded, a dot until then or when it fails.
-function TeamLandscape({ clubs, average }) {
+function TeamLandscape({ clubs, average, seasonCode }) {
+  const [choice, select] = useState(null);
+  const ranked = [...clubs].sort((a, b) => b.netRating - a.netRating);
+  const selected = clubs.find(club => club.clubCode === choice) ?? ranked[0];
+  const chartRef = useRef(null);
   const canvasRef = useRef(null);
   const theme = useActiveTheme();
 
@@ -75,7 +79,24 @@ function TeamLandscape({ clubs, average }) {
     const styles = clubs.map(() => "circle");
     const chart = new Chart(canvas, {
       type: "scatter",
-      plugins: [cornersPlugin(average, colours.strongGrid, colours.mix(colours.text, 60))],
+      plugins: [
+        cornersPlugin(average, colours.strongGrid, colours.mix(colours.text, 60)),
+        {
+          id: "selectedClub",
+          afterDatasetsDraw(instance) {
+            const { ctx, data } = instance;
+            const point = instance.getDatasetMeta(0).data[data.selectedIndex];
+            if (!point) return;
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(point.x, point.y, size / 2 + 3, 0, 2 * Math.PI);
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = colours.primary;
+            ctx.stroke();
+            ctx.restore();
+          },
+        },
+      ],
       data: {
         datasets: [
           {
@@ -91,6 +112,9 @@ function TeamLandscape({ clubs, average }) {
       options: {
         responsive: true,
         maintainAspectRatio: false,
+        onClick: (_, hits) => {
+          if (hits.length) select(clubs[hits[0].index].clubCode);
+        },
         layout: { padding: 4 },
         scales: {
           x: axis(colours, { grace: 1.5, title: { display: true, text: "Offensive rating", color: colours.text } }),
@@ -116,6 +140,7 @@ function TeamLandscape({ clubs, average }) {
       },
     });
 
+    chartRef.current = chart;
     // Crests load after the chart is drawn; each replaces its dot, scaled to fit the point's box without stretching.
     let active = true;
     clubs.forEach((club, index) => {
@@ -133,20 +158,41 @@ function TeamLandscape({ clubs, average }) {
     });
     return () => {
       active = false;
+      chartRef.current = null;
       chart.destroy();
     };
   }, [clubs, average, theme]);
 
-  const ranked = [...clubs].sort((a, b) => b.netRating - a.netRating);
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart || !selected) return;
+    chart.data.selectedIndex = clubs.indexOf(selected);
+    chart.update("none");
+  }, [clubs, selected, theme]);
   const label = ranked.length > 1
     ? `Clubs by offensive and defensive rating. Best net rating: ${ranked[0].name}, ${formatSignedDecimal(ranked[0].netRating)}; worst: ${ranked.at(-1).name}, ${formatSignedDecimal(ranked.at(-1).netRating)}.`
     : "Clubs by offensive and defensive rating.";
 
-  // Clipped, so a canvas still at its old width for a moment after the window shrinks cannot widen the page.
   return (
-    <div className="relative min-h-80 min-w-0 flex-1 overflow-hidden lg:min-h-96">
-      <canvas ref={canvasRef} role="img" aria-label={label} />
-    </div>
+    <>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <small>Regular season · Ratings per 100 possessions</small>
+        <select aria-label="Selected team" className="select select-sm w-auto max-w-full" value={selected.clubCode} onChange={event => select(event.target.value)}>
+          {ranked.map(club => <option key={club.clubCode} value={club.clubCode}>{club.name}</option>)}
+        </select>
+      </div>
+      <div className="relative mt-2 min-h-72 min-w-0 flex-1 overflow-hidden">
+        <canvas ref={canvasRef} role="img" aria-label={label} />
+      </div>
+      <div className="rating-detail mt-2 border-t border-base-300 pt-2" aria-live="polite">
+        <Link className="panel-link" to={teamPath(seasonCode, selected)}>{selected.name} →</Link>
+        <dl className="venue-numbers">
+          <div><dt>Offense</dt><dd>{formatDecimal(selected.offensiveRating)}</dd></div>
+          <div><dt>Defense</dt><dd>{formatDecimal(selected.defensiveRating)}</dd></div>
+          <div><dt>Net</dt><dd>{formatSignedDecimal(selected.netRating)}</dd></div>
+        </dl>
+      </div>
+    </>
   );
 }
 
@@ -154,7 +200,7 @@ function TeamLandscape({ clubs, average }) {
 // fixed right-aligned slots.
 function ClubRow({ seasonCode, club, detail, value }) {
   return (
-    <li className="flex items-center gap-2 py-1 text-sm">
+    <li className="flex items-center gap-2 py-2 text-sm">
       <span className="flex h-6 w-6 flex-none items-center justify-center">
         <Crest url={club.crestUrl} animate={false} className="h-6 w-6" />
       </span>
@@ -180,7 +226,8 @@ function Achievers({ seasonCode, clubs, movers, previous }) {
   // Without movers (a grouped table, or the first season) the luck lists run to five, so the panel keeps pace with the chart.
   const { lucky, unlucky } = luckLists(clubs, movers ? 3 : 5);
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-1 flex-col justify-evenly gap-4">
+      <small>Expected wins are estimated from points scored and allowed in the regular season.</small>
       {lucky.length > 0 || unlucky.length > 0 ? (
         <div className="grid gap-4 sm:grid-cols-2">
           <ClubList title="More wins than expected">
@@ -251,13 +298,13 @@ export default function SeasonLandscape({ seasonCode }) {
   return (
     <div className="grid gap-6 lg:grid-cols-2 lg:gap-4">
       <Panel as="section" className="flex h-full min-w-0 flex-col p-4">
-        <PanelHeader compact kicker="BALANCE OF POWER" title="Team landscape" />
+        <PanelHeader compact title="Team landscape" />
         <AsyncState {...state(<div className="skeleton h-80 lg:h-96" aria-hidden="true" />)}>
-          <TeamLandscape clubs={clubs} average={average} />
+          <TeamLandscape seasonCode={seasonCode} clubs={clubs} average={average} />
         </AsyncState>
       </Panel>
       <Panel as="section" className="flex h-full min-w-0 flex-col p-4">
-        <PanelHeader compact kicker="LUCK AND MOVERS" title="Over- and under-achievers" />
+        <PanelHeader compact title="Over- and under-achievers" />
         <AsyncState {...state(<div className="skeleton h-80" aria-hidden="true" />)}>
           <Achievers seasonCode={seasonCode} clubs={clubs} movers={movers} previous={previous} />
         </AsyncState>

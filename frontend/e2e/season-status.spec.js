@@ -6,30 +6,32 @@ import { HEIGHT } from "./support/layout";
 // 28 and 2021 had 28 cancelled games that must not show as upcoming.
 
 const homeStatus = (page) => page.locator("main h1").locator("xpath=following-sibling::p");
-// A Phase story card ("Phase 2", then the stage's name); the leaders panel has stage headings too, but no phase number.
 const stagePanel = (page, name) =>
-  page.locator(".panel", { hasText: /Phase \d/, has: page.getByRole("heading", { level: 3, name, exact: true }) });
+  page.locator(".stage-path > li", { has: page.getByRole("heading", { level: 3, name, exact: true }) });
+const stageTab = (page, name) =>
+  page.getByRole("tablist", { name: "Competition stage" }).getByRole("tab", { name });
 
 async function openOverview(page, season) {
   await page.setViewportSize({ width: 1280, height: HEIGHT });
   await page.goto(`/${season}/overview`);
-  await expect(page.getByRole("heading", { name: "Phase story" })).toBeVisible({ timeout: 45_000 });
+  await expect(page.getByRole("region", { name: "Season timeline" })).toBeVisible({ timeout: 45_000 });
 }
 
 test.describe("a finished season (2025)", () => {
   test("the Overview tells its four stages from its format, with each one's results", async ({ page }) => {
     await openOverview(page, "2025");
-    for (const name of ["Regular Season", "Play-In", "Playoffs", "Final Four"]) {
-      await expect(stagePanel(page, name)).toBeVisible();
-    }
-    // A played stage shows what happened, not how it works.
-    await expect(stagePanel(page, "Regular Season")).toContainText(/1st.*\d+-\d+/);
-    await expect(stagePanel(page, "Regular Season")).not.toContainText("plays every other club");
-    await expect(stagePanel(page, "Play-In")).toContainText("Went through");
-    await expect(stagePanel(page, "Playoffs").getByRole("listitem")).toHaveCount(4);
-    await expect(stagePanel(page, "Final Four").getByRole("link")).toHaveCount(1);
-    await expect(stagePanel(page, "Final Four")).toContainText("Final");
-    await expect(stagePanel(page, "Final Four")).not.toContainText("3rd place");
+    const panel = page.locator("#overview-stage");
+    await expect(stageTab(page, "Final Four")).toHaveAttribute("aria-selected", "true");
+    await expect(panel.locator('a[href*="/games/"]')).toHaveCount(1);
+    await expect(panel).toContainText("Final");
+    await expect(panel).not.toContainText("3rd place");
+    await stageTab(page, "Regular Season").click();
+    await expect(panel).toContainText(/1st.*\d+-\d+/);
+    await expect(panel).not.toContainText("plays every other club");
+    await stageTab(page, "Play-In").click();
+    await expect(panel).toContainText("Went through");
+    await stageTab(page, "Playoffs").click();
+    await expect(panel.getByRole("listitem")).toHaveCount(4);
     // The season opens with how it ended, then the regular season's winner.
     await expect(page.getByRole("heading", { name: "Road to the title" })).toBeVisible();
     await expect(page.getByTestId("season-hero-kpis").locator(".label").first()).toHaveText("Regular-season winner");
@@ -45,9 +47,10 @@ test.describe("a season under way (2026)", () => {
     }
     await expect(stagePanel(page, "Playoffs")).toContainText("Best-of-five series.");
     await expect(stagePanel(page, "Regular Season")).toContainText("Current");
-    // The current stage shows its leader and how far it has got.
-    await expect(stagePanel(page, "Regular Season")).toContainText(/Round \d+ of 38 · \d+ of 380 games/);
-    await expect(stagePanel(page, "Regular Season").locator("progress")).toHaveCount(1);
+    const hero = page.getByTestId("season-hero-kpis");
+    await expect(hero).toContainText(/Round \d+ of 38 · \d+ left/);
+    await expect(page.locator(".overview-page progress")).toHaveCount(0);
+    await expect(page.locator(".overview-page")).not.toContainText("of 380 games");
   });
 });
 

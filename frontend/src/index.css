@@ -1377,17 +1377,6 @@ button {
   }
 }
 
-/* Per-stat leader cards (dashboard) */
-.season-leaders-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.75rem;
-}
-@media (min-width: 40rem) {
-  .season-leaders-grid {
-    gap: 1rem;
-  }
-}
 /* A chart's framed well (Head-to-head). */
 .chart-well {
   position: relative;
@@ -1533,9 +1522,7 @@ button {
   border-color: var(--color-primary);
 }
 
-/* Home's photo KPI cards (KPI strip and stat-leader row), and Season
-   Overview's leader grid/hero, read taller than the standard strip
-   elsewhere. */
+/* Team leader cards. */
 .team-leaders-grid .kpi-chip {
   padding: 1.5rem 1.35rem;
 }
@@ -1586,44 +1573,38 @@ button {
   }
 }
 
-/* Home's four KPI cards and the Season overview's two hero cards: compact and stacked below sm (crest on top, cards about 140px wide so club
+/* Home's four KPI cards: compact and stacked below sm (crest on top, cards about 140px wide so club
    names wrap by whole words), the tall photo card from sm up. */
-.kpi-strip-4 .kpi-chip,
-.season-hero-kpis .kpi-chip {
+.kpi-strip-4 .kpi-chip {
   flex-direction: column-reverse;
   align-items: flex-start;
   justify-content: flex-end;
   gap: 0.5rem;
   padding: 0.9rem 0.85rem;
 }
-.kpi-strip-4 .kpi-chip-image,
-.season-hero-kpis .kpi-chip-image {
+.kpi-strip-4 .kpi-chip-image {
   height: 3rem;
   max-width: 3rem;
   align-self: flex-start;
   margin: 0;
 }
 @media (min-width: 40rem) {
-  .kpi-strip-4 .kpi-chip,
-  .season-hero-kpis .kpi-chip {
+  .kpi-strip-4 .kpi-chip {
     flex-direction: row;
     justify-content: space-between;
     gap: 0.75rem;
     padding: 1.5rem 1.35rem;
   }
-  .kpi-strip-4 .kpi-chip-image,
-  .season-hero-kpis .kpi-chip-image {
+  .kpi-strip-4 .kpi-chip-image {
     height: 8.5rem;
     max-width: 8rem;
     align-self: flex-end;
     margin: -1.5rem -0.75rem -1.5rem 0;
   }
-  .kpi-strip-4 .kpi-chip .name,
-  .season-hero-kpis .kpi-chip .name {
+  .kpi-strip-4 .kpi-chip .name {
     font-size: 1rem;
   }
-  .kpi-strip-4 .kpi-chip .value,
-  .season-hero-kpis .kpi-chip .value {
+  .kpi-strip-4 .kpi-chip .value {
     font-size: 1.7rem;
   }
 }
@@ -1670,44 +1651,6 @@ button {
   }
 }
 
-/* Season overview leader cards. */
-.season-leaders-grid .kpi-chip {
-  flex-direction: column-reverse;
-  align-items: flex-start;
-  justify-content: flex-end;
-  gap: 0.5rem;
-  padding: 0.9rem 0.85rem;
-}
-.season-leaders-grid .kpi-chip-image {
-  height: 3.5rem;
-  max-width: 3rem;
-  align-self: flex-start;
-  margin: 0;
-}
-@media (min-width: 40rem) {
-  .season-leaders-grid .kpi-chip {
-    flex-direction: row;
-    justify-content: space-between;
-    gap: 0.75rem;
-  }
-  .season-leaders-grid .kpi-chip-image {
-    align-self: flex-end;
-  }
-  .season-leaders-grid .kpi-chip {
-    padding: 1.5rem 1.35rem;
-  }
-  .season-leaders-grid .kpi-chip-image {
-    height: 8.5rem;
-    max-width: 8rem;
-    margin: -1.5rem -0.75rem -1.5rem 0;
-  }
-  .season-leaders-grid .kpi-chip .name {
-    font-size: 1rem;
-  }
-  .season-leaders-grid .kpi-chip .value {
-    font-size: 1.7rem;
-  }
-}
 /* A card's small line under its number ("points per game"): always a line of its own. */
 .kpi-chip-note {
   display: block;
@@ -1718,97 +1661,18 @@ button {
 .kpi-strip-5 .kpi-chip :is(.label, .club) {
   font-size: 0.75rem;
 }
-/* Standings' KPI cards and the Season overview's hero, leader, season-high and streak cards: the text
+/* Standings' KPI cards: the text
    fills the card's height and the number (with its note) sits at the foot, so a label or name that wraps to two lines doesn't
    push one card's number below its neighbours'. */
-.kpi-strip-5 .kpi-chip,
-.season-hero-kpis .kpi-chip,
-.season-leaders-grid .kpi-chip,
-.season-streaks .kpi-chip {
+.kpi-strip-5 .kpi-chip {
   align-items: stretch;
 }
-.kpi-strip-5 .kpi-chip-body,
-.season-hero-kpis .kpi-chip-body,
-.season-leaders-grid .kpi-chip-body,
-.season-streaks .kpi-chip-body {
+.kpi-strip-5 .kpi-chip-body {
   flex: 1 1 auto;
 }
-.kpi-strip-5 .kpi-chip .kpi-chip-body > .value,
-.season-hero-kpis .kpi-chip .kpi-chip-body > .value,
-.season-leaders-grid .kpi-chip .kpi-chip-body > .value,
-.season-streaks .kpi-chip .kpi-chip-body > .value {
+.kpi-strip-5 .kpi-chip .kpi-chip-body > .value {
   margin-top: auto;
   padding-top: 0.3rem;
-}
-
-/* The Season overview's leader and season-high cards are the compact kind: a smaller photo and less padding, three
-   to a row from lg and all six in one row from 2xl, so the two panels stay short. */
-.season-leaders-grid .kpi-chip {
-  padding: 0.7rem 0.75rem;
-  gap: 0.4rem;
-}
-.season-leaders-grid .kpi-chip-image {
-  height: 2.75rem;
-  max-width: 2.5rem;
-}
-@media (min-width: 40rem) {
-  .season-leaders-grid .kpi-chip {
-    padding: 0.85rem 1rem;
-    gap: 0.5rem;
-  }
-  .season-leaders-grid .kpi-chip-image {
-    height: 5.25rem;
-    max-width: 5rem;
-    margin: -0.85rem -0.5rem -0.85rem 0;
-  }
-  .season-leaders-grid .kpi-chip .name {
-    font-size: 0.9rem;
-  }
-  .season-leaders-grid .kpi-chip .value {
-    font-size: 1.4rem;
-  }
-}
-@media (min-width: 64rem) {
-  .season-leaders-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-@media (min-width: 96rem) {
-  .season-leaders-grid {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-  }
-}
-
-/* The Streaks of the season cards are compact: a small crest above the run on a phone, beside it at the foot from sm. */
-.season-streaks .kpi-chip {
-  flex-direction: column-reverse;
-  justify-content: flex-end;
-  gap: 0.4rem;
-}
-.season-streaks .kpi-chip-image {
-  height: 2.25rem;
-  max-width: 2.25rem;
-  margin: 0;
-  align-self: flex-start;
-}
-@media (min-width: 40rem) {
-  .season-streaks .kpi-chip {
-    flex-direction: row;
-    justify-content: space-between;
-  }
-  .season-streaks .kpi-chip-image {
-    height: 2.75rem;
-    max-width: 2.75rem;
-    align-self: flex-end;
-  }
-}
-
-/* The season-high cards keep a smaller photo than Home's player cards, so the panel stays short. */
-@media (min-width: 40rem) {
-  .season-highs-grid .kpi-chip-image {
-    height: 4.25rem;
-    max-width: 4rem;
-  }
 }
 
 /* Tab strips come in three weights: the page's main navigation (1), the filter under it (2), the detail strips inside a

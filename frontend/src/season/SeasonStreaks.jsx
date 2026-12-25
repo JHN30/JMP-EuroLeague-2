@@ -1,72 +1,51 @@
 import { m } from "motion/react";
 import { Link } from "react-router";
 import Crest from "../lib/Crest";
-import { cardHover, listContainer, listItem } from "../lib/motion";
+import { listContainer, listItem } from "../lib/motion";
 import { teamPath } from "../lib/pagePaths";
 import Panel from "../lib/Panel";
 import PanelHeader from "../lib/PanelHeader";
 import { dateRangeLabel } from "../lib/phaseSummary";
-import ShortLabel from "../lib/ShortLabel";
 import { seasonStreaks } from "./seasonContext";
 
 const MotionLink = m.create(Link);
 
 // The cards in order; Hottest and Coldest now only while the season runs.
 const CARDS = [
-  { key: "winning", label: "Longest winning run", unit: ["win", "wins"] },
-  { key: "losing", label: "Longest losing run", unit: ["loss", "losses"] },
-  { key: "home", label: "Best home run", unit: ["home win", "home wins"] },
-  { key: "road", label: "Best road run", unit: ["road win", "road wins"] },
-  { key: "hot", label: "Hottest now", unit: ["win", "wins"] },
-  { key: "cold", label: "Coldest now", unit: ["loss", "losses"] },
+  { key: "winning", label: "Longest winning run" },
+  { key: "losing", label: "Longest losing run" },
+  { key: "home", label: "Best home run" },
+  { key: "road", label: "Best road run" },
+  { key: "hot", label: "Hottest now" },
+  { key: "cold", label: "Coldest now" },
 ];
 
-function StreakCard({ seasonCode, card, run }) {
-  const { team } = run;
-  return (
-    <MotionLink
-      to={teamPath(seasonCode, { clubCode: team.clubCode, name: team.name })}
-      className="kpi-chip kpi-chip-link"
-      variants={listItem}
-      {...cardHover}
-    >
-      <div className="kpi-chip-body">
-        <span className="label">{card.label}</span>
-        <span className="name">
-          <ShortLabel short={team.tvCode ?? team.clubCode} full={team.abbreviatedName ?? team.name ?? team.clubCode} />
-        </span>
-        <span className="value">
-          {run.length} <span className="muted text-sm font-normal">{run.length === 1 ? card.unit[0] : card.unit[1]}</span>
-        </span>
-        <span className="muted text-xs">{dateRangeLabel(run.from, run.to)}</span>
-      </div>
-      <Crest url={team.crestUrl} animate={false} className="kpi-chip-image" />
-    </MotionLink>
-  );
-}
-
-// The season's runs from its played games: the longest winning and losing runs, the best home and road runs and, while the season
-// runs, the longest current ones. Each card opens its club.
 export default function SeasonStreaks({ seasonCode, playedGames, inProgress }) {
   const streaks = seasonStreaks(playedGames, { inProgress });
   const cards = CARDS.filter((card) => streaks[card.key]);
 
   return (
-    <Panel as="section" className="p-4">
-      <PanelHeader compact kicker="RUNS" title="Streaks of the season" />
-      {cards.length === 0 ? (
-        <p className="muted text-sm">No played games yet this season.</p>
-      ) : (
-        <m.div
-          className={`season-streaks grid grid-cols-2 gap-3 sm:gap-4 ${cards.length > 4 ? "lg:grid-cols-3 2xl:grid-cols-6" : "lg:grid-cols-4"}`}
-          role="group"
-          aria-label="Streaks of the season"
-          variants={listContainer}
-          initial="hidden"
-          animate="show"
-        >
-          {cards.map((card) => <StreakCard key={card.key} seasonCode={seasonCode} card={card} run={streaks[card.key]} />)}
-        </m.div>
+    <Panel as="section" className="flex flex-col p-4">
+      <PanelHeader compact title="Streaks" trailing={<small>All phases</small>} />
+      {!cards.length ? <p className="muted">No played games yet this season.</p> : (
+        <m.ul aria-label="Streaks of the season" variants={listContainer} initial="hidden" animate="show" className="flex flex-1 flex-col">
+          {cards.map(({ key, label }) => {
+            const { team, length, from, to } = streaks[key];
+            const loss = key === "losing" || key === "cold";
+            return (
+              <m.li key={key} variants={listItem} className="flex flex-1 border-t border-base-300">
+                <MotionLink to={teamPath(seasonCode, team)} className="board-row-link flex flex-1 items-center gap-3 py-2">
+                  <Crest url={team.crestUrl} className="h-8 w-8 shrink-0" animate={false} />
+                  <span>
+                    <strong>{team.abbreviatedName ?? team.name ?? team.clubCode}</strong>
+                    <small className="block">{label} · {dateRangeLabel(from, to)}</small>
+                  </span>
+                  <b className={`stat-value ml-auto text-2xl ${loss ? "text-error" : "text-success"}`}>{length}{loss ? "L" : "W"}</b>
+                </MotionLink>
+              </m.li>
+            );
+          })}
+        </m.ul>
       )}
     </Panel>
   );

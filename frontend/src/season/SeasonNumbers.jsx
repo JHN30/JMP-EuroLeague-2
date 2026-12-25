@@ -1,9 +1,7 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { m } from "motion/react";
 import { getAdvancedStandings, getLeagueTeamStats, getPhaseResults, getSeasons } from "../lib/api";
 import AsyncState from "../lib/AsyncState";
 import { formatDecimal, formatSeasonLabel } from "../lib/format";
-import { listContainer, listItem } from "../lib/motion";
 import Panel from "../lib/Panel";
 import PanelHeader from "../lib/PanelHeader";
 import { leagueNumbers, NUMBER_CARDS, previousSeason } from "./seasonContext";
@@ -27,10 +25,9 @@ function changeOf(value, previous) {
   return value == null || previous == null ? null : Number(formatDecimal(value - previous));
 }
 
-function changeText(diff) {
+function changeText(diff, percent) {
   if (diff == null) return "";
-  if (diff === 0) return "0.0";
-  return `${diff > 0 ? "▲" : "▼"}${formatDecimal(Math.abs(diff))}`;
+  return (diff > 0 ? "+" : "") + formatDecimal(diff) + (percent ? " pp" : "");
 }
 
 // Green when the figure went up, red when it went down, plain when it held.
@@ -48,21 +45,19 @@ function SeasonLabel({ label }) {
 
 const valueText = (card, value) => (value == null ? "—" : `${formatDecimal(value)}${card.percent ? "%" : ""}`);
 
-// Four figures as rows: this season, last season (when there is one) and the change. Below lg the second table sits under the
-// first without its header, so the two read as one table of eight; every cell carries its column's width, so they line up.
-function NumbersTable({ cards, numbers, previousNumbers, seasonLabel, previousLabel, repeatHeader }) {
+function NumbersTable({ numbers, previousNumbers, seasonLabel, previousLabel }) {
   return (
-    <table className="w-full table-fixed text-sm">
-      <thead className={repeatHeader ? "max-lg:hidden" : undefined}>
+    <table className="w-full table-fixed text-sm max-sm:text-xs">
+      <thead>
         <tr className="muted text-xs">
-          <th scope="col" className="pb-1 text-left font-medium"><span className="sr-only">Figure</span></th>
+          <th scope="col" className="pb-1 text-left font-medium">League average</th>
           <th scope="col" className="w-14 pb-1 text-right font-medium sm:w-16"><SeasonLabel label={seasonLabel} /></th>
           {previousNumbers ? <th scope="col" className="w-14 pb-1 text-right font-medium sm:w-16"><SeasonLabel label={previousLabel} /></th> : null}
-          {previousNumbers ? <th scope="col" className="w-12 pb-1 text-right font-medium sm:w-14">Change</th> : null}
+          {previousNumbers ? <th scope="col" className="w-12 pb-1 text-right font-medium sm:w-16">Change</th> : null}
         </tr>
       </thead>
       <tbody>
-        {cards.map((card) => {
+        {NUMBER_CARDS.map((card) => {
           const diff = changeOf(numbers?.[card.key] ?? null, previousNumbers?.[card.key] ?? null);
           return (
             <tr key={card.key} className="border-t border-base-300">
@@ -73,9 +68,9 @@ function NumbersTable({ cards, numbers, previousNumbers, seasonLabel, previousLa
                 ) : null}
               </th>
               <td className={`w-14 py-1.5 text-right font-semibold tabular-nums sm:w-16 ${toneOf(diff)}`}>{valueText(card, numbers?.[card.key] ?? null)}</td>
-              {previousNumbers ? <td className="muted w-14 py-1.5 text-right tabular-nums sm:w-16">{valueText(card, previousNumbers[card.key] ?? null)}</td> : null}
+              {previousNumbers ? <td className={`w-14 py-1.5 text-right tabular-nums sm:w-16 ${diff < 0 ? "font-semibold text-success" : "muted"}`}>{valueText(card, previousNumbers[card.key] ?? null)}</td> : null}
               {previousNumbers ? (
-                <td className={`w-12 py-1.5 text-right text-xs tabular-nums sm:w-14 ${toneOf(diff) || "muted"}`}>{changeText(diff)}</td>
+                <td className={`w-14 py-1.5 text-right text-xs tabular-nums sm:w-16 ${toneOf(diff) || "muted"}`}>{changeText(diff, card.percent)}</td>
               ) : null}
             </tr>
           );
@@ -87,7 +82,7 @@ function NumbersTable({ cards, numbers, previousNumbers, seasonLabel, previousLa
 
 // The league's Regular Season in eight figures, each beside last season's with the change: green when it went up, red when it
 // went down. Without last season, or when its figures fail to load, the rows show this season's values alone.
-export default function SeasonNumbers({ seasonCode }) {
+export default function SeasonNumbers({ seasonCode, children }) {
   const seasonsQuery = useQuery({ queryKey: ["seasons"], queryFn: getSeasons });
   const previous = previousSeason(seasonsQuery.data?.seasons ?? [], seasonCode);
   const current = useQueries({ queries: seasonQueries(seasonCode) });
@@ -101,41 +96,23 @@ export default function SeasonNumbers({ seasonCode }) {
 
   return (
     <Panel as="section" className="p-4">
-      <PanelHeader
-        compact
-        kicker="IN CONTEXT"
-        title="Season in numbers"
-        trailing={<span className="muted text-xs">Regular Season</span>}
-      />
-      <AsyncState
-        status={status}
-        compact
-        message={failed ? "Could not load the season's numbers." : "No games played yet."}
-        onRetry={() => current.forEach((query) => query.refetch())}
-        skeleton={<div className="skeleton h-40 lg:h-28" aria-hidden="true" />}
-      >
-        <m.div
-          className="grid gap-x-8 lg:grid-cols-2"
-          role="group"
-          aria-label="Season in numbers"
-          variants={listContainer}
-          initial="hidden"
-          animate="show"
+      <PanelHeader compact title="Season in numbers" trailing={<small>Regular season comparison</small>} />
+      <div className="grid min-w-0 gap-5 xl:grid-cols-2">
+        {children}
+        <AsyncState
+          status={status}
+          compact
+          message={failed ? "Could not load the season's numbers." : "No games played yet."}
+          onRetry={() => current.forEach(query => query.refetch())}
+          skeleton={<div className="skeleton h-64" aria-hidden="true" />}
         >
-          {[NUMBER_CARDS.slice(0, 4), NUMBER_CARDS.slice(4)].map((cards, index) => (
-            <m.div key={cards[0].key} variants={listItem}>
-              <NumbersTable
-                cards={cards}
-                numbers={numbers}
-                previousNumbers={previousNumbers}
-                seasonLabel={formatSeasonLabel(seasonCode)}
-                previousLabel={previous ? formatSeasonLabel(previous) : ""}
-                repeatHeader={index > 0}
-              />
-            </m.div>
-          ))}
-        </m.div>
-      </AsyncState>
+          <div role="group" aria-label="Season in numbers">
+            <NumbersTable numbers={numbers} previousNumbers={previousNumbers}
+              seasonLabel={formatSeasonLabel(seasonCode)} previousLabel={previous ? formatSeasonLabel(previous) : ""} />
+            {previousNumbers && <small className="mt-2 block">Green marks the higher figure. Changes in percentages use percentage points (pp).</small>}
+          </div>
+        </AsyncState>
+      </div>
     </Panel>
   );
 }

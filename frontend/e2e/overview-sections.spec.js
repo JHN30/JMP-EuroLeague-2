@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { HEIGHT } from "./support/layout";
 
-// Overview's Season highs, Most valuable and Home and away, read against the API for a finished season.
+// Overview's Season highs, Win shares and Home and away, read against the API for a finished season.
 const API = "http://localhost:3000/api/seasons";
 const SEASON = "2025";
 const CODE = "E2025";
@@ -33,7 +33,7 @@ test("Season highs show the season-best single game in each of the six leader ca
   expect(Number(seasonBest.value)).toBe(Number(cards[0].record.value));
 });
 
-test("Most valuable lists the top five by win shares, each opening the player", async ({ page }) => {
+test("Win shares lists the top five by win shares, each opening the player", async ({ page }) => {
   const { entries } = await (await page.request.get(`${API}/${CODE}/advanced/leaders?metric=winShares&scope=all&limit=5`)).json();
   await openOverview(page);
   const rows = page.getByRole("list", { name: "Top five by win shares" }).getByRole("link");
@@ -44,24 +44,42 @@ test("Most valuable lists the top five by win shares, each opening the player", 
   }
 });
 
-test("Home and away counts the home wins of the season's played games", async ({ page }) => {
-  const games = [];
-  for (let offset = 0; ; offset += 100) {
-    const pageData = await get(page, `games?status=played&limit=100&offset=${offset}&order=asc`);
-    games.push(...pageData.games);
-    if (!pageData.pagination.hasMore) break;
-  }
-  const counted = games.filter(
-    (game) => game.phaseCode !== "FF" && game.localScore != null && game.roadScore != null && game.localScore !== game.roadScore && game.gameStatus !== "Walkover",
-  );
-  const homeWins = counted.filter((game) => game.localScore > game.roadScore).length;
+for (const season of ["2025", "2026"]) {
+  test(season + " home and away shows the regular-season record for every tied leader", async ({ page }) => {
+    const games = [];
+    for (let offset = 0; ; offset += 100) {
+      const pageData = await (await page.request.get(`${API}/E${season}/games?status=played&limit=100&offset=${offset}&order=asc`)).json();
+      games.push(...pageData.games);
+      if (!pageData.pagination.hasMore) break;
+    }
+    const counted = games.filter(
+      (game) => game.phaseCode === "RS" && game.localScore != null && game.roadScore != null && game.localScore !== game.roadScore && game.gameStatus !== "Walkover",
+    );
+    const homeWins = counted.filter((game) => game.localScore > game.roadScore).length;
 
-  await openOverview(page);
-  const line = page.getByText(/^\d+ of \d+ games won at home$/);
-  const [, wins, total] = (await line.textContent()).match(/(\d+) of (\d+) games/);
-  expect(Number(total)).toBe(counted.length);
-  expect(Number(wins)).toBe(homeWins);
-});
+    await page.goto(`/${season}/overview`);
+    const line = page.getByText(/^\d+ of \d+ games won at home$/);
+    await expect(line).toBeVisible({ timeout: 30_000 });
+    const [, wins, total] = (await line.textContent()).match(/(\d+) of (\d+) games/);
+    expect(Number(total)).toBe(counted.length);
+    expect(Number(wins)).toBe(homeWins);
+    const venues = sectionNamed(page, "Home and away");
+    await expect(venues).toContainText("Home margin");
+    for (const [side, other] of [["local", "road"], ["road", "local"]]) {
+      const records = new Map();
+      for (const game of counted) {
+        const team = game[side + "Team"].clubCode;
+        const record = records.get(team) ?? [0, 0];
+        record[game[side + "Score"] > game[other + "Score"] ? 0 : 1]++;
+        records.set(team, record);
+      }
+      const max = Math.max(...Array.from(records.values(), r => r[0]));
+      for (const [code, record] of records) {
+        if (record[0] === max) await expect(venues.locator('a[href$="-' + code.toLowerCase() + '"]', { hasText: record.join("-") }).first()).toBeVisible();
+      }
+    }
+  });
+}
 
 // Season in numbers, the Team landscape and the Over- and under-achievers, read against the API.
 const sectionNamed = (page, title) => page.locator("section", { has: page.getByRole("heading", { name: title, exact: true }) });
@@ -72,9 +90,9 @@ test("Season in numbers shows the eight Regular Season figures as rows, each bes
   const points = teams.reduce((total, team) => total + Number(team.own.points), 0);
   await openOverview(page);
   const group = sectionNamed(page, "Season in numbers").getByRole("group", { name: "Season in numbers" });
-  // Two tables of four from 1024px, each with this season, last season and the change.
-  await expect(group.getByRole("table")).toHaveCount(2);
-  await expect(group.getByRole("columnheader", { name: "2024-25" })).toHaveCount(2);
+  // One comparison table beside the chart.
+  await expect(group.getByRole("table")).toHaveCount(1);
+  await expect(group.getByRole("columnheader", { name: "2024-25" })).toHaveCount(1);
   const rows = group.locator("tbody tr");
   await expect(rows.locator("th")).toHaveText([
     "Points per game", "Three-point attempt share", "Three-point %", "Free-throw rate",
@@ -83,7 +101,7 @@ test("Season in numbers shows the eight Regular Season figures as rows, each bes
   await expect(rows.first().locator("td").first()).toHaveText((points / games).toFixed(1));
   for (const row of await rows.all()) {
     await expect(row.locator("td")).toHaveCount(3);
-    await expect(row.locator("td").last()).toHaveText(/^([▲▼]\d+\.\d|0\.0)$/);
+    await expect(row.locator("td").last()).toHaveText(/^(?:[+-]\d+\.\d|0\.0)(?: pp)?$/);
   }
 });
 
@@ -121,7 +139,7 @@ test("a grouped season (2012) lists five a side for luck and no movers", async (
 });
 
 // Fix C: the extra defining games, the chart's views and the streaks of the season.
-const tagsOf = async (page) => sectionNamedPanel(page, "Defining games").getByRole("link").locator("p.eyebrow").allTextContents();
+const tagsOf = async (page) => sectionNamedPanel(page, "Defining games").locator(".match-tag").allTextContents();
 const sectionNamedPanel = (page, title) => page.locator(".panel", { has: page.getByRole("heading", { name: title, exact: true }) });
 
 test("without play-by-play (2000) there is no comeback pick, and a grouped table (2012) has no upset", async ({ page }) => {
@@ -130,6 +148,8 @@ test("without play-by-play (2000) there is no comeback pick, and a grouped table
     await page.goto(`/${season}/overview`);
     await expect(page.getByRole("heading", { name: "Defining games" })).toBeVisible({ timeout: 30_000 });
     await expect(sectionNamedPanel(page, "Defining games").getByRole("link").nth(3)).toBeVisible();
+    await page.locator("#games button.more").click();
+    expect((await tagsOf(page)).length).toBeGreaterThan(4);
     expect(await tagsOf(page)).not.toContain(missing);
   }
 });
@@ -185,5 +205,24 @@ test("missing league pace and rating show as unavailable, and clubs without rati
   await expect(achievers.getByRole("list").first().getByRole("listitem")).toHaveCount(3);
   for (const code of [luckiest.clubCode, unrated.clubCode]) {
     await expect(achievers.locator(`a[href$="-${code.toLowerCase()}"]`)).toHaveCount(0);
+  }
+});
+
+test("trend colors and selected team follow the current season", async ({ page }) => {
+  await page.goto("/2026/overview");
+  const landscape = sectionNamed(page, "Team landscape");
+  await landscape.getByRole("combobox").selectOption("MAD");
+  await expect(landscape.getByRole("link")).toHaveAttribute("href", /-mad$/);
+  const rows = sectionNamed(page, "Season in numbers").locator("tbody tr");
+  await expect(rows).toHaveCount(8);
+  for (const row of await rows.all()) {
+    const cells = row.locator("td");
+    const delta = parseFloat(await cells.last().innerText());
+    if (!delta) {
+      await expect(cells.last()).not.toHaveClass(/text-success|text-error/);
+      continue;
+    }
+    await expect(cells.nth(delta > 0 ? 0 : 1)).toHaveClass(/text-success/);
+    await expect(cells.last()).toHaveClass(delta > 0 ? /text-success/ : /text-error/);
   }
 });

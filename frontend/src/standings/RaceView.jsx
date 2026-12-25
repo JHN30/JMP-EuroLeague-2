@@ -1,221 +1,358 @@
-import { useMemo, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { m } from "motion/react";
-import { getRounds, getStandingsRace } from "../lib/api";
-import AsyncState from "../lib/AsyncState";
-import { RaceSkeleton } from "./StandingsSkeleton";
-import EmptyText from "../lib/EmptyText";
+import { useState, useEffect, useEffectEvent, useRef } from "react";
+import IconPlayerPlayFilled from "@tabler/icons-react/dist/esm/icons/IconPlayerPlayFilled.mjs";
+import IconPlayerPauseFilled from "@tabler/icons-react/dist/esm/icons/IconPlayerPauseFilled.mjs";
+import IconChevronRight from "@tabler/icons-react/dist/esm/icons/IconChevronRight.mjs";
+import IconChevronLeft from "@tabler/icons-react/dist/esm/icons/IconChevronLeft.mjs";
 import CompetitionContext from "../lib/CompetitionContext";
-import { sectionContainer, sectionItem } from "../lib/motion";
-import { useMediaQuery } from "../lib/useMediaQuery";
-import { usePrefersReducedMotion } from "../lib/usePrefersReducedMotion";
-import RaceChart from "./RaceChart";
-import RacePlayback from "./RacePlayback";
-import RaceInsightCards from "./RaceInsightCards";
-import RaceSnapshotTable from "./RaceSnapshotTable";
-import { NARROW_QUERY, SIDE_BY_SIDE_QUERY, raceLayout, stickyBottomOf, useRoomBelowBar } from "./raceSizing";
+import { Badge, Delta, Picker, Profile, TeamLink } from "./StandingsParts";
+import { options, byClub } from "./standingsData";
 
-// `latestRound` is the last round with standings. The phase lists every scheduled round, but only the played ones
-// have a snapshot, so the race stops there instead of running to the end of the schedule.
-export default function RaceView({ seasonCode, phaseCode, latestRound, latestStandings, shortNames, abbreviatedNames, tiers = null, groupName, tierLabels, stageName, showContext = true }) {
-  const roundsQuery = useQuery({
-    queryKey: ["rounds", seasonCode, phaseCode],
-    queryFn: () => getRounds(seasonCode, phaseCode),
-    enabled: Boolean(phaseCode),
-  });
-
-  const playedRounds = useMemo(
-    () =>
-      (roundsQuery.data?.rounds ?? [])
-        .map((r) => r.number)
-        .filter((number) => latestRound != null && number <= latestRound)
-        .sort((a, b) => a - b),
-    [roundsQuery.data, latestRound],
-  );
-
-  const raceQuery = useQuery({
-    queryKey: ["standings-race", seasonCode, phaseCode],
-    queryFn: () => getStandingsRace(seasonCode, phaseCode),
-    enabled: Boolean(phaseCode) && latestRound != null,
-  });
-
-  const isLoading = roundsQuery.isLoading || raceQuery.isLoading;
-  const isError = roundsQuery.isError || raceQuery.isError;
-
-  // Each round's snapshot: where every club stood and its record at that point.
-  const { rounds, positionsByRound, recordsByRound } = useMemo(() => {
-    const played = [];
-    const positions = new Map();
-    const records = new Map();
-    const standingsByRound = new Map((raceQuery.data?.rounds ?? []).map((entry) => [entry.round, entry.standings]));
-    playedRounds.forEach((roundNumber) => {
-      const standings = standingsByRound.get(roundNumber);
-      if (!standings || standings.length === 0) return;
-      const roundPositions = new Map();
-      const roundRecords = new Map();
-      for (const entry of standings) {
-        if (groupName !== undefined && entry.groupName !== groupName) continue;
-        if (entry.position == null) continue;
-        roundPositions.set(entry.clubCode, entry.position);
-        roundRecords.set(entry.clubCode, { won: entry.gamesWon, lost: entry.gamesLost });
-      }
-      if (roundPositions.size === 0) return;
-      played.push(roundNumber);
-      positions.set(roundNumber, roundPositions);
-      records.set(roundNumber, roundRecords);
-    });
-    return { rounds: played, positionsByRound: positions, recordsByRound: records };
-  }, [playedRounds, raceQuery.data, groupName]);
-
-  const teamOrder = useMemo(
-    () =>
-      [...latestStandings]
-        .filter((entry) => entry.basic?.position != null)
-        .sort((a, b) => a.basic.position - b.basic.position)
-        .map((entry) => ({
-          clubCode: entry.clubCode,
-          clubName: entry.clubName,
-          clubTvCode: entry.clubTvCode,
-          crestUrl: entry.crestUrl,
-        })),
-    [latestStandings],
-  );
-
-  // How many rounds the race has replayed: 0 is the season start (everyone 0-0), the last step is the latest round.
-  // Until somebody touches the slider or plays it, the race shows the latest standings.
-  const [step, setStep] = useState(null);
-  const [focusedClub, setFocusedClub] = useState(null);
-  const [bar, setBar] = useState(null);
-  const room = useRoomBelowBar(bar);
-  const narrow = useMediaQuery(NARROW_QUERY);
-  const sideBySide = useMediaQuery(SIDE_BY_SIDE_QUERY);
-  const reducedMotion = usePrefersReducedMotion();
-  const raceRef = useRef(null);
-
-  if (isLoading) return <AsyncState status="loading" label="Loading standings race" skeleton={<RaceSkeleton />} />;
-  if (isError) {
-    return (
-      <AsyncState
-        status="error"
-        message="Could not load round-by-round standings."
-        onRetry={() => {
-          roundsQuery.refetch();
-          raceQuery.refetch();
-        }}
-      />
-    );
-  }
-  if (rounds.length < 2) {
-    return <EmptyText>Not enough rounds played yet to replay the standings race.</EmptyText>;
-  }
-
-  const shown = Math.min(step ?? rounds.length, rounds.length);
-  const shownRound = shown > 0 ? rounds[shown - 1] : null;
-  const previousRound = shown > 1 ? rounds[shown - 2] : null;
-  const roundNames = new Map((roundsQuery.data?.rounds ?? []).map((entry) => [entry.number, entry.name]));
-  const roundLabel = (number) => stageName ? `${stageName}: ${roundNames.get(number) ?? "Round name unavailable"}` : `Round ${number}`;
-  const startLabel = stageName ? `${stageName} start` : "Season start";
-  const layout = raceLayout({ room: room.height, teamCount: teamOrder.length, narrow, sideBySide });
-
-  // Play brings the chart up to just under the playback bar, once per run. It measures on the next frame, once the bar has
-  // re-rendered with its Pause label (which can change how the bar wraps). With Reduce Motion on it jumps instead of gliding.
-  const frameRace = () => {
-    requestAnimationFrame(() => {
-      const race = raceRef.current;
-      if (!race || !bar) return;
-      const top = race.getBoundingClientRect().top + window.scrollY - stickyBottomOf(bar) - 8;
-      window.scrollTo({ top: Math.max(0, top), behavior: reducedMotion ? "auto" : "smooth" });
-    });
-  };
-
+function Plot({ rows, lines, rounds, roundLabel, index, focus, rival, choose, onRound, solo }) {
+  const slot = useRef(null);
+  const [size, setSize] = useState(740);
+  useEffect(() => {
+    const ro = new ResizeObserver(([entry]) => setSize(entry.contentRect.width));
+    ro.observe(slot.current);
+    return () => ro.disconnect();
+  }, []);
+  const count = rows.length,
+    width = Math.max(size, 255),
+    height = width < 510 ? 320 : 425;
+  const x = (i) => 32 + (i * (width - 67)) / Math.max(1, rounds.length - 1);
+  const y = (n) => 20 + ((n - 1) * (height - 60)) / Math.max(1, count - 1);
+  const step = Math.ceil(rounds.length / Math.max(3, Math.floor(width / 45)));
+  const named = [focus, rival].filter(Boolean);
+  const paths = solo ? [focus] : [...rows.filter((r) => r !== focus && r !== rival), rival, focus].filter(Boolean);
   return (
-    <m.div className="flex flex-col gap-3" variants={sectionContainer} initial="hidden" animate="show">
-      <m.div variants={sectionItem}>
-      <RaceInsightCards
-        seasonCode={seasonCode}
-        rounds={rounds.slice(0, shown)}
-        standingsByRound={positionsByRound}
-        teamOrder={teamOrder}
-        tiers={tiers}
-      />
-      </m.div>
-
-      {tiers ? (
-        <m.div variants={sectionItem} className="legend flex flex-wrap gap-4 text-xs text-base-content/70">
-          {tiers.map((line) => (
-            <span key={line.tier} className="inline-flex items-center gap-2">
-              <span
-                className="inline-block h-3 w-3 rounded-sm"
-                style={{ background: `color-mix(in srgb, var(--color-${line.tier === "playin" ? "warning" : "success"}) 25%, transparent)` }}
+    <div ref={slot} className="graph">
+      <svg
+        width="100%"
+        height={height}
+        viewBox={"0 0 " + width + " " + height}
+        role="img"
+        aria-label={
+          "Official positions by round for " +
+          named.map((r) => r.clubName).join(" and ") +
+          (solo ? "" : ", with the other teams in gray") +
+          ". The table after the chart lists each position."
+        }
+        onClick={(e) => {
+          const rect = e.currentTarget.getBoundingClientRect();
+          onRound(
+            Math.max(0, Math.min(rounds.length - 1, Math.round(((e.clientX - rect.left - 32) * (rounds.length - 1)) / (width - 67)))),
+          );
+        }}
+      >
+        {lines.map((l) => (
+          <rect
+            className={l.tier}
+            x={26}
+            y={y(l.from - 0.5)}
+            width={width - 52}
+            height={y(l.to + 0.5) - y(l.from - 0.5)}
+            fill="currentColor"
+            opacity=".075"
+            key={l.to}
+          />
+        ))}
+        {rows.map((r, i) => (
+          <g key={r.id}>
+            <line x1={26} x2={width - 26} y1={y(i + 1)} y2={y(i + 1)} stroke="var(--line)" strokeDasharray="3 4" />
+            <text x={16} y={y(i + 1) + 4} textAnchor="end">
+              {i + 1}
+            </text>
+          </g>
+        ))}
+        {rounds.map(({ round }, i) =>
+          i === rounds.length - 1 || (i % step === 0 && rounds.length - 1 - i >= step * 0.6) ? (
+            <text key={round} x={x(i)} y={height - 10} textAnchor="middle">
+              {roundLabel(i)}
+            </text>
+          ) : null,
+        )}
+        {index >= 0 && <line x1={x(index)} x2={x(index)} y1={8} y2={height - 26} stroke="var(--dim)" strokeDasharray="4 4" />}
+        {paths.map((r) => {
+          const first = r === focus,
+            second = r === rival,
+            featured = first || second;
+          const color = first ? "var(--primary-text)" : second ? "var(--color-info)" : "var(--dim)";
+          const pts = r.track.slice(0, index + 1);
+          return (
+            <g key={r.id} opacity={featured ? 1 : rival ? 0.12 : 0.32}>
+              <path
+                d={pts.map((n, i) => (n == null ? "" : (i === 0 || pts[i - 1] == null ? "M" : "L") + x(i) + "," + y(n))).join(" ")}
+                fill="none"
+                stroke={color}
+                strokeWidth={featured ? 3 : 1.35}
+                strokeLinejoin="round"
+                strokeDasharray={second ? "6 3" : undefined}
               />
-              {tierLabels?.[line.tier] ?? (line.tier === "playin" ? "Play-in tournament" : "Direct to playoffs")} ({line.from}-{line.to})
+              {featured &&
+                pts.map(
+                  (n, i) =>
+                    n != null && (
+                      <circle key={i} cx={x(i)} cy={y(n)} r={i === index ? 5 : 2.5} stroke={color} strokeWidth="2" fill="var(--paper)" />
+                    ),
+                )}
+              {!featured && pts[index] != null && <circle cx={x(index)} cy={y(pts[index])} r="2.5" fill={color} />}
+            </g>
+          );
+        })}
+      </svg>
+      <div className="plot-key">
+        {named.map((r) => (
+          <button key={r.id} onClick={() => choose(r.id)}>
+            <Badge row={r} size={21} />
+            {r.short}
+            {r.rank ? " · #" + r.rank : ""}
+          </button>
+        ))}
+        {!solo && (
+          <span className="others">
+            <i aria-hidden="true" />
+            Other teams, for context
+          </span>
+        )}
+      </div>
+      <table className="sr-only">
+        <caption>Position after each round</caption>
+        <thead>
+          <tr>
+            <th scope="col">Round</th>
+            {named.map((r) => (
+              <th key={r.id} scope="col">
+                {r.clubName}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rounds.slice(0, index + 1).map(({ round }, i) => (
+            <tr key={round}>
+              <th scope="row">Round {roundLabel(i)}</th>
+              {named.map((r) => (
+                <td key={r.id}>{r.track[i] ?? "Not available"}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function Snapshot({ rows, focus, rival, choose, year }) {
+  return (
+    <section className="snapshot frame">
+      <div className="lined">
+        <h2>Round standings</h2>
+        <small>W–L</small>
+      </div>
+      <table aria-label="Round standings">
+        <tbody>
+          {rows.map((r) => (
+            <tr className={r === focus ? "chosen" : r === rival ? "rival" : ""} key={r.id}>
+              <td>{r.rank ?? "–"}</td>
+              <th scope="row">
+                <div className="club-entry">
+                  <TeamLink row={r} year={year} />
+                  <button aria-label={"Follow " + r.clubName} aria-pressed={r === focus} onClick={() => choose(r.id)}>
+                    {r.short}
+                  </button>
+                </div>
+              </th>
+              <td>
+                <Delta value={r.delta} />
+              </td>
+              <td>
+                <strong>{r.record}</strong>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div className="lined">
+        <b>{focus.short}</b>
+        <Profile row={focus} year={year} />
+      </div>
+    </section>
+  );
+}
+function Summary({ row, step, lines, year }) {
+  const history = row.track.slice(0, step + 1).filter((n) => n != null);
+  const last = lines.at(-1)?.to;
+  return (
+    <section className="round-info">
+      <Badge row={row} size={45} />
+      <div>
+        <h3>{row.short}</h3>
+        <small>
+          {row.rank ? "#" + row.rank + " · " : ""} {row.record} {row.delta ? <Delta value={row.delta} /> : null}
+        </small>
+      </div>
+      <div>
+        <small>Best</small>
+        <b>{history.length ? "#" + Math.min(...history) : "–"}</b>
+      </div>
+      {last && (
+        <div>
+          <small>Rounds in top {last}</small>
+          <b>
+            {history.filter((n) => n <= last).length}/{history.length}
+          </b>
+        </div>
+      )}
+      <Profile row={row} year={year} />
+    </section>
+  );
+}
+
+export default function RaceView({
+  year,
+  phase,
+  lines,
+  title,
+  rounds,
+  p: params,
+  rows,
+  change: update,
+  local,
+  stageName,
+  scheduled,
+  showContext,
+}) {
+  // Replays displayed side by side have independent clocks. A single replay is shareable.
+  const [groupState, setGroupState] = useState({});
+  const p = local ? groupState : params;
+  // Range input events can arrive before a transition commits the updated URL.
+  const [step, setStep] = useState(() => p.step);
+  function change(values) {
+    if (values.step != null) setStep(values.step);
+    if (local) setGroupState((prev) => ({ ...prev, ...values }));
+    else update(values, true);
+  }
+  const pick = rows.find((r) => r.id === p.club) ?? rows.find((r) => r.rank === lines[0]?.to) ?? rows[0];
+  const [play, setPlay] = useState(false);
+  const [speed, setSpeed] = useState(1000);
+  const last = rounds.length - 1;
+  const index =
+    step != null && Number(step) === 0
+      ? -1
+      : rounds.some((r) => r.round === Number(step))
+        ? rounds.findIndex((r) => r.round === Number(step))
+        : last;
+  const jump = (i) => {
+    setPlay(false);
+    change({ step: rounds[i]?.round ?? 0 });
+  };
+  const advance = useEffectEvent(() => {
+    if (!play || index >= last) return;
+    change({ step: rounds[index + 1].round });
+    if (index + 1 === last) setPlay(false);
+  });
+  useEffect(() => {
+    if (!play || index >= last) return;
+    const handle = setTimeout(() => advance(), speed);
+    return () => clearTimeout(handle);
+  }, [play, index, last, speed]);
+  if (last < 0) return <p className="notice">Round snapshots unavailable.</p>;
+  const current = rounds[index];
+  // The address and the data keep season-wide round numbers. A grouped stage shows its own, from 1.
+  const roundLabel = (i) => (stageName ? i + 1 : rounds[i].round);
+  const roundName = current
+    ? (stageName ? stageName + ": " : "") + "Round " + roundLabel(index) + (scheduled ? " of " + scheduled : "")
+    : (stageName ?? "Season") + " start";
+  // Rounds still to come are in the schedule but never in the replay.
+  const span = scheduled > rounds[last].round ? "to R" + rounds[last].round : "season";
+  const clubs = byClub(rows);
+  const snapshot = !current
+    ? rows.map((r) => ({ ...r, rank: null, record: "0-0", delta: null })).sort((a, b) => a.clubName.localeCompare(b.clubName))
+    : current.standings
+        .filter((t) => clubs.has(t.clubCode) && t.position != null)
+        .map((t) => {
+          const r = clubs.get(t.clubCode),
+            prev = r.track[index - 1];
+          return { ...r, rank: t.position, record: t.gamesWon + "-" + t.gamesLost, delta: prev != null ? prev - t.position : null };
+        })
+        .sort((a, b) => a.rank - b.rank);
+  const focus = snapshot.find((t) => t.id === pick.id) ?? snapshot[0];
+  if (!focus) return <p>No clubs in this round.</p>;
+  const others = snapshot.filter((r) => r !== focus);
+  const opponent = p.rival ?? rows.find((r) => r.rank === pick.rank + 1)?.id ?? rows[0].id;
+
+  const solo = opponent === "none";
+  const allTeams = opponent === "all";
+  const rival = !solo && !allTeams ? (others.find((r) => r.id === opponent) ?? others[0]) : null;
+  const choose = (club) => change({ club, rival: club === rival?.id ? focus.id : (rival?.id ?? p.rival) });
+  const compare = [focus, rival].filter(Boolean);
+  const chart = { solo, rows: snapshot, focus, rival, choose, index, lines, rounds, roundLabel, onRound: jump, year };
+  const replay = () => {
+    if (index === last) change({ step: 0, rival: rival?.id ?? p.rival });
+    setPlay(!play);
+  };
+  return (
+    <>
+      {showContext && <CompetitionContext seasonCode={year} phaseCode={phase} roundNumber={current?.round ?? 0} />}
+      <div className="race-controls frame">
+        <button className="play" onClick={replay}>
+          {play ? <IconPlayerPauseFilled size={15} /> : <IconPlayerPlayFilled size={15} />}
+          {play ? "Pause" : (index === last ? "Replay " : "Play ") + span}
+        </button>
+        <div className="scrub">
+          <button aria-label="Previous round" disabled={index < 0} onClick={() => jump(index - 1)}>
+            <IconChevronLeft size={16} />
+          </button>
+          <input
+            type="range"
+            min={0}
+            max={last + 1}
+            aria-label="Round shown in the race"
+            value={index + 1}
+            aria-valuetext={roundName}
+            onChange={(e) => jump(+e.target.value - 1)}
+          />
+          <button aria-label="Next round" disabled={index === last} onClick={() => jump(index + 1)}>
+            <IconChevronRight size={16} />
+          </button>
+        </div>
+        <b className={stageName ? "badge badge-primary" : ""}>{roundName}</b>
+        <Picker
+          label="Playback speed"
+          hiddenLabel
+          value={speed}
+          options={{ 2000: "0.5×", 1000: "1×", 500: "2×" }}
+          onChange={(s) => setSpeed(+s)}
+        />
+      </div>
+      <div className="tools">
+        <Picker label="Follow" value={focus.id} options={options(rows)} onChange={choose} />
+        <Picker
+          label="Compare"
+          value={allTeams ? "all" : (rival?.id ?? "none")}
+          options={{ none: "None", all: "All teams", ...options(rows.filter((r) => r.id !== focus.id)) }}
+          onChange={(rival) => change({ rival })}
+        />
+        <div className="keyline">
+          {lines.map((l) => (
+            <span key={l.to} className={l.tier}>
+              {title[l.tier]} {l.from}–{l.to}
             </span>
           ))}
-        </m.div>
-      ) : null}
-
-      <p className="race-hint muted text-xs">Turn your phone sideways for a wider chart.</p>
-      <m.div ref={setBar} variants={sectionItem} className="race-bar flex flex-wrap items-center gap-x-6 gap-y-2">
-      <div className="min-w-0 flex-[1_1_28rem]">
-      <RacePlayback
-        total={rounds.length}
-        value={shown}
-        label={shownRound == null ? startLabel : roundLabel(shownRound)}
-        endLabel={roundLabel(rounds[rounds.length - 1])}
-        startLabel={stageName ? startLabel : undefined}
-        stageName={stageName}
-        onChange={setStep}
-        onPlay={frameRace}
-      />
+        </div>
       </div>
-      <label className="flex w-fit items-center gap-2 whitespace-nowrap text-xs text-base-content/70">
-        Team focus
-        <select
-          className="select select-sm select-bordered"
-          value={focusedClub ?? ""}
-          onChange={(event) => setFocusedClub(event.target.value || null)}
-        >
-          <option value="">All teams</option>
-          {teamOrder.map((team) => (
-            <option key={team.clubCode} value={team.clubCode}>
-              {team.clubName ?? team.clubCode}
-            </option>
-          ))}
-        </select>
-      </label>
-      </m.div>
-      {showContext ? <CompetitionContext seasonCode={seasonCode} phaseCode={phaseCode} roundNumber={shownRound} /> : null}
-
-      <m.div ref={raceRef} variants={sectionItem} className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_22rem] xl:grid-cols-[2fr_1fr]">
-        <RaceChart
-          rounds={rounds}
-          visibleCount={shown}
-          standingsByRound={positionsByRound}
-          teamOrder={teamOrder}
-          focusedClub={focusedClub}
-          onFocusClub={setFocusedClub}
-          tiers={tiers}
-          roundLabel={stageName ? roundLabel : undefined}
-          layout={layout}
-          followTop={room.stickyBottom}
-        />
-        <RaceSnapshotTable
-          seasonCode={seasonCode}
-          round={shownRound}
-          previousRound={previousRound}
-          positionsByRound={positionsByRound}
-          recordsByRound={recordsByRound}
-          teamOrder={teamOrder}
-          shortNames={shortNames}
-          abbreviatedNames={abbreviatedNames}
-          focusedClub={focusedClub}
-          onFocusClub={setFocusedClub}
-          tiers={tiers}
-          roundLabel={stageName ? roundLabel(shownRound) : undefined}
-          startLabel={startLabel}
-          rowHeight={layout.rowHeight}
-        />
-      </m.div>
-    </m.div>
+      <div className={"race-layout duel" + (!rival ? " solo" : "")}>
+        <div className="frame graph-pane">
+          <h2>{solo ? "Position by round" : allTeams ? "Position against all teams" : "Positions compared by round"}</h2>
+          <div className="snapshot-summary">
+            {compare.map((r) => (
+              <Summary key={r.id} row={r} step={index} lines={lines} year={year} />
+            ))}
+          </div>
+          <Plot {...chart} />
+          <p className="book-note">Select a round on the chart or use the slider. The arrows compare consecutive rounds.</p>
+        </div>
+        <Snapshot {...chart} />
+      </div>
+    </>
   );
 }

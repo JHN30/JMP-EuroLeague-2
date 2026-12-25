@@ -39,7 +39,7 @@ test("PAN final standings explain the deduction, earlier race snapshots do not",
   await expect(context(page)).toContainText("two wins deducted");
   await expect(context(page)).toContainText("9-23");
   await expect(context(page)).toContainText("11-23");
-  const row = page.locator("main tbody tr", { has: page.getByRole("link", { name: "Panathinaikos Athens", exact: true }) }).first();
+  const row = page.locator("main tbody tr", { has: page.getByRole("link", { name: "Panathinaikos Athens team page", exact: true }) }).first();
   await expect(row).toContainText("9");
   await page.getByRole("tab", { name: "Race", exact: true }).click();
   const round = page.getByRole("slider", { name: "Round shown in the race" });

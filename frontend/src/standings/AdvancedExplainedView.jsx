@@ -1,7 +1,5 @@
-import { Fragment, useState } from "react";
-import { m } from "motion/react";
 import { formatDecimal, formatFractionPercent, formatSignedDecimal } from "../lib/format";
-import Panel from "../lib/Panel";
+
 import { DivergingBars, DotStrip, Dumbbells, ScaleBars, ShotGrid, Waffle } from "./explainedVisuals";
 
 const dec = (value) => formatDecimal(value);
@@ -61,7 +59,9 @@ const SECTIONS = [
         why: "A fast team has more shots, rebounds and turnovers just because there are more possessions. Pace is what lets the other advanced stats be rates per possession, and it explains why some teams' raw totals look big or small.",
         read: "Higher is faster. Neither fast nor slow is better: what matters is how many points a team scores and allows per possession.",
         example: (e, all) =>
-          has(e.pace) ? `${nameOf(e)} plays ${dec(e.pace)} possessions per 40 minutes; the league average is ${dec(average(all, "pace"))}.` : null,
+          has(e.pace)
+            ? `${nameOf(e)} plays ${dec(e.pace)} possessions per 40 minutes; the league average is ${dec(average(all, "pace"))}.`
+            : null,
         visual: (e, all) => <DotStrip entries={all} valueOf={(entry) => entry.pace} exampleCode={e.clubCode} format={dec} />,
       },
       {
@@ -217,8 +217,7 @@ const SECTIONS = [
         measures: "The share of a team's made baskets that came from a pass.",
         why: "It shows how a team creates its points: through ball movement, or through players making their own shots. It describes style rather than quality, but it helps explain why two teams with the same efficiency look so different.",
         read: "Higher means more of the scoring comes off passes. It is not better or worse in itself.",
-        example: (e) =>
-          has(e.assistRatio) ? `${nameOf(e)} records an assist on ${pct(e.assistRatio)} of its field goals.` : null,
+        example: (e) => (has(e.assistRatio) ? `${nameOf(e)} records an assist on ${pct(e.assistRatio)} of its field goals.` : null),
         visual: (e, all) => (
           <div className="explained-stack">
             <Waffle share={e.assistRatio} describe={(n) => `${n} of every 100 made baskets are assisted`} />
@@ -237,8 +236,10 @@ const SECTIONS = [
         key: "srs",
         name: "Simple Rating System",
         abbr: "SRS",
-        formula: "a team's margin of victory plus the average SRS of its opponents, solved for every team together. The league average is 0.",
-        measures: "How many points per game better (+) or worse (−) than an average team a club is, once the strength of its opponents is counted.",
+        formula:
+          "a team's margin of victory plus the average SRS of its opponents, solved for every team together. The league average is 0.",
+        measures:
+          "How many points per game better (+) or worse (−) than an average team a club is, once the strength of its opponents is counted.",
         why: "A big average margin earned against weak opponents is worth less than a smaller one against strong opponents. SRS (from Basketball-Reference) fixes that. It has to be solved for every club at once, because each rating depends on its opponents' ratings.",
         read: "0 is an average team. +5 means five points a game better than average.",
         example: (e) =>
@@ -258,7 +259,9 @@ const SECTIONS = [
         why: "Two teams with the same record can have had very different roads. SOS shows how hard the schedule was. SOV shows whether the wins came against good teams or only against weak ones.",
         read: "Above 0 is harder than average. A SOV well below SOS means the wins came against weaker opponents.",
         example: (e) =>
-          has(e.sos, e.sov) ? `${nameOf(e)} has a strength of schedule of ${signed(e.sos)} and a strength of victories of ${signed(e.sov)}.` : null,
+          has(e.sos, e.sov)
+            ? `${nameOf(e)} has a strength of schedule of ${signed(e.sos)} and a strength of victories of ${signed(e.sov)}.`
+            : null,
         visual: (e) => (
           <DivergingBars
             rows={[
@@ -349,98 +352,57 @@ const SECTIONS = [
   },
 ];
 
-export default function AdvancedExplainedView({ standings, scopeLabel, round }) {
-  const [exampleCode, setExampleCode] = useState(null);
-  const entries = standings;
-  const selected = entries.find((entry) => entry.clubCode === exampleCode) ?? entries[0];
-
+const topics = {
+  netRating: "net",
+  offensiveRating: "net",
+  defensiveRating: "net",
+  pace: "pace",
+  mov: "mov",
+  wins: "expected",
+  gap: "expected",
+  pythagoreanWins: "expected",
+  efgPct: "efg",
+  oppEfgPct: "efg",
+  tovPct: "tov",
+  oppTovPct: "tov",
+  orbPct: "reb",
+  drbPct: "reb",
+  ftRate: "ft",
+  oppFtRate: "ft",
+  trueShootingPct: "ts",
+  assistRatio: "ast",
+  srs: "srs",
+  sos: "sos",
+  sov: "sos",
+  adjNetRating: "adj",
+  adjOffensiveRating: "adj",
+  adjDefensiveRating: "adj",
+  relativePace: "relative",
+  relativeOffensiveRating: "relative",
+  relativeDefensiveRating: "relative",
+  homeNetRating: "splits",
+  awayNetRating: "splits",
+  last5NetRating: "splits",
+  last10NetRating: "splits",
+};
+const explanations = SECTIONS.flatMap((s) => s.rows);
+export default function AdvancedExplainedView({ metric, selected, entries }) {
+  const row = explanations.find((r) => r.key === topics[metric]);
+  if (!row) return null;
+  const example = row.example(selected, entries);
   return (
-    <div className="breakdown-vis flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-3">
-        <label className="flex items-center whitespace-nowrap gap-2 text-xs text-base-content/70">
-          Example team
-          <select className="select select-sm select-bordered" value={selected.clubCode} onChange={(event) => setExampleCode(event.target.value)}>
-            {entries.map((entry) => (
-              <option key={entry.clubCode} value={entry.clubCode}>
-                {nameOf(entry)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <p className="muted text-xs">
-          The examples and pictures use the real numbers for {scopeLabel}, through round {round}.
+    <details className="metric-example">
+      <summary>How it works · {row.name}</summary>
+      <code>{row.formula}</code>
+      <p>{row.measures}</p>
+      <p>{row.why}</p>
+      <p>{row.read}</p>
+      {example && (
+        <p>
+          <b>Example.</b> {example}
         </p>
-      </div>
-
-      <Panel className="p-2">
-        <div className="overflow-x-auto overscroll-x-contain">
-          <table className="table explained-table">
-            <thead>
-              <tr>
-                <th>Statistic</th>
-                <th>What it tells you</th>
-              </tr>
-            </thead>
-            <tbody>
-              {SECTIONS.map((section) => (
-                <Fragment key={section.title}>
-                  <tr className="explained-section">
-                    <td colSpan={2}>
-                      <b>{section.title}</b>
-                      <span>{section.intro}</span>
-                    </td>
-                  </tr>
-                  {section.rows.map((row) => {
-                    const example = row.example(selected, entries);
-                    return (
-                      <m.tr
-                        key={row.key}
-                        initial={{ opacity: 0, y: 12 }}
-                        whileInView={{ opacity: 1, y: 0 }}
-                        viewport={{ once: true, margin: "-40px" }}
-                        transition={{ duration: 0.35 }}
-                      >
-                        <td className="explained-name">
-                          <div className="explained-name-stack">
-                            <b>{row.name}</b>
-                            {row.abbr !== row.name ? <span className="badge badge-sm badge-ghost">{row.abbr}</span> : null}
-                            <code>{row.formula}</code>
-                          </div>
-                        </td>
-                        <td>
-                          <div className="explained-body">
-                            <div className="explained-text">
-                              <p>
-                                <b>What it measures.</b> {row.measures}
-                              </p>
-                              <p>
-                                <b>Why it exists.</b> {row.why}
-                              </p>
-                              <p>
-                                <b>How to read it.</b> {row.read}
-                              </p>
-                              {example ? (
-                                <p className="explained-example">
-                                  <b>Example.</b> {example}
-                                </p>
-                              ) : (
-                                <p className="explained-example muted">
-                                  <b>Example.</b> Not available for {nameOf(selected)} yet in this scope and round.
-                                </p>
-                              )}
-                            </div>
-                            <div className="explained-visual">{row.visual(selected, entries)}</div>
-                          </div>
-                        </td>
-                      </m.tr>
-                    );
-                  })}
-                </Fragment>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </Panel>
-    </div>
+      )}
+      <div className="explained-visual">{row.visual(selected, entries)}</div>
+    </details>
   );
 }

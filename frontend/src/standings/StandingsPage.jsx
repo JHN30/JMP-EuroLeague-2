@@ -1,58 +1,69 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { m } from "motion/react";
+
 import { Link, useParams } from "react-router";
 import { useLiveSearchParams } from "../lib/useLiveSearchParams";
-import { getAdvancedStandings, getGameFlow, getPhaseResults, getPhases, getRounds, getSeasonStandings, getSeasonTeams } from "../lib/api";
+import {
+  getAdvancedStandings,
+  getGameFlow,
+  getPhaseResults,
+  getPhases,
+  getRounds,
+  getSeasonStandings,
+  getSeasonTeams,
+  getStandingsRace,
+} from "../lib/api";
 import AsyncState from "../lib/AsyncState";
 import EmptyText from "../lib/EmptyText";
 import CompetitionContext from "../lib/CompetitionContext";
-import PageHeader from "../lib/PageHeader";
-import { EASE_OUT } from "../lib/motion";
+
+import { useMediaQuery } from "../lib/useMediaQuery";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { usePhaseParam } from "../lib/usePhaseParam";
 import { crossGroupQualifier, crossGroupQualifiers, tableTiers } from "../lib/seasonFormat";
 import { useSeasonFormat } from "../lib/useSeasonFormat";
 import { TabPanel, TabStrip } from "../lib/TabStrip";
-import { resultsByClub, SPLIT_VIEWS, splitFiguresByClub } from "./breakdownUtils";
-import StandingsKpiStrip from "./StandingsKpiStrip";
-import StandingsSkeleton, { StandingsBodySkeleton } from "./StandingsSkeleton";
-import StandingsTable from "./StandingsTable";
+import StandingsSkeleton, { StandingsBodySkeleton, RaceSkeleton, AdvancedStandingsSkeleton } from "./StandingsSkeleton";
+import StandingsTable, { BreakdownTabs } from "./StandingsTable";
 import RaceView from "./RaceView";
-import ViewSelect from "../lib/ViewSelect";
 import AdvancedStandingsView from "./AdvancedStandingsView";
 import { groupLabel, groupStandings, selectedGroup } from "./standingsGroups";
+import { byClub, tableRows, groupRows, views, breakdowns, scopes, sections } from "./standingsData";
+import { carryMetric } from "./metrics";
+import { Picker } from "./StandingsParts";
+import "./standings.css";
 
-const VIEW_TABS = [
-  { key: "overall", label: "Overall" },
-  { key: "home", label: "Home" },
-  { key: "away", label: "Away" },
-  { key: "last10", label: "Last 10" },
-];
-
+const ADVANCED_TABS = Object.entries(sections).map(([key, label]) => ({ key, label }));
+const VIEW_TABS = Object.entries(views).map(([key, label]) => ({ key, label }));
 const MODE_TABS = [
   { key: "table", label: "Table" },
   { key: "race", label: "Race" },
   { key: "advanced", label: "Advanced" },
 ];
-
-const BREAKDOWN_TABS = [
-  { key: "overview", label: "Overview" },
-  { key: "streaks", label: "Streaks and form" },
-  { key: "margins", label: "Winning margins" },
-  { key: "aheadBehind", label: "Ahead/behind" },
-];
-
-// The phone's View select: the view tabs, then the breakdowns after the overview.
-const PHONE_VIEW_OPTIONS = [...VIEW_TABS, ...BREAKDOWN_TABS.filter((tab) => tab.key !== "overview")];
+const BREAKDOWNS = { overview: "Overview", streaks: breakdowns.form, margins: breakdowns.margins, aheadBehind: breakdowns.flow };
+const breakdownView = { streaks: "form", margins: "margins", aheadBehind: "flow" };
 
 export default function StandingsPage() {
   useDocumentTitle("Standings");
   const { seasonCode } = useParams();
   const [searchParams, setSearchParams] = useLiveSearchParams();
-  const [view, setView] = useState("overall");
-  const [mode, setMode] = useState("table");
-  const [breakdown, setBreakdown] = useState("overview");
+  const p = Object.fromEntries(searchParams);
+  const mode = MODE_TABS.find((t) => t.key === p.mode)?.key ?? "table";
+  const view = Object.hasOwn(views, p.view) || Object.hasOwn(breakdowns, p.view) ? p.view : "overall";
+  const breakdown = Object.keys(breakdownView).find((k) => breakdownView[k] === view) ?? "overview";
+  function change(values, replace = false) {
+    setSearchParams(
+      (next) => {
+        for (const [name, value] of Object.entries(values)) {
+          if (value == null || value === "") next.delete(name);
+          else next.set(name, value);
+        }
+        return next;
+      },
+      { replace, preventScrollReset: true },
+    );
+  }
+  const chooseView = (view) => change({ view, sub: null, detail: null });
 
   const phasesQuery = useQuery({
     queryKey: ["phases", seasonCode],
@@ -72,51 +83,54 @@ export default function StandingsPage() {
     enabled: Boolean(phaseCode),
   });
 
-  // The short labels the tables show on a phone are the clubs' TV codes (then abbreviated names) from the teams list. The table
-  // does not wait for it: until it arrives, or if it fails, the full names show.
   const teamsQuery = useQuery({ queryKey: ["teams", seasonCode], queryFn: () => getSeasonTeams(seasonCode) });
-  const shortNames = new Map(
-    (teamsQuery.data?.teams ?? []).filter((team) => team.tvCode || team.abbreviatedName).map((team) => [team.clubCode, team.tvCode || team.abbreviatedName]),
-  );
-  // Beside the Race chart on a desktop there is room for the abbreviated name, so it comes first there.
-  const abbreviatedNames = new Map(
-    (teamsQuery.data?.teams ?? []).filter((team) => team.abbreviatedName || team.tvCode).map((team) => [team.clubCode, team.abbreviatedName || team.tvCode]),
-  );
-
+  const teams = byClub(teamsQuery.data?.teams);
   const round = standingsQuery.data?.round ?? null;
   const standings = standingsQuery.data?.standings ?? [];
   const groups = useMemo(() => groupStandings(standingsQuery.data?.standings ?? []), [standingsQuery.data]);
   const stage = format?.stages.find((entry) => entry.code === phaseCode);
-  const grouped = (stage?.plannedGroups ?? 0) > 1 || groups.length > 1 || (!stage && groups.some((group) => group.name === null)) || (formatQuery.isError && groups.some((group) => group.name !== null));
+  const grouped =
+    (stage?.plannedGroups ?? 0) > 1 ||
+    groups.length > 1 ||
+    (!stage && groups.some((group) => group.name === null)) ||
+    (formatQuery.isError && groups.some((group) => group.name !== null));
   const groupName = grouped ? selectedGroup(searchParams, groups) : null;
   const displayedGroups = grouped ? groups.filter((group) => groupName === null || group.name === groupName) : [{ name: null, standings }];
   const groupTiers = grouped ? tableTiers(format, phaseCode, "group") : null;
   const crossQualifiers = grouped ? crossGroupQualifiers(format, phaseCode, standings) : new Set();
   const destination = { TS: "Top 16", FF: "Final Four" }[stage?.qualification[0]?.to] ?? "Playoff";
   const crossQualifier = grouped ? crossGroupQualifier(format, phaseCode) : null;
-  const groupTierLabels = { postseason: `${destination} places`, out: crossQualifier ? "Outside the group places (one sixth-placed club also qualified)" : "Outside qualification places" };
+  const groupTierLabels = {
+    postseason: `${destination} places`,
+    out: crossQualifier ? "Outside the group places (one sixth-placed club also qualified)" : "Outside qualification places",
+  };
   const roundsQuery = useQuery({
     queryKey: ["rounds", seasonCode, phaseCode],
     queryFn: () => getRounds(seasonCode, phaseCode),
     enabled: Boolean(phaseCode) && grouped && standings.length > 0,
   });
   const phaseRounds = roundsQuery.data?.rounds ?? [];
-  const previousRound = phaseRounds.filter((entry) => entry.number < round).at(-1)?.number ?? null;
+  // Snapshots carry season-wide round numbers. A later stage counts its own rounds from 1.
+  const stageRound = (number) => phaseRounds.find((entry) => entry.number === number)?.index ?? number;
   const finalGroupSnapshot = stage?.dataState === "loaded" && phaseRounds.at(-1)?.number === round;
 
   useEffect(() => {
     if (!standingsQuery.isSuccess || !phaseCode || !searchParams.has("group")) return;
     if (grouped && selectedGroup(searchParams, groups) !== null) return;
-    setSearchParams((params) => {
-      const next = new URLSearchParams(params);
-      next.delete("group");
-      return next;
-    }, { replace: true });
+    setSearchParams(
+      (params) => {
+        const next = new URLSearchParams(params);
+        next.delete("group");
+        return next;
+      },
+      { replace: true },
+    );
   }, [standingsQuery.isSuccess, phaseCode, grouped, groups, searchParams, setSearchParams]);
 
   function setPhaseCode(code) {
     setSearchParams((params) => {
       const next = new URLSearchParams(params);
+      for (const key of ["scope", "round", "step", "detail", "club", "rival"]) next.delete(key);
       next.set("phase", code);
       next.delete("group");
       return next;
@@ -126,64 +140,167 @@ export default function StandingsPage() {
   function setGroupName(name) {
     // Native type-ahead can emit repeated changes before the router state catches up.
     const current = new URLSearchParams(window.location.search);
-    if (current.get("phase") === phaseCode && current.getAll("group").length < 2 && (current.get("group") || null) === (name || null)) return;
+    if (current.get("phase") === phaseCode && current.getAll("group").length < 2 && (current.get("group") || null) === (name || null))
+      return;
     setSearchParams((params) => {
       const next = new URLSearchParams(params);
       // A phase chosen just before (still on its way to the screen) is kept; the one on screen is written only when the address has none.
       if (!next.get("phase")) next.set("phase", phaseCode);
+      for (const key of ["step", "detail", "club", "rival"]) next.delete(key);
       if (name) next.set("group", name);
       else next.delete("group");
       return next;
     });
   }
 
-  // The phase's advanced numbers (the phase code doubles as the scope, latest round) feed the Best net rating KPI
-  // and the table's Net rtg column. Group KPIs receive only their own clubs' rows.
-  const netQuery = useQuery({
-    queryKey: ["advanced-standings-phase", seasonCode, phaseCode],
-    queryFn: () => getAdvancedStandings(seasonCode, { scope: phaseCode }),
-    enabled: Boolean(phaseCode) && standings.length > 0,
+  const table = mode === "table";
+  const advanced = mode === "advanced";
+  const compact = useMediaQuery("(max-width: 800px)");
+  const section = Object.hasOwn(sections, p.section) ? p.section : "overview";
+  const selectSection = (next) => change({ section: next, direction: null, ...carryMetric(section, next, p) });
+  const ready = Boolean(phaseCode) && standings.length > 0;
+  const scope = advanced && Object.hasOwn(scopes, p.scope) ? p.scope : phaseCode;
+  const selectedRound = advanced && /^[1-9]\d{0,2}$/.test(p.round) ? Number(p.round) : undefined;
+  const stats = useQuery({
+    queryKey: ["advanced-standings", seasonCode, scope, selectedRound],
+    queryFn: () => getAdvancedStandings(seasonCode, { scope, round: selectedRound }),
+    enabled: ready && mode !== "race",
   });
-  // The breakdowns work from each club's own results (and quarter scores): the ribbon, margin bars, form line and
-  // quarter profile are all drawn or derived from them. The Home, Away and Last 10 views count their table figures from them too.
-  const resultsQuery = useQuery({
+  const results = useQuery({
     queryKey: ["phase-results", seasonCode, phaseCode],
     queryFn: () => getPhaseResults(seasonCode, phaseCode),
-    enabled: Boolean(phaseCode) && standings.length > 0 && mode === "table" && (breakdown !== "overview" || SPLIT_VIEWS.includes(view)),
+    enabled: ready && table,
   });
-  // Time spent in front comes from play-by-play, which the ahead/behind breakdown shows for the phase.
-  const gameFlowQuery = useQuery({
+  const race = useQuery({
+    queryKey: ["standings-race", seasonCode, phaseCode],
+    queryFn: () => getStandingsRace(seasonCode, phaseCode),
+    enabled: ready && !advanced,
+  });
+  const flow = useQuery({
     queryKey: ["game-flow", seasonCode, phaseCode],
     queryFn: () => getGameFlow(seasonCode, { scope: phaseCode }),
-    enabled: Boolean(phaseCode) && standings.length > 0 && mode === "table" && breakdown === "aheadBehind",
+    enabled: ready && table && view === "flow",
   });
-  const netByClub = new Map((netQuery.data?.standings ?? []).map((row) => [row.clubCode, row]));
-  // Home, Away and Last 10 views: every club's home (away, last-10) figures, worked out over the whole phase so games
-  // with clubs in another group still count, and only games with clubs in the table count.
-  const splitByClub = splitFiguresByClub(standings, view, resultsQuery.data, { round, seasonCode });
 
   if (phasesQuery.isLoading) return <AsyncState status="loading" label="Loading phases" skeleton={<StandingsSkeleton />} />;
-  if (phasesQuery.isError) {
-    return <AsyncState status="error" message="Could not load phases." onRetry={() => phasesQuery.refetch()} />;
-  }
+  if (phasesQuery.isError) return <AsyncState status="error" message="Could not load phases." onRetry={() => phasesQuery.refetch()} />;
+
+  // The table's rows come from the official standings, so results and game flow can fail without taking the table down.
+  const extras = table ? [results, ...(view === "flow" ? [flow] : [])] : [];
+  const lost = extras.filter((q) => !q.data && q.errorUpdateCount > 0);
+  const source = advanced ? stats : race;
+  const failed = !table && source.isError ? source : null;
+  const pending = table ? extras.some((q) => q.isPending && !lost.includes(q)) : source.isPending;
+  const rounds = (race.data?.rounds ?? []).filter((t) => t.round <= round && t.standings.length);
+  const lines = (grouped ? groupTiers : tiers) ?? [];
+  const title = grouped ? groupTierLabels : { postseason: "Direct playoffs", playin: "Play-in", out: "Outside qualifying places" };
+  const showQualification = Boolean(format) && format.status !== "cancelled" && (!grouped || Boolean(finalGroupSnapshot && groupTiers));
+  const entries = grouped
+    ? standings.map((row) => ({
+        ...row,
+        bestSixth: Boolean(finalGroupSnapshot && crossQualifiers.has(row.clubCode)),
+        basic: row.basic
+          ? {
+              ...row.basic,
+              qualified: Boolean(
+                finalGroupSnapshot &&
+                (crossQualifiers.has(row.clubCode) || lines.some((t) => row.basic.position >= t.from && row.basic.position <= t.to)),
+              ),
+            }
+          : null,
+      }))
+    : standings;
+  const allRows =
+    advanced || pending || failed
+      ? []
+      : tableRows({
+          entries,
+          view: table ? view : "overall",
+          year: seasonCode,
+          results: results.data,
+          race: rounds,
+          flow: byClub(flow.data?.clubs),
+          net: byClub(stats.data?.standings),
+          round,
+          teams,
+        });
+  const stageLabel = stage?.name ?? phaseCode;
+  const roundLabel = phaseRounds.find((r) => r.number === round)?.name ?? "Round " + round;
+  const scopeOptions = Object.fromEntries((stats.data?.scopes ?? [scope]).map((s) => [s, scopes[s] ?? s]));
+  const scopeRound = scope === phaseCode ? stageRound : (number) => number;
+  const roundOptions = Object.fromEntries((stats.data?.rounds ?? [selectedRound ?? round]).map((n) => [n, "R" + scopeRound(n)]));
+  const scheduled = !grouped && stage?.gamesPerClub >= round ? stage.gamesPerClub : null;
 
   return (
-    <div>
-      <PageHeader title="Standings" />
-      {mode === "advanced" ? null : (
-        <TabStrip
-          ariaLabel="Phase"
-
-          level={1}
-          panelId="standings-panel"
-          activeKey={phaseCode}
-          onChange={setPhaseCode}
-          className="mb-4 w-fit"
-          tabs={phases.map((phase) => ({ key: phase.code, label: phase.name ?? phase.code }))}
-        />
+    <div className="standings-page">
+      <div className="desk-title">
+        <h1>Standings</h1>
+        {ready && (
+          <TabStrip
+            ariaLabel="Standings display"
+            level={2}
+            panelId="standings-panel"
+            activeKey={mode}
+            onChange={(mode) => change({ mode: mode === "table" ? null : mode })}
+            className="mode"
+            tabs={MODE_TABS}
+          />
+        )}
+        {(!advanced || !ready) && (
+          <div className="competition">
+            <TabStrip
+              ariaLabel="Phase"
+              level={1}
+              panelId="standings-panel"
+              activeKey={phaseCode}
+              onChange={setPhaseCode}
+              className="phase-tabs"
+              tabs={phases.map((phase) => ({ key: phase.code, label: phase.name ?? phase.code }))}
+            />
+            {grouped && (
+              <Picker
+                label="Group"
+                value={groupName ?? ""}
+                options={{
+                  "": "All groups",
+                  ...Object.fromEntries(groups.filter((g) => g.name).map((g) => [g.name, groupLabel(g.name)])),
+                }}
+                onChange={setGroupName}
+              />
+            )}
+            {table && round != null && (
+              <strong>
+                {roundLabel}
+                {scheduled ? " of " + scheduled : ""}
+              </strong>
+            )}
+          </div>
+        )}
+      </div>
+      {advanced && ready && (
+        <div className="advanced-filters">
+          {compact ? (
+            <Picker label="View" options={sections} value={section} onChange={selectSection} />
+          ) : (
+            <TabStrip
+              panelId="advanced-standings-panel"
+              tabs={ADVANCED_TABS}
+              activeKey={section}
+              onChange={selectSection}
+              ariaLabel="Advanced view"
+              className="analysis-tabs"
+            />
+          )}
+          <Picker label="Scope" value={scope} options={scopeOptions} onChange={(scope) => change({ scope, round: null })} />
+          <Picker
+            label="Round"
+            value={selectedRound ?? stats.data?.round ?? round}
+            options={roundOptions}
+            onChange={(round) => change({ round })}
+          />
+        </div>
       )}
-
-      <TabPanel id="standings-panel" focusKey={`${phaseCode}-${view}`} scroll={false}>
+      <TabPanel id="standings-panel" scroll={false}>
         {standingsQuery.isLoading ? (
           <AsyncState status="loading" label="Loading standings" skeleton={<StandingsBodySkeleton />} />
         ) : standingsQuery.isError ? (
@@ -205,159 +322,150 @@ export default function StandingsPage() {
           <div className="flex flex-col gap-4">
             {seasonCode === "2021" && phaseCode === "RS" ? (
               <aside aria-label="Corrected standings" className="rounded-box border border-base-300 bg-base-200/40 p-3 text-sm text-pretty">
-                <strong>Corrected standings.</strong> Results against CSKA Moscow, UNICS Kazan and Zenit St Petersburg were removed
-                after their exclusion. The final regular-season table covers 15 eligible clubs with 28 counted games each.
-                Archived games and individual statistics can include those results.
+                <strong>Corrected standings.</strong> Results against CSKA Moscow, UNICS Kazan and Zenit St Petersburg were removed after
+                their exclusion. The final regular-season table covers 15 eligible clubs with 28 counted games each. Archived games and
+                individual statistics can include those results.
               </aside>
             ) : null}
-            {mode === "table" || (mode === "advanced" && format?.status === "cancelled") ? <CompetitionContext seasonCode={seasonCode} phaseCode={phaseCode} roundNumber={round} /> : null}
-            {mode === "advanced" || grouped ? null : (
-              <StandingsKpiStrip
-                seasonCode={seasonCode}
-                phaseCode={phaseCode}
-                round={round}
-                standings={standings}
-                netQuery={netQuery}
-                tiers={tiers}
+
+            {mode !== "race" && (!advanced || format?.status === "cancelled") && (
+              <CompetitionContext className="" seasonCode={seasonCode} phaseCode={phaseCode} roundNumber={round} />
+            )}
+            {table && (
+              <div>
+                <div className="tools table-filters">
+                  <TabStrip
+                    ariaLabel="Standings view"
+                    panelId="standings-panel"
+                    activeKey={Object.hasOwn(views, view) ? view : "overall"}
+                    tabs={VIEW_TABS}
+                    onChange={chooseView}
+                    className="view-tabs"
+                  />
+                  <Picker
+                    label="Breakdown"
+                    options={BREAKDOWNS}
+                    value={breakdown}
+                    onChange={(v) => chooseView(breakdownView[v] ?? "overall")}
+                    describedBy="breakdown-basis"
+                  />
+                  {view in views && view !== "overall" && (
+                    <small id="breakdown-basis">Uses Overall results and replaces {views[view]}.</small>
+                  )}
+                </div>
+                <BreakdownTabs view={view} sub={p.sub} change={change} />
+              </div>
+            )}
+            {grouped && roundsQuery.isError && (
+              <AsyncState compact status="error" message="Round context is unavailable." onRetry={() => roundsQuery.refetch()} />
+            )}
+            {lost.length > 0 && (
+              <AsyncState
+                compact
+                status="error"
+                message={
+                  lost.some((q) => q.isFetching)
+                    ? "Trying again…"
+                    : lost.includes(results)
+                      ? "Game results are unavailable. Form, streaks and other figures counted from them show a dash."
+                      : "Game flow is unavailable. Time in front, lead changes and runs show a dash."
+                }
+                onRetry={() => lost.forEach((q) => q.refetch())}
               />
             )}
-
-            <TabStrip
-              ariaLabel="Standings display"
-
-              level={2}
-              panelId="standings-panel"
-              activeKey={mode}
-              onChange={setMode}
-              className="w-fit"
-              tabs={MODE_TABS}
-            />
-
-            {grouped && mode !== "advanced" ? (
-              <label className="flex w-fit max-w-full items-center gap-2 text-sm">
-                Group
-                <select aria-label="Group" className="select select-sm min-w-0" value={groupName ?? ""} onChange={(event) => setGroupName(event.target.value)}>
-                  <option value="">All groups</option>
-                  {groups.filter((group) => group.name !== null).map((group) => <option key={group.name} value={group.name}>{groupLabel(group.name)}</option>)}
-                </select>
-              </label>
-            ) : null}
-            {grouped && mode === "table" && roundsQuery.isError ? <AsyncState compact status="error" message="Round context is unavailable." onRetry={() => roundsQuery.refetch()} /> : null}
-
-            {mode === "advanced" ? (
-              <m.div
-                key="advanced-mode"
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.3, ease: EASE_OUT }}
-              >
-                <AdvancedStandingsView key={seasonCode} seasonCode={seasonCode} shortNames={shortNames} />
-              </m.div>
-            ) : mode === "race" ? (
-              displayedGroups.map((group, index) => (
-                <section key={`${seasonCode}-${phaseCode}-${groupName ?? "all"}-${group.name}`} aria-label={grouped ? groupLabel(group.name) : undefined} className="flex min-w-0 flex-col gap-4">
-                  {grouped ? <h2 className="panel-title">{groupLabel(group.name)}</h2> : null}
-                  {grouped && group.name === null ? <EmptyText>Group assignments are unavailable for these clubs.</EmptyText> : (
-                    <RaceView
-                      seasonCode={seasonCode}
-                      phaseCode={phaseCode}
-                      latestRound={round}
-                      latestStandings={group.standings}
-                      shortNames={shortNames}
-                      abbreviatedNames={abbreviatedNames}
-                      tiers={grouped ? groupTiers : tiers}
-                      groupName={grouped ? group.name : undefined}
-                      tierLabels={grouped ? groupTierLabels : undefined}
-                      stageName={grouped ? stage?.name ?? phaseCode : undefined}
-                      showContext={index === 0}
-                    />
-                  )}
-                </section>
-              ))
-            ) : (
-              <m.div
-                key="table-mode"
-                className="flex flex-col gap-4"
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.3, ease: EASE_OUT }}
-              >
-                {/* Below sm the four views and the three breakdowns are one list in one select (the view tabs were already hidden
-                    whenever a breakdown was chosen, so they never applied together). */}
-                <ViewSelect
-                  className="sm:hidden"
-                  label="View"
-                  value={breakdown === "overview" ? view : breakdown}
-                  options={PHONE_VIEW_OPTIONS}
-                  onChange={(key) => {
-                    if (VIEW_TABS.some((tab) => tab.key === key)) {
-                      setBreakdown("overview");
-                      setView(key);
-                    } else {
-                      setBreakdown(key);
-                    }
-                  }}
+            {table && stats.isError && (
+              <AsyncState compact status="error" message="Advanced figures are unavailable." onRetry={() => stats.refetch()} />
+            )}
+            {table && race.isError && (
+              <AsyncState compact status="error" message="Round changes are unavailable." onRetry={() => race.refetch()} />
+            )}
+            {failed ? (
+              <>
+                <AsyncState
+                  status="error"
+                  message={advanced ? "Could not load advanced standings." : "Could not load standings race."}
+                  onRetry={() => failed.refetch()}
                 />
-                <div className="hidden flex-wrap items-center gap-3 sm:flex">
-                  {breakdown === "overview" ? (
-                    <TabStrip
-                      ariaLabel="Standings view"
-                      panelId="standings-panel"
-                      activeKey={view}
-                      onChange={setView}
-                      className="w-fit"
-                      tabs={VIEW_TABS}
-                    />
-                  ) : null}
-                  <label className="ms-2 flex items-center gap-2 text-xs text-base-content/70">
-                    Breakdown
-                    <select
-                      className="select select-sm select-bordered"
-                      value={breakdown}
-                      onChange={(event) => setBreakdown(event.target.value)}
-                    >
-                      {BREAKDOWN_TABS.map((tab) => (
-                        <option key={tab.key} value={tab.key}>
-                          {tab.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
-
-                <m.div key={breakdown} className="flex flex-col gap-6" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.25 }}>
-                {displayedGroups.map((group) => {
-                  if (grouped && group.name === null) return <section key="unavailable" aria-label="Group unavailable"><h2 className="panel-title">Group unavailable</h2><EmptyText>Group assignments are unavailable for {group.standings.length} clubs.</EmptyText></section>;
-                  const clubs = new Set(group.standings.map((row) => row.clubCode));
-                  const scopedNet = grouped ? { ...netQuery, data: { ...netQuery.data, standings: (netQuery.data?.standings ?? []).filter((row) => clubs.has(row.clubCode)) } } : netQuery;
-                  const rows = grouped ? group.standings.map((row) => ({ ...row, bestSixth: Boolean(finalGroupSnapshot && crossQualifiers.has(row.clubCode)), basic: row.basic ? { ...row.basic, qualified: Boolean(finalGroupSnapshot && (crossQualifiers.has(row.clubCode) || groupTiers?.some((tier) => row.basic.position >= tier.from && row.basic.position <= tier.to))) } : null })) : standings;
+                {advanced && (selectedRound || scope !== phaseCode) && (
+                  <button className="link link-primary" onClick={() => change({ scope: null, round: null })}>
+                    Return to latest round
+                  </button>
+                )}
+              </>
+            ) : pending ? (
+              <AsyncState
+                status="loading"
+                label="Loading standings"
+                skeleton={
+                  advanced ? <AdvancedStandingsSkeleton /> : table ? <StandingsBodySkeleton showControls={false} /> : <RaceSkeleton />
+                }
+              />
+            ) : advanced ? (
+              <AdvancedStandingsView
+                compact={compact}
+                section={section}
+                select={selectSection}
+                year={seasonCode}
+                p={p}
+                change={change}
+                teams={teams}
+                grouped={grouped}
+                stats={stats.data}
+                round={scopeRound(stats.data.round)}
+              />
+            ) : (
+              displayedGroups.map(({ name }, index) => {
+                if (grouped && !name)
                   return (
-                    <section key={group.name ?? "ungrouped"} aria-label={grouped ? groupLabel(group.name) : undefined} className="flex min-w-0 flex-col gap-4">
-                      {grouped ? <>
-                        <h2 className="panel-title">{groupLabel(group.name)}</h2>
-                        <StandingsKpiStrip seasonCode={seasonCode} phaseCode={phaseCode} round={round} previousRound={previousRound} standings={group.standings} netQuery={scopedNet} tiers={groupTiers} cutoffLabel={`${destination} cutoff`} />
-                      </> : null}
-                      <StandingsTable
-                        standings={rows}
-                        seasonCode={seasonCode}
-                        view={view}
-                        splitByClub={splitByClub}
-                        showTiers={grouped || phaseCode === "RS"}
-                        showQualification={Boolean(format) && format.status !== "cancelled" && (!grouped || Boolean(finalGroupSnapshot && groupTiers))}
-                        tiers={grouped ? groupTiers : tiers}
-                        tierLabels={grouped ? groupTierLabels : undefined}
-                        netByClub={netByClub}
-                        shortNames={shortNames}
-                        resultsQuery={resultsQuery}
-                        resultsByClub={resultsByClub(resultsQuery.data)}
-                        gameFlowQuery={gameFlowQuery}
-                        breakdown={breakdown}
-                      />
+                    <section key="missing">
+                      <h2>Group unavailable</h2>
+                      <EmptyText>Group assignments are unavailable for these clubs.</EmptyText>
                     </section>
                   );
-                })}
-                </m.div>
-              </m.div>
+                const rows = groupRows(allRows, name, table && Object.hasOwn(views, view) && view !== "overall");
+                const sorted = [...rows].sort((a, b) => a.basic.position - b.basic.position);
+                const args = {
+                  year: seasonCode,
+                  phase: phaseCode,
+                  rows,
+                  sorted,
+                  lines,
+                  title,
+                  teams,
+                  p,
+                  change,
+                  group: name,
+                  rounds,
+                  stageRound,
+                };
+                return (
+                  <section
+                    key={[seasonCode, phaseCode, groupName, name].join("-")}
+                    aria-label={grouped ? groupLabel(name) : undefined}
+                    className="min-w-0"
+                  >
+                    {grouped && <h2 className="mb-3">{groupLabel(name)}</h2>}
+                    {!rows.length ? (
+                      <EmptyText>No positions available.</EmptyText>
+                    ) : table ? (
+                      <StandingsTable
+                        {...args}
+                        view={view}
+                        showQualification={showQualification}
+                        destination={grouped ? destination : "Direct playoffs"}
+                      />
+                    ) : (
+                      <RaceView
+                        {...args}
+                        scheduled={scheduled}
+                        stageName={grouped ? stageLabel : null}
+                        local={grouped && !groupName}
+                        showContext={index === 0}
+                      />
+                    )}
+                  </section>
+                );
+              })
             )}
           </div>
         )}

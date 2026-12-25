@@ -1,4 +1,4 @@
-import { SkeletonBlock, SkeletonChip, SkeletonLines, SkeletonPageHeader, SkeletonRankedRows, SkeletonTabs } from "../lib/Skeleton";
+import { SkeletonBlock, SkeletonPageHeader, SkeletonRankedRows, SkeletonTabs } from "../lib/Skeleton";
 
 // Standings' skeletons, shared by each view (while its data loads) and the whole page (while its code or its phases load), so
 // the two always match. This file imports none of the page's code, so the page skeleton stays out of its bundle.
@@ -18,19 +18,17 @@ export function StandingsTableSkeleton({ columns = 8 }) {
   );
 }
 
-// What the standings panel holds while the standings load: the KPI strip, the display tabs, the view switch and the table.
-export function StandingsBodySkeleton() {
+export function StandingsBodySkeleton({ showControls = true }) {
   return (
     <div aria-hidden="true" className="flex flex-col gap-4">
-      <div className="skeleton h-11 sm:hidden" />
-      <div className="max-sm:hidden">
-        <div className="kpi-strip kpi-strip-5">
-          {Array.from({ length: 5 }, (_, index) => <SkeletonChip key={index} />)}
+      {showControls && <SkeletonTabs className="w-full sm:w-96" />}
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_18rem]">
+        <StandingsTableSkeleton />
+        <div className="grid grid-cols-2 gap-3 max-xl:row-start-1 xl:grid-cols-1">
+          <SkeletonBlock className="h-36" />
+          <SkeletonBlock className="h-36" />
         </div>
       </div>
-      <SkeletonTabs className="w-56" />
-      <SkeletonTabs className="w-full sm:w-96" />
-      <StandingsTableSkeleton />
     </div>
   );
 }
@@ -46,13 +44,11 @@ export function AdvancedStandingsSkeleton() {
   );
 }
 
-// The Race display: the four insight cards, the playback bar, then the chart beside the round's table from lg.
+// The Race display: the playback bar and selectors, then the chart beside the round's table from lg.
 export function RaceSkeleton() {
   return (
     <div aria-hidden="true" className="flex flex-col gap-3">
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        {Array.from({ length: 4 }, (_, index) => <SkeletonBlock key={index} className="h-24" />)}
-      </div>
+      <SkeletonBlock className="h-16" />
       <SkeletonTabs className="w-full" />
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_22rem] xl:grid-cols-[2fr_1fr]">
         <SkeletonBlock className="h-112" />
@@ -60,16 +56,6 @@ export function RaceSkeleton() {
           <SkeletonRankedRows rows={CLUBS} columns={2} rowClassName="h-[1.3rem]" />
         </div>
       </div>
-    </div>
-  );
-}
-
-// A breakdown (winning margins, ahead/behind): its legend over a table of the clubs.
-export function BreakdownSkeleton() {
-  return (
-    <div aria-hidden="true" className="flex flex-col gap-3">
-      <SkeletonLines lines={2} />
-      <StandingsTableSkeleton columns={6} />
     </div>
   );
 }

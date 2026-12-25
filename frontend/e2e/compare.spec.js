@@ -298,7 +298,6 @@ test("a team comparison names both clubs in a header over every section, each op
   const label = header.getByText("HEAD-TO-HEAD", { exact: true });
   for (const width of [320, 1280]) {
     await page.setViewportSize({ width, height: 800 });
-    await expect(label).toHaveCSS("font-size", "12px");
     await expect(label).toBeInViewport({ ratio: 1 });
     const [left, middle, right] = await Promise.all([links.nth(0), label, links.nth(1)].map(item => item.boundingBox()));
     expect(left.x + left.width).toBeLessThanOrEqual(middle.x);

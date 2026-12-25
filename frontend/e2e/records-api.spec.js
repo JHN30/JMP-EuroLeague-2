@@ -18,82 +18,34 @@ const TRADITIONAL = [
   ["freeThrowsMade", "Free throws made"],
   ["pir", "PIR"],
 ];
-// An advanced entry is key, label, format, whether lower is better, the minimum number of games a season rating needs (two thirds of a
-// 34-game regular season; the server leaves out players and clubs with fewer), and the minutes or shots it also needs, as the answer
-// words them.
 const MIN_SEASON_GAMES = 23;
-const ORTG = ["offensiveRating", "Offensive rating", "decimal"];
-const DRTG = ["defensiveRating", "Defensive rating", "decimal", true];
-const NET = ["netRating", "Net rating", "signed"];
-const PACE = ["pace", "Pace", "decimal"];
-const EFG = ["effectiveFieldGoalPct", "Effective FG%", "percent"];
-const TS = ["trueShootingPct", "True shooting %", "percent"];
-const TEAM_SEASON = [
-  ORTG,
-  DRTG,
-  NET,
-  ["adjustedOffensiveRating", "Adjusted offensive rating", "decimal"],
-  ["adjustedDefensiveRating", "Adjusted defensive rating", "decimal", true],
-  ["adjustedNetRating", "Adjusted net rating", "signed"],
-  ["marginOfVictory", "Margin of victory", "signed"],
-  ["srs", "Simple rating (SRS)", "signed"],
-  PACE,
-  EFG,
-  ["opponentEffectiveFieldGoalPct", "Opponents' eFG%", "percent", true],
-  TS,
-  ["turnoverPct", "Turnover %", "percent", true],
-  ["offensiveReboundPct", "Offensive rebound %", "percent"],
-  ["defensiveReboundPct", "Defensive rebound %", "percent"],
-  ["assistRatio", "Assist ratio", "percent"],
-].map(([key, label, format, lower]) => [key, label, format, lower, MIN_SEASON_GAMES]);
-const MINUTES = "10+ minutes a game";
-const SHOOTING = "10+ minutes and 5+ field goal attempts a game";
-const PLAYER_SEASON = [
-  ["per", "PER", "decimal"],
-  ["winShares", "Win Shares", "decimal"],
-  ["offensiveWinShares", "Offensive Win Shares", "decimal"],
-  ["defensiveWinShares", "Defensive Win Shares", "decimal"],
-  ["winSharesPer40", "Win Shares / 40", "decimal3", false, MIN_SEASON_GAMES, MINUTES],
-  ["trueShootingPct", "True shooting %", "percent", false, MIN_SEASON_GAMES, SHOOTING],
-  ["effectiveFieldGoalPct", "Effective FG%", "percent", false, MIN_SEASON_GAMES, SHOOTING],
-  ["usagePct", "Usage %", "percent", false, MIN_SEASON_GAMES, MINUTES],
-  ["assistPct", "Assist %", "percent", false, MIN_SEASON_GAMES, MINUTES],
-  ["reboundPct", "Rebound %", "percent", false, MIN_SEASON_GAMES, MINUTES],
-  ["stealPct", "Steal %", "percent", false, MIN_SEASON_GAMES, MINUTES],
-  ["blockPct", "Block %", "percent", false, MIN_SEASON_GAMES, MINUTES],
-  ["gameScoreAverage", "Game Score average", "decimal", false, MIN_SEASON_GAMES, MINUTES],
-  ["pie", "PIE", "percent", false, MIN_SEASON_GAMES, MINUTES],
-].map(([key, label, format, lower, minGames = MIN_SEASON_GAMES, volume]) => [key, label, format, lower, minGames, volume]);
+// records-layout.spec.js covers the full catalogue. These samples exercise the distinct ranking rules.
+const points = { key: "pointsScored", label: "Points", group: "traditional", format: "count" };
 const KINDS = {
-  "player-seasons": { advanced: PLAYER_SEASON, players: true },
-  "single-games": { advanced: [["gameScore", "Game Score", "decimal"], ["gamePer", "Game PER", "decimal", false, undefined, "10+ minutes in the game"]], players: true },
-  "team-seasons": { advanced: TEAM_SEASON, players: false },
-  "team-games": { advanced: [ORTG, DRTG, NET, PACE, EFG, TS], players: false },
+  "player-seasons": [
+    points,
+    { key: "per", label: "PER", group: "advanced", format: "decimal", minGames: MIN_SEASON_GAMES },
+    { key: "trueShootingPct", label: "True shooting %", group: "advanced", format: "percent",
+      minGames: MIN_SEASON_GAMES, volume: "10+ minutes and 5+ field goal attempts a game" },
+  ],
+  "single-games": [points, { key: "gameScore", label: "Game Score", group: "advanced", format: "decimal" }],
+  "team-seasons": [
+    points,
+    { key: "defensiveRating", label: "Defensive rating", group: "advanced", format: "decimal", lowerIsBetter: true, minGames: MIN_SEASON_GAMES },
+  ],
+  "team-games": [{ key: "netRating", label: "Net rating", group: "advanced", format: "signed" }],
 };
 
 const records = (request, kind, metric) => request.get(`${API}/seasons/${SEASON}/records/${kind}${metric === undefined ? "" : `?metric=${metric}`}`);
 const isPicture = (value) => value === null || (typeof value === "string" && value.length > 0);
 
-test("the backend reads the local database", async ({ request }) => {
+test.beforeAll(async ({ request }) => {
   const health = await (await request.get(`${API}/health`)).json();
   expect(health.target).toBe("local");
 });
 
-// One traditional and the distinct advanced shapes (rate with a volume minimum, lower-is-better, signed) of each kind; the sweep in
-// records-layout.spec.js checks every metric the page offers.
-const SAMPLED = {
-  "player-seasons": ["pointsScored", "per", "trueShootingPct"],
-  "single-games": ["pointsScored", "gameScore"],
-  "team-seasons": ["pointsScored", "defensiveRating"],
-  "team-games": ["netRating"],
-};
-
-for (const [kind, info] of Object.entries(KINDS)) {
-  const metrics = [
-    ...TRADITIONAL.map(([key, label]) => ({ key, label, group: "traditional", format: "count", lowerIsBetter: false })),
-    ...info.advanced.map(([key, label, format, lower, minGames, volume]) => ({ key, label, group: "advanced", format, lowerIsBetter: lower ?? false, minGames, volume })),
-  ];
-  for (const metric of metrics.filter((entry) => SAMPLED[kind].includes(entry.key))) {
+for (const [kind, metrics] of Object.entries(KINDS)) {
+  for (const metric of metrics) {
     test(`${kind}: ${metric.key} is the best 50, best first, with its label, group, format, direction and pictures`, async ({ request }) => {
       const response = await records(request, kind, metric.key);
       expect(response.status()).toBe(200);
@@ -102,7 +54,7 @@ for (const [kind, info] of Object.entries(KINDS)) {
       expect(body.label).toBe(metric.label);
       expect(body.group).toBe(metric.group);
       expect(body.format).toBe(metric.format);
-      expect(body.lowerIsBetter).toBe(metric.lowerIsBetter);
+      expect(body.lowerIsBetter).toBe(metric.lowerIsBetter ?? false);
       expect(body.volume).toBe(metric.volume ?? null);
       // Every comparison below runs in the metric's direction: `better(a, b)` is how far a is ahead of b.
       const better = (a, b) => (metric.lowerIsBetter ? b - a : a - b);
@@ -126,7 +78,7 @@ for (const [kind, info] of Object.entries(KINDS)) {
         previous = row.numericValue;
         // A picture is a URL or null, never an empty string, and every row says which.
         expect("clubImageUrl" in row && isPicture(row.clubImageUrl), "clubImageUrl").toBe(true);
-        if (info.players) expect("playerImageUrl" in row && isPicture(row.playerImageUrl), "playerImageUrl").toBe(true);
+        if (kind === "player-seasons" || kind === "single-games") expect("playerImageUrl" in row && isPicture(row.playerImageUrl), "playerImageUrl").toBe(true);
         else expect("playerImageUrl" in row).toBe(false);
         if (kind === "team-games") {
           expect(typeof row.gameCode).toBe("number");
@@ -150,31 +102,27 @@ for (const [kind, info] of Object.entries(KINDS)) {
   }
 }
 
-// Per game: the season records of the traditional metrics, for players and clubs with two thirds of the season's regular-season games (each row says its games
-// and that minimum).
-for (const kind of ["player-seasons"]) {
-  test(`${kind}: every traditional metric per game is the best 50 of the averages, with its games and minimum`, async ({ request }) => {
-    test.setTimeout(120_000);
-    for (const [key, label] of TRADITIONAL) {
-      const response = await request.get(`${API}/seasons/${SEASON}/records/${kind}?metric=${key}&per=game`);
-      expect(response.status(), key).toBe(200);
-      const body = await response.json();
-      expect(body.per, key).toBe("game");
-      expect(body.label, key).toBe(`${label} per game`);
-      expect(body.minGames, key).toBe(MIN_SEASON_GAMES);
-      expect(body.records.length, key).toBeGreaterThan(0);
-      body.records.forEach((row, index) => {
-        if (index > 0) expect(row.numericValue, key).toBeLessThanOrEqual(body.records[index - 1].numericValue);
-        expect(Number.isInteger(row.minGames) && row.minGames > 0, `${key} ${row.seasonCode} minGames`).toBe(true);
-        expect(row.gamesPlayed, `${key} ${row.seasonCode}`).toBeGreaterThanOrEqual(row.minGames);
-      });
-      const seasonCodes = body.bySeason.map((row) => row.seasonCode);
-      expect(seasonCodes, key).toEqual([...new Set(seasonCodes)].sort());
-      body.progression.slice(1).forEach((row, index) => expect(row.numericValue, key).toBeGreaterThan(body.progression[index].numericValue));
-      expect(body.progression.at(-1).numericValue, key).toBe(body.records[0].numericValue);
-    }
-  });
-}
+test("traditional player averages are ranked among qualified players", async ({ request }) => {
+  test.setTimeout(120_000);
+  for (const [key, label] of TRADITIONAL) {
+    const response = await request.get(`${API}/seasons/${SEASON}/records/player-seasons?metric=${key}&per=game`);
+    expect(response.status(), key).toBe(200);
+    const body = await response.json();
+    expect(body.per, key).toBe("game");
+    expect(body.label, key).toBe(`${label} per game`);
+    expect(body.minGames, key).toBe(MIN_SEASON_GAMES);
+    expect(body.records.length, key).toBeGreaterThan(0);
+    body.records.forEach((row, index) => {
+      if (index > 0) expect(row.numericValue, key).toBeLessThanOrEqual(body.records[index - 1].numericValue);
+      expect(Number.isInteger(row.minGames) && row.minGames > 0, `${key} ${row.seasonCode} minGames`).toBe(true);
+      expect(row.gamesPlayed, `${key} ${row.seasonCode}`).toBeGreaterThanOrEqual(row.minGames);
+    });
+    const seasonCodes = body.bySeason.map((row) => row.seasonCode);
+    expect(seasonCodes, key).toEqual([...new Set(seasonCodes)].sort());
+    body.progression.slice(1).forEach((row, index) => expect(row.numericValue, key).toBeGreaterThan(body.progression[index].numericValue));
+    expect(body.progression.at(-1).numericValue, key).toBe(body.records[0].numericValue);
+  }
+});
 
 // A season's minimum is two thirds of a club's regular-season games, rounded up: the group stage and the Top 16 where there was one (10 and 6 games in 2011-12),
 // never the postseason, and the whole schedule of the season being played (38 games in 2026-27). A row's games are its regular-season games.

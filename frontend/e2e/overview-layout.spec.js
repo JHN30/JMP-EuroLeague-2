@@ -6,18 +6,12 @@ test.beforeEach(async ({ page }) => { await mockLayoutImages(page); });
 // The live season shows the hero cards; a finished season (2025) shows the Road to the title and a second leaders group.
 const FINISHED = "2025";
 
-async function openOverview(page, season, { summary = true } = {}) {
+async function openOverview(page, season) {
   await page.setViewportSize({ width: 1280, height: HEIGHT });
   const live = await seasonSlug(page);
   await page.goto(`/${season ?? live}/overview`);
-  // The summary panels wait for every played game to be paged in, which is slow under parallel workers; the leaders panel
-  // loads on its own, so the tests that only look at it do not wait for the summary.
-  if (summary) {
-    await expect(page.getByRole("heading", { name: "Defining games" })).toBeVisible({ timeout: 30_000 });
-    await expect(page.locator(".loading, [aria-busy=\"true\"]")).toHaveCount(0, { timeout: 15_000 });
-  } else {
-    await expect(page.getByRole("group", { name: /leaders$/ }).first().getByRole("link")).toHaveCount(6, { timeout: 15_000 });
-  }
+  await expect(page.getByRole("heading", { name: "Defining games" })).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator(".loading, [aria-busy=\"true\"]")).toHaveCount(0, { timeout: 15_000 });
 }
 
 const panel = (page, title) => page.locator(".panel", { has: page.getByRole("heading", { name: title }) });

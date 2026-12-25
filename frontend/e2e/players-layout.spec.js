@@ -7,15 +7,6 @@ test.beforeEach(async ({ page }) => { await mockLayoutImages(page); });
 const API = "http://localhost:3000/api/seasons";
 const PAGE_SIZE = 60;
 
-async function liveSeason(page) {
-  await page.setViewportSize({ width: 1280, height: HEIGHT });
-  const slug = await seasonSlug(page);
-  const { seasons } = await (await page.request.get(API)).json();
-  const code = seasons.map((season) => season.seasonCode).find((seasonCode) => seasonCode.endsWith(slug));
-  const { players } = await (await page.request.get(`${API}/${code}/players?limit=${PAGE_SIZE}&offset=0`)).json();
-  return { slug, players };
-}
-
 const cards = (page) => page.locator("main ul > li > a");
 
 const PATTERN = /\/api\/seasons\/[^/]+\/players(\?|$)/;
@@ -39,7 +30,7 @@ const player = (personKey, overrides = {}) => ({
 });
 
 test("a missing club, number or height is left out of the card, and the body line shows height, weight and age", async ({ page }) => {
-  const { slug } = await liveSeason(page);
+  const slug = await seasonSlug(page);
   const players = [
     player("P1", { name: "LARENTZAKIS-PAPADOPOULOS, KONSTANTINOS", clubName: "Panathinaikos AKTOR Athens", clubTvCode: "PAO", positionName: "Point Guard / Shooting Guard" }),
     player("P2", { clubCode: null, clubName: null, clubTvCode: null, dorsal: null, heightCm: null, weightKg: null, birthDate: null }),
@@ -83,15 +74,16 @@ async function pagedList(page, { total = 200, heldOffset = null } = {}) {
 }
 
 test("while the next page loads the first page's cards and range stay and the buttons wait, so a second click cannot skip a page", async ({ page }) => {
-  const { slug } = await liveSeason(page);
+  const slug = await seasonSlug(page);
   const { calls, release } = await pagedList(page, { heldOffset: PAGE_SIZE });
   await page.goto(`/${slug}/players`);
   await expect(cards(page)).toHaveCount(PAGE_SIZE, { timeout: 30_000 });
+  expect(calls.at(-1)).toMatchObject({ limit: String(PAGE_SIZE), offset: "0" });
   const next = page.getByRole("button", { name: "Next page" });
   const previous = page.getByRole("button", { name: "Previous page" });
 
   await next.click();
-  await expect.poll(() => calls.some((call) => call.offset === String(PAGE_SIZE))).toBe(true);
+  await expect.poll(() => calls.at(-1)).toMatchObject({ limit: String(PAGE_SIZE), offset: String(PAGE_SIZE) });
   await expect(page.getByText(/^Showing 1-60 of 200 players/)).toBeVisible();
   await expect(cards(page).first()).toContainText("P0");
   await expect(next).toBeDisabled();
@@ -108,7 +100,7 @@ test("while the next page loads the first page's cards and range stay and the bu
 });
 
 test("a search typed while a page loads starts at the first page and the buttons wait for the typing to pause", async ({ page }) => {
-  const { slug } = await liveSeason(page);
+  const slug = await seasonSlug(page);
   const { calls, release } = await pagedList(page, { heldOffset: PAGE_SIZE });
   await page.goto(`/${slug}/players`);
   await expect(cards(page)).toHaveCount(PAGE_SIZE, { timeout: 30_000 });
@@ -127,7 +119,7 @@ test("a search typed while a page loads starts at the first page and the buttons
 });
 
 test("a later page that comes back empty offers a way back to the players that are left", async ({ page }) => {
-  const { slug } = await liveSeason(page);
+  const slug = await seasonSlug(page);
   const { calls, release, state } = await pagedList(page);
   await page.goto(`/${slug}/players`);
   await expect(cards(page)).toHaveCount(PAGE_SIZE, { timeout: 30_000 });
@@ -162,7 +154,7 @@ test("a later page that comes back empty offers a way back to the players that a
 // ---- Club and position filters ----
 
 test("the club and position filters ask for what they say, combine with the search and go back to the first page", async ({ page }) => {
-  const { slug } = await liveSeason(page);
+  const slug = await seasonSlug(page);
   const calls = [];
   await page.route(PATTERN, (route) => {
     const params = new URL(route.request().url()).searchParams;
@@ -206,10 +198,7 @@ test("the club and position filters ask for what they say, combine with the sear
 
 test("the players endpoint filters by club and position and refuses a bad filter", async ({ page }) => {
   const { seasons } = await (await page.request.get(API)).json();
-  const slug = await (async () => {
-    await page.setViewportSize({ width: 1280, height: HEIGHT });
-    return seasonSlug(page);
-  })();
+  const slug = await seasonSlug(page);
   const code = seasons.map((season) => season.seasonCode).find((seasonCode) => seasonCode.endsWith(slug));
   const { players } = await (await page.request.get(`${API}/${code}/players?limit=100`)).json();
   const clubCode = players.find((entry) => entry.clubCode)?.clubCode;
@@ -231,7 +220,7 @@ test("the players endpoint filters by club and position and refuses a bad filter
 });
 
 test("Back restores the player search, filters and second page", async ({ page }) => {
-  const { slug } = await liveSeason(page);
+  const slug = await seasonSlug(page);
   await pagedList(page);
   await page.goto(`/${slug}/players`);
   const club = page.getByLabel("Club", { exact: true });

@@ -2,12 +2,6 @@ import { expect } from "@playwright/test";
 
 export const SEASON = "2025";
 
-// A stored "Surname, Given" as the box score shows it: "Given Surname".
-export function shownName(personName) {
-  const [last, first = ""] = personName.split(",").map((part) => part.trim());
-  return `${first} ${last}`.trim();
-}
-
 export function player(side, personKey, personName, overrides) {
   return {
     side,
@@ -116,10 +110,10 @@ export const BOX_SCORE = {
 };
 
 // The advanced response for a game without advanced rows (the default, so older tests keep their PIR best player).
-export const NO_ADVANCED = { available: false, scope: "all", round: 2, minSeasonMinutes: 20, teams: [], players: [] };
+const NO_ADVANCED = { available: false, scope: "all", round: 2, minSeasonMinutes: 20, teams: [], players: [] };
 
 // The team-flow response for a game without those tables (the default, so older tests see no extra rows).
-export const NO_TEAM_FLOW = { available: false, teams: [] };
+const NO_TEAM_FLOW = { available: false, teams: [] };
 
 // One field-goal attempt for the Shooting tab. `club` is "A" (local) or "B" (road); coordinates are centimetres from the
 // hoop, +y toward the half-court line and +x toward the shooter's left (negative x is the shooter's right).
@@ -145,7 +139,7 @@ export function shot(shotOrdinal, club, actionCode, coordX, coordY, overrides = 
 }
 
 // The lineups response for a game without on-court rows (the default, so older tests see the empty states).
-export const NO_LINEUPS = { available: false, gameSeconds: 2400, onCourt: [], units: [] };
+const NO_LINEUPS = { available: false, gameSeconds: 2400, onCourt: [], units: [] };
 
 // Box score for the rotation and lineup tests: five starters per team, a bench player, and (Team A) one player who
 // did not play. `overrides` changes the box-score minutes of A1 and A6 to test reconciliation.
@@ -295,14 +289,12 @@ export const ADVANCED = {
 
 const UNPLAYED_BOX_SCORE = { periodScores: [], teamStats: [], playerStats: [] };
 
-// Mocks every API request the game page makes. Options: `requests` (collects requested paths), `played`,
-// `boxScore`, `boxScoreStatus`, `playByPlay` (response body), `playByPlayStatus` (use 500 to simulate a failure), and
-// `advanced` / `advancedStatus` for the game's advanced stats (default: none available), and `teamFlow` /
-// `teamFlowStatus` for its score flow, shot splits and possessions (default: none available), and `lineups` /
-// `lineupsStatus` for its on-court intervals and five-man units (default: none available), and `shots` /
-// `shotsStatus` for the Shooting tab (an array of `shot(...)` rows, default: none).
 export async function mockGameApi(page, options = {}) {
-  const { requests = [], played = true, boxScore = BOX_SCORE, boxScoreStatus = 200, playByPlay = { events: [] }, playByPlayStatus = 200, advanced = NO_ADVANCED, advancedStatus = 200, teamFlow = NO_TEAM_FLOW, teamFlowStatus = 200, lineups = NO_LINEUPS, lineupsStatus = 200, shots = [], shotsStatus = 200, officials = [], venue = null } = options;
+  const {
+    requests = [], played = true, boxScore = BOX_SCORE, playByPlay = { events: [] },
+    advanced = NO_ADVANCED, teamFlow = NO_TEAM_FLOW, lineups = NO_LINEUPS,
+    shots = [], officials = [], venue = null,
+  } = options;
   await page.route("**/api/**", async (route) => {
     const pathname = new URL(route.request().url()).pathname;
     requests.push(pathname);
@@ -333,30 +325,27 @@ export async function mockGameApi(page, options = {}) {
       return;
     }
     if (pathname === `/api/seasons/${SEASON}/games/1/box-score`) {
-      await route.fulfill({
-        status: boxScoreStatus,
-        json: boxScoreStatus !== 200 ? { error: "Mocked failure" } : played ? boxScore : UNPLAYED_BOX_SCORE,
-      });
+      await route.fulfill({ json: played ? boxScore : UNPLAYED_BOX_SCORE });
       return;
     }
     if (pathname === `/api/seasons/${SEASON}/games/1/advanced`) {
-      await route.fulfill({ status: advancedStatus, json: advancedStatus === 200 ? advanced : { error: "Mocked failure" } });
+      await route.fulfill({ json: advanced });
       return;
     }
     if (pathname === `/api/seasons/${SEASON}/games/1/team-flow`) {
-      await route.fulfill({ status: teamFlowStatus, json: teamFlowStatus === 200 ? teamFlow : { error: "Mocked failure" } });
+      await route.fulfill({ json: teamFlow });
       return;
     }
     if (pathname === `/api/seasons/${SEASON}/games/1/shots`) {
-      await route.fulfill({ status: shotsStatus, json: shotsStatus === 200 ? { shots } : { error: "Mocked failure" } });
+      await route.fulfill({ json: { shots } });
       return;
     }
     if (pathname === `/api/seasons/${SEASON}/games/1/lineups`) {
-      await route.fulfill({ status: lineupsStatus, json: lineupsStatus === 200 ? lineups : { error: "Mocked failure" } });
+      await route.fulfill({ json: lineups });
       return;
     }
     if (pathname === `/api/seasons/${SEASON}/games/1/play-by-play`) {
-      await route.fulfill({ status: playByPlayStatus, json: playByPlayStatus === 200 ? playByPlay : { error: "Mocked failure" } });
+      await route.fulfill({ json: playByPlay });
       return;
     }
     await route.fulfill({ status: 404, json: { error: "Unexpected test request" } });

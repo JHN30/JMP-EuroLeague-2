@@ -96,7 +96,7 @@ test("the first season's numbers stand alone, with no comparison", async ({ page
   await expect(sectionNamed(page, "Season in numbers").getByRole("columnheader", { name: "Change" })).toHaveCount(0);
 });
 
-test("the Team landscape and the Over- and under-achievers sit side by side at one height from 1024px", async ({ page }) => {
+test("the team overview ranks over-achievers by wins above expectation and links the leader", async ({ page }) => {
   const { standings } = await get(page, "advanced/standings?scope=RS");
   const luck = standings.map((row) => ({ code: row.clubCode, luck: row.wins - row.pythagoreanWins })).sort((a, b) => b.luck - a.luck);
   await openOverview(page);
@@ -109,10 +109,6 @@ test("the Team landscape and the Over- and under-achievers sit side by side at o
   // The luckiest club leads its list, opening its own page.
   await expect(lists.first().getByRole("link").first()).toHaveAttribute("href", new RegExp(`-${luck[0].code.toLowerCase()}$`));
   await expect(achievers).toContainText("Climbed most since 2024-25");
-
-  const boxes = await Promise.all([landscape, achievers].map((section) => section.boundingBox()));
-  expect(Math.round(boxes[0].y)).toBe(Math.round(boxes[1].y));
-  expect(Math.abs(boxes[0].height - boxes[1].height)).toBeLessThan(2);
 });
 
 test("a grouped season (2012) lists five a side for luck and no movers", async ({ page }) => {

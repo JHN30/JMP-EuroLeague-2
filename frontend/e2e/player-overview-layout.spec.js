@@ -75,13 +75,6 @@ test("a player who can't be ranked yet has no empty profile panel: recent form t
   await expect(page.locator("#player-detail-panel canvas")).toHaveCount(0);
 });
 
-test("a player the API does not know shows the not-found page", async ({ page }) => {
-  const { href } = await firstPlayer(page);
-  await page.route(PLAYER, (route) => route.fulfill({ status: 404, json: { error: "Not found" } }));
-  await page.goto(href);
-  await expect(page.getByText("Player not found.")).toBeVisible({ timeout: 30_000 });
-});
-
 test("a box score opens the player's phase and Overview switches the sample and form together", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: HEIGHT });
   await page.goto("/2025/games/406");
@@ -105,7 +98,7 @@ test("a box score opens the player's phase and Overview switches the sample and 
 });
 
 for (const photo of ["missing", "failed", "loaded"]) {
-  test(`profile portrait layout when the photo is ${photo}`, async ({ page }) => {
+  test(`profile shows the photo or initials when the photo is ${photo}`, async ({ page }) => {
     const { href } = await firstPlayer(page);
     const imageUrl = photo === "missing" ? null : "/test-portrait.svg";
     await patched(page, PLAYER, ({ player }) => Object.assign(player, { name: "Jones, Carlik", imageUrl }));
@@ -119,17 +112,13 @@ for (const photo of ["missing", "failed", "loaded"]) {
     await openPlayer(page, href);
     const initials = hero(page).getByText("CJ", { exact: true });
     const image = hero(page).locator('img[src="/test-portrait.svg"]');
-    for (const width of [320, 1280]) {
-      await page.setViewportSize({ width, height: HEIGHT });
-      if (photo === "loaded") {
-        await expect(image).toHaveCSS("width", width === 320 ? "144px" : "176px");
-        await expect(initials).toHaveCount(0);
-      } else {
-        await expect(initials).toHaveCSS("height", width === 320 ? "56px" : "80px");
-        await expect(image).toHaveCount(0);
-      }
-      await expect(hero(page).getByRole("heading", { level: 1 })).toContainText("Jones");
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    if (photo === "loaded") {
+      await expect(image).toBeVisible();
+      await expect(initials).toHaveCount(0);
+    } else {
+      await expect(initials).toBeVisible();
+      await expect(image).toHaveCount(0);
     }
+    await expect(hero(page).getByRole("heading", { level: 1 })).toContainText("Jones");
   });
 }

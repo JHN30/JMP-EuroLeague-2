@@ -21,11 +21,12 @@ function row(page, group, label) {
     .filter({ has: page.locator("div.text-center").filter({ hasText: name }) });
 }
 
-test("the values both teams share are chips in the summary strip", async ({ page }) => {
+test("the game summary shows shared totals and extra chances", async ({ page }) => {
   await openComparison(page);
 
   const strip = page.locator("dl[aria-label='The game in numbers']");
   await expect(strip).toBeVisible();
+  await expect(page.getByTestId("extra-chances")).toContainText("A +4 extra chances");
   for (const [label, value] of [["Pace", "70.0"], ["Possessions", "70.0"], ["Lead changes", "5"], ["Ties", "5"], ["Time tied", "3:31 (9%)"], ["Clutch time", "1:30"]]) {
     await expect(strip.locator("div", { has: page.locator("dt").filter({ hasText: new RegExp(`^${escape(label)}`) }) }).locator("dd")).toHaveText(value);
   }
@@ -43,17 +44,6 @@ test("highlighted chips and bar values contrast with their tint in both themes",
     for (const value of [chip, barValue]) {
       expect(await value.evaluate(textContrast), theme).toBeGreaterThanOrEqual(4.5);
     }
-  }
-});
-
-test("lower-is-better notes fit the metric column on phones and desktop", async ({ page }) => {
-  await openComparison(page);
-  const hint = row(page, "Ball and defense", "Turnovers").getByText("Lower is better", { exact: true });
-  for (const width of [320, 1280]) {
-    await page.setViewportSize({ width, height: 800 });
-    await expect(hint).toHaveCSS("font-size", "12px");
-    await expect(hint).toHaveCSS("text-transform", "none");
-    expect(await hint.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   }
 });
 
@@ -104,12 +94,6 @@ test("the points mix splits each team's points into twos, threes and free throws
   for (const part of ["2s 40 (51%)", "3s 30 (38%)", "FT 9 (11%)", "2s 36 (60%)", "3s 18 (30%)", "FT 6 (10%)"]) {
     await expect(mix.getByText(part)).toBeVisible();
   }
-});
-
-test("extra chances is one line for the game", async ({ page }) => {
-  await openComparison(page);
-  // (0 offensive rebounds + 14 turnovers forced) - (10 turnovers + 0 offensive rebounds allowed) for Team A.
-  await expect(page.getByTestId("extra-chances")).toContainText("A +4 extra chances");
 });
 
 test("team turnovers fold into the turnovers row", async ({ page }) => {
@@ -170,7 +154,7 @@ test("a value missing on one side is a dash, and no clutch time leaves clutch po
   await expect(row(page, "Game flow", "Clutch points")).toHaveCount(0);
 });
 
-test("the Overview key stats gain four rows, and keep their own rows when the request fails", async ({ page }) => {
+test("the Overview combines game flow with box score stats", async ({ page }) => {
   await mockGameApi(page, { teamFlow: TEAM_FLOW });
   await page.goto(`/${SEASON}/games/1`);
 

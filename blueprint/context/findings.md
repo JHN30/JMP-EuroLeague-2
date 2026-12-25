@@ -78,3 +78,19 @@
 **Why it matters:** The new modules include unused event grouping, lead, gain, foul and timeout calculations. Project searches found only the definitions of eventRows, biggestLeads, scoreGains, periodFouls and timeoutsLeft. Maintaining a second set of score calculations makes it harder to identify where to fix corrections.
 **Suggested fix:** Remove the unused functions and their private dependencies. The active views already use pbpRows, gameFlow, timeoutsTaken and Header foul totals. No current requirement would be lost.
 **Resolution:** Still open at 03818fb. Searching frontend/src for all five names returned their definitions only.
+
+### F-39 [P2] fixed - Career tests use obsolete season addresses
+
+**File:** frontend/e2e/player-career-layout.spec.js:11
+**Found:** 2026-12-25 by /audit (scope: frontend/e2e, lens: tests)
+**Why it matters:** Three cases use /2025-26/players/ and reach an unavailable season before checking career statistics. LIVE_READINESS.md records the same failures.
+**Suggested fix:** Open the players under /2025/players/ and retain the checks for totals and stage selection.
+**Resolution:** Updated both player addresses. All five career tests passed against the local database, including the three previously blocked cases.
+
+### F-40 [P3] fixed - Duplicate browser scenarios and unused fixtures
+
+**File:** frontend/e2e/all-seasons.spec.js:54, frontend/e2e/support/layout.js:36, frontend/e2e/game-flow-layout.spec.js:9
+**Found:** 2026-12-25 by /audit (scope: frontend/e2e, lens: tests)
+**Why it matters:** Broad page sweeps repeat focused bracket and navigation checks. Unused swipe helpers and a scoring generator for an empty play log obscure which cases run.
+**Suggested fix:** Keep the distinct format, accessibility and data checks in focused tests and remove unused setup and repeated visits.
+**Resolution:** Removed redundant visits, cosmetic checks and unused fixture code. Kept the archive fallback, stage, navigation and pagination assertions in focused cases. The targeted Playwright runs covered 220 distinct tests and passed after correcting the error check for the 404 page.

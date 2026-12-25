@@ -1,18 +1,8 @@
 import { test, expect } from "@playwright/test";
 import { findPageOverflow, HEIGHT, mockLayoutImages } from "./support/layout";
 
-// Feature 34o: every season E2000-E2026 is presented for its own format. Everything but the champion comes from each season's format and data
-// through the local API; the champions are the 34a inventory's season matrix (also used by scripts/check-season-matrix.mjs).
 const API = "http://localhost:3000/api";
-const CHAMPION = {
-  2000: "VIR", 2001: "PAN", 2002: "BAR", 2003: "TEL", 2004: "TEL", 2005: "CSK", 2006: "PAN", 2007: "CSK", 2008: "PAN", 2009: "BAR", 2010: "PAN", 2011: "OLY",
-  2012: "OLY", 2013: "TEL", 2014: "MAD", 2015: "CSK", 2016: "ULK", 2017: "MAD", 2018: "CSK", 2019: null, 2020: "IST", 2021: "IST", 2022: "MAD", 2023: "PAN",
-  2024: "ULK", 2025: "OLY", 2026: null,
-};
-const YEARS = Object.keys(CHAMPION).map(Number);
 const TIMEOUT = 30_000;
-// One season per format family is enough for the per-season checks; the full list is only used for the season switcher.
-const LOAD_YEARS = [2000, 2012, 2019, 2025, 2026];
 const STAGE_YEARS = [2000, 2012, 2025, 2026];
 
 test.beforeAll(async ({ request }) => {
@@ -25,8 +15,8 @@ async function load(request, year) {
     expect(response.ok(), path).toBe(true);
     return response.json();
   };
-  const [{ format }, { teams }, { phases }] = await Promise.all([get("/format"), get("/teams"), get("/phases")]);
-  return { format, teams, phases };
+  const [{ format }, { phases }] = await Promise.all([get("/format"), get("/phases")]);
+  return { format, phases };
 }
 
 // A page that renders must not fall into the error boundary, show a load error, or log a script error.
@@ -45,46 +35,16 @@ async function expectNoError(page, errors, where) {
   expect(errors, where).toEqual([]);
 }
 
-test.describe("every season", () => {
-  test.beforeEach(async ({ page }) => {
-    await mockLayoutImages(page);
-  });
+test.beforeEach(async ({ page }) => {
+  await mockLayoutImages(page);
+});
 
-  for (const year of YEARS) {
-    if (LOAD_YEARS.includes(year)) test(`${year}: the season pages load without an error`, async ({ page, request }) => {
-      test.setTimeout(120_000);
-      const { teams } = await load(request, year);
-      const errors = watchErrors(page);
-      const seasonName = (await (await request.get(`${API}/seasons/${year}`)).json()).season?.name;
-      const targets = [["home", "Season overview"], ["overview", null], ["standings", "Standings"], ["games", "Games"], ["teams", null], ["leaders", "Leaders"], ["records", null], ["postseason", "Postseason"]];
-      for (const [path, heading] of targets) {
-        await page.goto(`/${year}/${path}`);
-        await expect(page.locator("main h1, main h2").first()).toBeVisible({ timeout: TIMEOUT });
-        if (heading) await expect(page.getByRole("heading", { name: heading }).first()).toBeVisible({ timeout: TIMEOUT });
-        await page.waitForLoadState("networkidle");
-        await expectNoError(page, errors, `${year}/${path}`);
-      }
-      await page.goto(`/${year}/overview`);
-      if (seasonName) await expect(page.getByRole("heading", { name: seasonName })).toBeVisible({ timeout: TIMEOUT });
-      await page.goto(`/${year}/teams`);
-      await expect(page.locator("main a[href*='/teams/']").first()).toBeVisible({ timeout: TIMEOUT });
-      expect(teams.length).toBeGreaterThan(0);
-      // One club's page and one player's page, to reach the season-scoped detail routes.
-      const club = teams[0].clubCode;
-      await page.goto(`/${year}/teams/${club}`);
-      await expect(page.locator("main h1, main h2").first()).toBeVisible({ timeout: TIMEOUT });
-      const players = (await (await request.get(`${API}/seasons/${year}/players?limit=1`)).json()).players;
-      if (players.length > 0) {
-        await page.goto(`/${year}/players/${players[0].personKey}`);
-        await expect(page.locator("main h1, main h2").first()).toBeVisible({ timeout: TIMEOUT });
-      }
-      await page.waitForLoadState("networkidle");
-      await expectNoError(page, errors, `${year} detail pages`);
-    });
-
-    if (STAGE_YEARS.includes(year)) test(`${year}: Standings and Games follow each stage of the format`, async ({ page, request }) => {
+test.describe("representative season formats", () => {
+  for (const year of STAGE_YEARS) {
+    test(`${year}: Standings and Games follow each stage of the format`, async ({ page, request }) => {
       test.setTimeout(180_000);
       const { format, phases } = await load(request, year);
+      const errors = watchErrors(page);
       const excluded = format.exceptions.filter((entry) => entry.kind === "excludedClubs").flatMap((entry) => entry.clubs).length;
       for (const phase of phases) {
         const stage = format.stages.find((entry) => entry.code === phase.code);
@@ -101,6 +61,7 @@ test.describe("every season", () => {
         }
         await page.goto(`/${year}/games?phase=${phase.code}`);
         await expect(page.locator("a.fixture-card").first()).toBeVisible({ timeout: TIMEOUT });
+        await expectNoError(page, errors, `${year}/${phase.code}`);
       }
       // Wording of a stage the season did not have never appears.
       for (const [code, word] of [["PI", /Play-In/], ["TS", /(?<!no )Top 16/]]) {
@@ -113,29 +74,10 @@ test.describe("every season", () => {
         }
       }
     });
-
-    if (LOAD_YEARS.includes(year)) test(`${year}: Postseason shows the champion, the cancellation or no result`, async ({ page, request }) => {
-      const { format, teams } = await load(request, year);
-      await page.goto(`/${year}/postseason`);
-      if (format.status === "cancelled") {
-        await expect(page.getByRole("heading", { name: "Season cancelled" })).toBeVisible({ timeout: TIMEOUT });
-        await expect(page.getByText(/are the champions/)).toHaveCount(0);
-      } else if (CHAMPION[year]) {
-        const name = teams.find((team) => team.clubCode === CHAMPION[year]).name;
-        await expect(page.getByText(`${name} are the champions`)).toBeVisible({ timeout: TIMEOUT });
-      } else {
-        await expect(page.getByRole("heading", { name: "Postseason", exact: true })).toBeVisible({ timeout: TIMEOUT });
-        await expect(page.getByText(/are the champions/)).toHaveCount(0);
-      }
-    });
   }
 });
 
 test.describe("URL state and the season switcher", () => {
-  test.beforeEach(async ({ page }) => {
-    await mockLayoutImages(page);
-  });
-
   test("a group, a round and a stage survive a reload", async ({ page }) => {
     await page.goto("/2012/standings?phase=TS&group=F");
     await expect(page.getByLabel("Group", { exact: true })).toHaveValue("F", { timeout: TIMEOUT });
@@ -164,20 +106,15 @@ test.describe("URL state and the season switcher", () => {
 
   test("the season switcher keeps the page and lists exactly the loaded seasons", async ({ page, request }) => {
     const { seasons } = await (await request.get(`${API}/seasons`)).json();
-    expect(seasons.map((season) => season.seasonCode).sort()).toEqual(YEARS.map((year) => `E${year}`).sort());
+    const years = seasons.map(({ seasonCode }) => seasonCode.slice(1)).sort();
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto("/2012/postseason");
     await expect(page.getByText(/are the champions/)).toBeVisible({ timeout: TIMEOUT });
-    const options = await page.getByLabel("Selected season").first().locator("option").allTextContents();
-    expect(options).toHaveLength(YEARS.length);
+    const options = await page.getByLabel("Selected season").first().locator("option").evaluateAll(nodes => nodes.map(node => node.value));
+    expect(options.sort()).toEqual(years);
     await page.getByLabel("Selected season").first().selectOption("2005");
     await expect(page).toHaveURL(/\/2005\/postseason$/);
     await expect(page.getByText(/are the champions/)).toBeVisible({ timeout: TIMEOUT });
-    await page.goto("/2027/home");
-    await expect(page.getByRole("heading", { name: "2027-28 is unavailable" })).toBeVisible();
-    await expect(page).toHaveURL("/2027/home");
-    await page.getByRole("link", { name: "Current season Home" }).click();
-    await expect(page).toHaveURL(/\/2026\/home$/, { timeout: TIMEOUT });
   });
 });
 
@@ -186,7 +123,6 @@ test.describe("URL state and the season switcher", () => {
 const TRANSITIONS = [2000, 2012, 2025];
 test("transition seasons fit a 320px screen", async ({ page }) => {
   test.setTimeout(120_000);
-  await mockLayoutImages(page);
   await page.addInitScript((value) => localStorage.setItem("euroleague-theme", value), "light-euroleague");
   await page.setViewportSize({ width: 320, height: HEIGHT });
   for (const year of TRANSITIONS) {

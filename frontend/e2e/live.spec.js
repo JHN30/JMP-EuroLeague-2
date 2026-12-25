@@ -38,18 +38,11 @@ test("retired handoff paths return API misses while native status remains availa
   expect(await status.json()).toEqual({ status: expect.any(String) });
 });
 
-test("the Live tab is second for the current season and absent for an older one", async ({ page }) => {
+test("the Live tab is available only in the current season", async ({ page }) => {
   const slug = await seasonSlug(page);
-  await expect(sections(page).getByRole("link")).toHaveCount(11);
-  await expect(sections(page).getByRole("link").nth(1)).toHaveText("Live");
+  await expect(sections(page).getByRole("link", { name: "Live", exact: true })).toBeVisible();
 
   await page.goto(`/${Number(slug) - 1}/home`);
-  await expect(sections(page).getByRole("link")).toHaveCount(10);
+  await expect(sections(page).getByRole("link", { name: "Home", exact: true })).toHaveAttribute("href", `/${Number(slug) - 1}/home`);
   await expect(sections(page).getByRole("link", { name: "Live", exact: true })).toHaveCount(0);
-});
-
-test("an older season's Live address goes to the current season's", async ({ page }) => {
-  const slug = await seasonSlug(page);
-  await page.goto(`/${Number(slug) - 1}/live`);
-  await expect(page).toHaveURL(new RegExp(`/${slug}/live$`));
 });

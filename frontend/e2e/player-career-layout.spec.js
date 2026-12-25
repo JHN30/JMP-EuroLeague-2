@@ -1,15 +1,15 @@
 import { test, expect } from "@playwright/test";
 import { veteranPlayer } from "./support/player";
 
-// The player page's Season by season tab tab. The data is live (a player of the current season who also played earlier); the states are mocked.
+// The player page's Season by season tab. The data is live (a player of the current season who also played earlier); the states are mocked.
 async function openCareer(page, href) {
   await page.goto(href);
   await page.getByRole("tab", { name: "Season by season" }).click();
   await expect(page.getByRole("region", { name: "Season by season table" })).toBeVisible({ timeout: 60_000 });
 }
 
-const LLULL = "/2025-26/players/TGB";
-const BONGA = "/2025-26/players/006760";
+const LLULL = "/2025/players/TGB";
+const BONGA = "/2025/players/006760";
 
 const seasonLinks = (page) => page.getByRole("region", { name: "Season by season table" }).locator("tbody td:first-child a");
 // A season's GP cell: the fourth, after the season, the team and the age. The total is its first line; the games after
@@ -69,8 +69,6 @@ test("the table shows per game, totals and role, each with its career row", asyn
   await page.getByRole("tab", { name: "Role", exact: true }).click();
   expect(await headers()).toEqual(expect.arrayContaining(["Started", "USG%", "Pts from 2s"]));
   await expect(table.locator("tbody tr").first().locator("td").nth(3)).toHaveText(/^\d+\/\d+$/);
-  // The separate role table is gone.
-  await expect(page.getByText("How the role changed")).toHaveCount(0);
 });
 
 test("the clubs are stints, and the radar starts on the last three seasons and keeps at least one", async ({ page }) => {

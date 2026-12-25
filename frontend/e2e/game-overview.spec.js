@@ -28,9 +28,6 @@ const OFFICIALS = [
   { number: 2, code: "O2", name: "Aliaga, Jordi", countryCode: "ESP", countryName: "Spain" },
   { number: 3, code: "O3", name: "Giovannetti, Guido", countryCode: "ITA", countryName: "Italy" },
 ];
-// The officials' entry in the game header's match information.
-const officialsInHeader = (page) => page.locator("dl > div", { has: page.locator("dt", { hasText: /^Officials$/ }) }).locator("dd");
-
 test("the game reply lists its officials in the feed's order, and an empty list for a game without them", async ({ request }) => {
   const health = await (await request.get("http://localhost:3000/api/health")).json();
   expect(health.target).toBe("local");
@@ -50,28 +47,6 @@ test("the game reply lists its officials in the feed's order, and an empty list 
   expect(later.officials).toEqual([]);
 });
 
-test("a played game names its officials in the header, as players are named, on every tab", async ({ page }) => {
-  await page.goto("/2025/games/1");
-  await expect(page.getByRole("heading", { name: "Score by period" })).toBeVisible({ timeout: 30_000 });
-  await expect(officialsInHeader(page)).toHaveText("Damir Javor, Jordi Aliaga, Guido Giovannetti");
-  const names = officialsInHeader(page).locator("span");
-  await expect(names).toHaveText(["Damir Javor,", "Jordi Aliaga,", "Guido Giovannetti"]);
-  for (const width of [320, 390, 640, 1280]) {
-    await page.setViewportSize({ width, height: 850 });
-    await page.evaluate(() => document.fonts.ready);
-    const lines = await names.evaluateAll(nodes => nodes.map(node => {
-      const range = document.createRange();
-      range.selectNodeContents(node);
-      return new Set(Array.from(range.getClientRects(), rect => rect.top)).size;
-    }));
-    expect(lines).toEqual([1, 1, 1]);
-  }
-  // In the header, not in an Overview section of their own.
-  await expect(page.getByRole("heading", { name: "Game officials" })).toHaveCount(0);
-  await page.getByRole("tab", { name: "Box score", exact: true }).click();
-  await expect(officialsInHeader(page)).toHaveText("Damir Javor, Jordi Aliaga, Guido Giovannetti");
-});
-
 // An entry in the game header's match information, by its label.
 const headerEntry = (page, label) => page.locator("dl > div", { has: page.locator("dt", { hasText: new RegExp(`^${label}$`) }) }).locator("dd");
 
@@ -88,14 +63,17 @@ test("the game reply carries the arena and the crowd, with a missing figure as n
   expect(abuDhabi.venue).toEqual({ name: "ETIHAD ARENA", capacity: 12000, attendance: 10218, neutral: true });
 });
 
-test("a played game shows its arena and attendance in the header, on every tab, without the capacity the crowd figure replaces", async ({ page }) => {
+test("a played game keeps its arena, attendance and officials across tabs", async ({ page }) => {
   await page.goto("/2025/games/1");
   await expect(page.getByRole("heading", { name: "Score by period" })).toBeVisible({ timeout: 30_000 });
+  const officials = "Damir Javor, Jordi Aliaga, Guido Giovannetti";
+  await expect(headerEntry(page, "Officials")).toHaveText(officials);
   await expect(headerEntry(page, "Arena")).toHaveText("Moraca");
   await expect(headerEntry(page, "Attendance")).toHaveText("2,110");
   await expect(page.locator("main dl > div > dt")).toHaveText(["Arena", "Attendance", "Officials"]);
   await page.getByRole("tab", { name: "Box score", exact: true }).click();
   await expect(headerEntry(page, "Attendance")).toHaveText("2,110");
+  await expect(headerEntry(page, "Officials")).toHaveText(officials);
 });
 
 test("an unplayed game shows its arena and no attendance; a neutral venue without a capacity says so", async ({ page }) => {
@@ -113,18 +91,12 @@ test("an unplayed game shows its arena and no attendance; a neutral venue withou
   await expect(page.locator("dt", { hasText: /^Attendance$/ })).toHaveCount(0);
 });
 
-test("a game without officials has no match information, and an unplayed game with them names them in the header", async ({ page }) => {
-  await mockGameApi(page, { played: false, officials: OFFICIALS });
-  await page.goto(`/${SEASON}/games/1`);
-  await expect(page.getByRole("heading", { name: "This game hasn't been played yet" })).toBeVisible();
-  await expect(officialsInHeader(page)).toHaveText("Damir Javor, Jordi Aliaga, Guido Giovannetti");
-});
-
 test("an unplayed game shows only the Overview tab and does not request the box score", async ({ page }) => {
   const requests = [];
-  await mockGameApi(page, { played: false, requests });
+  await mockGameApi(page, { played: false, requests, officials: OFFICIALS });
   await page.goto(`/${SEASON}/games/1`);
 
+  await expect(headerEntry(page, "Officials")).toHaveText("Damir Javor, Jordi Aliaga, Guido Giovannetti");
   await expect(page.getByRole("tab")).toHaveCount(1);
   await expect(page.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("heading", { name: "This game hasn't been played yet" })).toBeVisible();

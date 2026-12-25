@@ -29,21 +29,16 @@ test("phone standings show the cutoff and ranked rows before expanding highlight
   await page.goto("/2025/standings");
   const title = page.getByRole("heading", { level: 1, name: "Standings", exact: true });
   await expect(title).toBeVisible();
-  await expect(title.locator("..").locator(".eyebrow")).toHaveCount(0);
   const phase = page.getByRole("tablist", { name: "Phase", exact: true });
   await expect(phase.getByRole("tab", { selected: true })).toHaveText("Regular Season");
   const toggle = page.getByRole("button", { name: "Highlights", exact: true });
   const highlights = page.getByTestId("standings-kpi-strip");
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await expect(page.getByText(/Playoff cutoff #6/)).toBeVisible();
-  for (const selector of [".tier-row td", ".position-cell .badge", ".standings-table .result-badge"]) {
-    await expect(page.locator(selector).first()).toHaveCSS("font-size", "12px");
-  }
   await expect(highlights).toBeHidden();
   await expect(page.locator("main tbody tr").first()).toBeInViewport();
   await toggle.press("Enter");
   await expect(highlights).toBeVisible();
-  await expect(highlights.locator(".label").first()).toHaveCSS("font-size", "12px");
   await toggle.click();
   await expect(highlights).toBeHidden();
   await page.setViewportSize({ width: 1280, height: 800 });

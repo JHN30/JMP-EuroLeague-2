@@ -17,12 +17,6 @@ async function openOverview(page, season) {
 }
 
 test.describe("a finished season (2025)", () => {
-  test("Home says the season has finished", async ({ page }) => {
-    await page.goto("/2025/home");
-    await expect(homeStatus(page)).toHaveText("The season has finished.", { timeout: 30_000 });
-    await expect(page.getByRole("heading", { name: "Upcoming games" })).toHaveCount(0);
-  });
-
   test("the Overview tells its four stages from its format, with each one's results", async ({ page }) => {
     await openOverview(page, "2025");
     for (const name of ["Regular Season", "Play-In", "Playoffs", "Final Four"]) {

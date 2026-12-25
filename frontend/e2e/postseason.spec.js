@@ -14,7 +14,7 @@ test("a finished season shows its champion and the whole bracket, and a matchup 
   await page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "Postseason", exact: true }).click();
   await expect(page).toHaveURL(/\/2025\/postseason$/);
   await expect(page.getByRole("heading", { name: "Postseason", exact: true })).toBeVisible();
-  await expect(page.getByText(/are the champions/)).toBeVisible();
+  await expect(page.getByText("Olympiacos Piraeus are the champions")).toBeVisible();
 
   // The bracket has every stage.
   for (const stage of ["Play-In", "Playoffs", "Final Four", "Final"]) {
@@ -36,6 +36,7 @@ test("a season in progress shows a projected bracket and the race for it", async
   await page.goto("/2026/postseason");
   await expect(page.getByText(/the bracket is a projection/)).toBeVisible();
   await expect(page.getByText("Projected").first()).toBeVisible();
+  await expect(page.getByText(/are the champions/)).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Race for the bracket" })).toBeVisible();
   // One zone per side of each line, every club still in the race in exactly one of them.
   for (const zone of ["Playoffs 1-6", "Play-In 7-10"]) await expect(page.getByRole("heading", { name: zone, exact: true })).toBeVisible();

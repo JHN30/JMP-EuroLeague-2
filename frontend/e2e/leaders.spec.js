@@ -65,7 +65,7 @@ test("the player cards rank one shared pool, in the order the API ranks each sta
   await expectSame("3-point %", threes.slice(0, 5));
 });
 
-test("the player board sorts the shared league list as the API sorts each statistic, and a new statistic needs no request", async ({ page, request }) => {
+test("the player board sorts the shared league list as the API sorts each statistic, and reuses it for sorting and pagination", async ({ page, request }) => {
   const calls = [];
   page.on("request", (req) => {
     if (req.url().includes("/season-stats")) calls.push(req.url());
@@ -99,6 +99,10 @@ test("the player board sorts the shared league list as the API sorts each statis
   await page.getByLabel("Statistic", { exact: true }).selectOption("assists");
   await expect(page).toHaveURL(/metric=assists/);
   await expect.poll(boardKeys).toEqual(keys(await sortedBy("assists", "desc", 25)));
+  expect(calls.length).toBe(before);
+
+  await page.getByRole("button", { name: "Next page" }).click();
+  await expect(page.getByText(/Showing 26-50 of \d+ players/)).toBeVisible();
   expect(calls.length).toBe(before);
 
   // The fewest turnovers first, where equal values are many: the ties keep the API's order.

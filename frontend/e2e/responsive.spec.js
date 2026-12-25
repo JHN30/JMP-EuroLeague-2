@@ -69,11 +69,15 @@ test.use({ viewport: { width: 320, height: HEIGHT } });
 for (const { name, route } of PAGES) {
   test(`${name} does not scroll sideways at 320px`, async ({ page }) => {
     test.setTimeout(60_000);
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
     const season = await seasonSlug(page);
     await page.goto(await route(page, season));
     // Pages that load their data first show only a loading state, with no heading, until it arrives.
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible({ timeout: 30_000 });
     await expect(page.locator(".loading, [aria-busy=\"true\"]")).toHaveCount(0, { timeout: 30_000 });
+    await expect(page.getByText(/^(Something went wrong on this page|Could not load)/)).toHaveCount(0);
+    expect(errors).toEqual([]);
     const overflow = await findPageOverflow(page);
     expect(overflow.scrollWidth, `wider than the screen: ${overflow.offenders.join("; ")}`).toBeLessThanOrEqual(overflow.clientWidth);
   });

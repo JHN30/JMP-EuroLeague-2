@@ -56,7 +56,7 @@ test("the direct-eight race has one cutoff and preserves uncertainty at tied win
 });
 
 // 2016 (16 clubs, 30 games) and 2020 (18 clubs, 34 games) are the two shapes.
-for (const { season, clubs, rsGames, counts, podium } of DIRECT_EIGHT_SEASONS.filter((entry) => ["2016", "2020"].includes(entry.season))) {
+for (const { season, clubs, rsGames, counts, podium } of DIRECT_EIGHT_SEASONS) {
   test(`${season}: actual data, champion, placement and direct bracket match the verified era`, async ({ page, request }) => {
     const base = `${API}/seasons/E${season}`;
     const get = async (path) => {

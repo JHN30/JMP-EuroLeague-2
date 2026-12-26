@@ -84,9 +84,9 @@ test.describe("URL state and the season switcher", () => {
     await page.reload();
     await expect(page.getByLabel("Group", { exact: true })).toHaveValue("F", { timeout: TIMEOUT });
     await page.goto("/2008/games?phase=RS&round=3");
-    await expect(page.getByRole("tab", { name: /Round 3$/, selected: true })).toBeVisible({ timeout: TIMEOUT });
+    await expect(page.getByRole("combobox", { name: "Round", exact: true }).locator("option:checked")).toHaveText(/Round 3$/, { timeout: TIMEOUT });
     await page.reload();
-    await expect(page.getByRole("tab", { name: /Round 3$/, selected: true })).toBeVisible({ timeout: TIMEOUT });
+    await expect(page.getByRole("combobox", { name: "Round", exact: true }).locator("option:checked")).toHaveText(/Round 3$/, { timeout: TIMEOUT });
     await page.goto("/2000/games?phase=PO&stage=sf");
     await expect(page.getByRole("tab", { name: "Semifinals (6)", selected: true })).toBeVisible({ timeout: TIMEOUT });
     await page.reload();

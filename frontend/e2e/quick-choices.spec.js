@@ -12,10 +12,10 @@ async function slowPage(page, path, ready) {
 }
 
 test("Fixtures: a round, then a group", async ({ page }) => {
-  await slowPage(page, "/2014/games?phase=RS", page.getByLabel("Group"));
-  const group = await page.getByLabel("Group").locator("option").nth(1).getAttribute("value");
-  await page.getByRole("tab", { name: "Round 3", exact: true }).click();
-  await page.getByLabel("Group").selectOption(group);
+  await slowPage(page, "/2014/games?phase=RS", page.getByLabel("Group", { exact: true }));
+  const group = await page.getByLabel("Group", { exact: true }).locator("option").nth(1).getAttribute("value");
+  await page.getByRole("combobox", { name: "Round", exact: true }).selectOption("3");
+  await page.getByLabel("Group", { exact: true }).selectOption(group);
   await expect(page).toHaveURL(/[?&]group=/);
   await expect(page).toHaveURL(/[?&]round=3(&|$)/);
 });

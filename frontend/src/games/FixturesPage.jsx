@@ -1,6 +1,7 @@
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { m, useReducedMotion } from "motion/react";
+import IconChevronLeft from "@tabler/icons-react/dist/esm/icons/IconChevronLeft.mjs";
+import IconChevronRight from "@tabler/icons-react/dist/esm/icons/IconChevronRight.mjs";
 import { useParams } from "react-router";
 import { useLiveSearchParams } from "../lib/useLiveSearchParams";
 import { getPhases, getRounds, getSeasonGames, getSeasonStandings } from "../lib/api";
@@ -9,43 +10,24 @@ import GamesSkeleton, { FixturesSkeleton } from "./GamesSkeleton";
 import EmptyText from "../lib/EmptyText";
 import CompetitionContext from "../lib/CompetitionContext";
 import LabelledSelect from "../lib/LabelledSelect";
-import PageHeader from "../lib/PageHeader";
-import { useCentredSelection } from "../lib/useCentredSelection";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
-import { formatDayHeading, localDayKey } from "../lib/format";
-import { listContainer } from "../lib/motion";
+import { formatSeasonLabel } from "../lib/format";
 import { usePhaseParam } from "../lib/usePhaseParam";
 import { useSeasonFormat } from "../lib/useSeasonFormat";
 import { TabPanel, TabStrip } from "../lib/TabStrip";
 import { groupedStageCodes } from "../lib/seasonFormat";
 import { groupLabel, groupStandings, selectedGroup } from "../standings/standingsGroups";
-import { ELIMINATION_STAGES, eliminationStageLabel, eliminationStageOf } from "../postseason/eliminationBracket";
-import { useFixtureScores } from "../live/useFixtureScores";
-import GameCard from "./GameCard";
+import { ELIMINATION_STAGES, eliminationStageOf } from "../postseason/eliminationBracket";
+import "./games.css";
+import RoundBoard from "./RoundBoard";
 
 // A round never holds more than a handful of games; this is the API's page cap.
 const ROUND_GAME_LIMIT = 100;
 
-// The games of a round or stage by the viewer's calendar day, in the order they come (tip-off order), with undated games
-// last under one "Date to be confirmed" day.
-function gamesByDay(games) {
-  const days = new Map();
-  for (const game of games) {
-    const key = localDayKey(game.scheduledAt) ?? "tbc";
-    if (!days.has(key)) days.set(key, { key, games: [] });
-    days.get(key).games.push(game);
-  }
-  const undated = days.get("tbc");
-  days.delete("tbc");
-  return undated ? [...days.values(), undated] : [...days.values()];
-}
-
 export default function FixturesPage() {
   useDocumentTitle("Games");
-  const reducedMotion = useReducedMotion();
   const { seasonCode } = useParams();
   const [searchParams, setSearchParams] = useLiveSearchParams();
-  const roundStripRef = useRef(null);
 
   const phasesQuery = useQuery({
     queryKey: ["phases", seasonCode],
@@ -70,19 +52,21 @@ export default function FixturesPage() {
     queryFn: () => getSeasonGames(seasonCode, { phase: phaseCode, status: "scheduled", order: "asc", limit: 1 }),
     enabled: Boolean(phaseCode) && !stageMode && !formatQuery.isLoading,
   });
-  const defaultRound = nextGameQuery.data?.games[0]?.roundNumber ?? rounds.at(-1)?.number ?? null;
+  const nextRound = nextGameQuery.data?.games[0]?.roundNumber;
+  const defaultRound = nextGameQuery.isSuccess ? nextRound ?? rounds.at(-1)?.number ?? null : null;
 
   const requestedRound = Number(searchParams.get("round"));
-  const selectedRound = rounds.some((round) => round.number === requestedRound) ? requestedRound : defaultRound;
+  const explicitRound = rounds.some((round) => round.number === requestedRound);
+  const selectedRound = explicitRound ? requestedRound : defaultRound;
   const selectedIndex = rounds.findIndex((round) => round.number === selectedRound);
 
   const gamesQuery = useQuery({
     queryKey: ["fixtures", seasonCode, phaseCode, selectedRound, "cards"],
     queryFn: () => getSeasonGames(seasonCode, { phase: phaseCode, round: selectedRound, limit: ROUND_GAME_LIMIT, order: "asc", cards: true }),
-    enabled: Boolean(phaseCode) && selectedRound !== null,
+    enabled: Boolean(phaseCode) && !stageMode && selectedRound !== null && !roundsQuery.isError,
   });
   // A grouped table stage (the regular season and Top 16 of E2012-E2015) shows each club's record in that stage and a group
-  // filter; every other phase keeps the regular-season record under the clubs.
+  // filter. Knockout stages have no league record.
   const format = formatQuery.data ?? null;
   const stageGamesQuery = useQuery({
     queryKey: ["fixtures-stages", seasonCode, phaseCode, "cards"],
@@ -104,6 +88,7 @@ export default function FixturesPage() {
   const standingsQuery = useQuery({
     queryKey: ["standings", seasonCode, recordPhaseCode],
     queryFn: () => getSeasonStandings(seasonCode, recordPhaseCode),
+    enabled: phaseCode === "RS" || groupedPhase,
   });
   // The record under each club is its record as it stands now (final once the season is over), the same on every round, as on
   // the league's own site; how the season unfolded round by round is on the Standings race view. The query is the dashboard's.
@@ -119,26 +104,32 @@ export default function FixturesPage() {
 
   // A group that is not in this phase's table is dropped from the address once the table has loaded.
   useEffect(() => {
-    if (!standingsQuery.isSuccess || !searchParams.has("group") || groupName !== null) return;
+    if (!format || !standingsQuery.isSuccess || !searchParams.has("group") || groupName !== null) return;
     setSearchParams((params) => {
       const next = new URLSearchParams(params);
       next.delete("group");
       return next;
     }, { replace: true });
-  }, [standingsQuery.isSuccess, searchParams, groupName, setSearchParams]);
+  }, [format, standingsQuery.isSuccess, searchParams, groupName, setSearchParams]);
 
   const allGames = stageMode ? (stages.find((stage) => stage.key === selectedStage)?.games ?? []) : (gamesQuery.data?.games ?? []);
   const games = groupName === null ? allGames : allGames.filter((game) => game.groupName === groupLabel(groupName));
-  const days = gamesByDay(games);
-  const { observe, ...scores } = useFixtureScores(seasonCode, stageMode ? stageGamesQuery.data?.games : gamesQuery.data?.games, format, games);
-  const isResolvingRound = formatQuery.isLoading || (stageMode ? stageGamesQuery.isLoading : roundsQuery.isLoading || nextGameQuery.isLoading);
 
-  // Keep the selected round visible in the scrolling strip, also when the strip changes width (a phone turned sideways).
-  useCentredSelection(roundStripRef, `${selectedRound}:${rounds.length}`);
+  const requestedGroup = groupedPhase && searchParams.has("group");
+  const selectionError = !stageMode && !explicitRound && nextGameQuery.isError;
+  const error = stageMode ? stageGamesQuery.isError : roundsQuery.isError || gamesQuery.isError || selectionError;
+  const resolving = formatQuery.isLoading || (stageMode ? stageGamesQuery.isLoading :
+    roundsQuery.isLoading || (!explicitRound && nextGameQuery.isLoading) || gamesQuery.isLoading);
+  const record = groupedPhase
+    ? (format.stages.find(stage => stage.code === phaseCode)?.name ?? "stage") + " group"
+    : "regular-season";
+  const note = !standingByClubCode.size ? null : format?.status === "cancelled"
+    ? "Records at suspension." : (seasonOver ? "Final " : "Current ") + record + " records.";
 
   function selectRound(number) {
     setSearchParams((params) => {
       const next = new URLSearchParams(params);
+      next.delete("show");
       next.set("round", String(number));
       return next;
     });
@@ -152,6 +143,7 @@ export default function FixturesPage() {
       const target = rounds[(liveIndex === -1 ? selectedIndex : liveIndex) + step];
       if (!target) return params;
       const next = new URLSearchParams(params);
+      next.delete("show");
       next.set("round", String(target.number));
       return next;
     });
@@ -160,6 +152,7 @@ export default function FixturesPage() {
   function selectStage(key) {
     setSearchParams((params) => {
       const next = new URLSearchParams(params);
+      next.delete("show");
       next.set("stage", key);
       return next;
     });
@@ -168,6 +161,7 @@ export default function FixturesPage() {
   function handlePhaseChange(code) {
     setSearchParams((params) => {
       const next = new URLSearchParams(params);
+      next.delete("show");
       if (code) next.set("phase", code); else next.delete("phase");
       next.delete("round");
       next.delete("stage");
@@ -179,6 +173,7 @@ export default function FixturesPage() {
   function selectGroup(name) {
     setSearchParams((params) => {
       const next = new URLSearchParams(params);
+      next.delete("show");
       if (name) next.set("group", name); else next.delete("group");
       return next;
     });
@@ -189,21 +184,40 @@ export default function FixturesPage() {
     return <AsyncState status="error" message="Could not load phases." onRetry={() => phasesQuery.refetch()} />;
   }
 
+  const Panel = phases.length > 1 || stageMode ? TabPanel : "div";
+  const panelProps = Panel === TabPanel ? { focusKey: phaseCode + "-" + selectedStage, scroll: false } : {};
   return (
-    <div>
-      <PageHeader kicker="SCHEDULE" title="Games" />
+    <div className="games-page">
+      <div className="games-heading">
+        <div className="games-title">
+          <h1>Games</h1>
+          <span>{formatSeasonLabel(seasonCode)}{phases.length === 1 && " · " + (phases[0].name || phaseCode)}</span>
+        </div>
+        {!stageMode && rounds.length > 0 && <div className="games-steps">
+          {nextRound != null && nextRound !== selectedRound && (
+            <button type="button" onClick={() => selectRound(nextRound)}>Next games</button>
+          )}
+          <div className="games-round">
+            <button type="button" aria-label="Previous round" disabled={selectedIndex <= 0} onClick={() => stepRound(-1)}>
+              <IconChevronLeft size={19} aria-hidden />
+            </button>
+            <select className="select round-picker" aria-label="Round" value={selectedRound ?? ""} onChange={event => selectRound(Number(event.target.value))}>
+              {selectedRound == null && <option value="" disabled>Choose round</option>}
+              {rounds.map(round => <option key={round.number} value={round.number}>{round.name ?? "Round " + round.number}</option>)}
+            </select>
+            <button type="button" aria-label="Next round" disabled={selectedIndex < 0 || selectedIndex >= rounds.length - 1} onClick={() => stepRound(1)}>
+              <IconChevronRight size={19} aria-hidden />
+            </button>
+          </div>
+        </div>}
+      </div>
       <CompetitionContext seasonCode={seasonCode} phaseCode={phaseCode} roundNumber={stageMode ? null : selectedRound} />
-
-      <TabStrip
-        ariaLabel="Phase"
-
-        level={1}
-        panelId="fixtures-panel"
-        activeKey={phaseCode}
-        onChange={handlePhaseChange}
-        className="mb-2 w-fit sm:mb-4"
-        tabs={phases.map((phase) => ({ key: phase.code, label: phase.name ?? phase.code }))}
-      />
+      {formatQuery.isError && <p className="mb-3 text-sm" role="status">
+        Live scores and competition rules are unavailable. Retry above to restore them.
+      </p>}
+      {phases.length > 1 && <TabStrip ariaLabel="Phase" level={1} panelId="fixtures-panel"
+        activeKey={phaseCode} onChange={handlePhaseChange} className="mb-2 w-fit"
+        tabs={phases.map(phase => ({ key: phase.code, label: phase.name ?? phase.code }))} />}
 
       {stageMode && stages.length > 0 ? (
         <TabStrip
@@ -216,55 +230,6 @@ export default function FixturesPage() {
         />
       ) : null}
 
-      {!stageMode && rounds.length > 0 ? (
-        <div className="mb-2 flex items-center gap-1 sm:mb-6 sm:gap-2">
-          <m.button
-            type="button"
-            whileTap={{ scale: 0.88 }}
-            className="btn btn-sm btn-square btn-ghost text-xl leading-none"
-            aria-label="Previous round"
-            disabled={selectedIndex <= 0}
-            onClick={() => stepRound(-1)}
-          >
-            ‹
-          </m.button>
-          <div ref={roundStripRef} className="round-strip">
-            <TabStrip
-              ariaLabel="Round"
-              panelId="fixtures-panel"
-              activeKey={selectedRound}
-              onChange={selectRound}
-              className="w-max flex-nowrap"
-              tabs={rounds.map((round) => ({
-                key: round.number,
-                label: (
-                  <>
-                    {round.number === selectedRound ? (
-                      <m.span
-                        layoutId="round-indicator"
-                        className="round-indicator"
-                        transition={{ type: "spring", stiffness: 500, damping: 36 }}
-                      />
-                    ) : null}
-                    {round.name ?? `Round ${round.number}`}
-                  </>
-                ),
-              }))}
-            />
-          </div>
-          <m.button
-            type="button"
-            whileTap={{ scale: 0.88 }}
-            className="btn btn-sm btn-square btn-ghost text-xl leading-none"
-            aria-label="Next round"
-            disabled={selectedIndex === -1 || selectedIndex >= rounds.length - 1}
-            onClick={() => stepRound(1)}
-          >
-            ›
-          </m.button>
-        </div>
-      ) : null}
-
       {groups.length > 1 ? (
         <div className="mb-3 sm:mb-4">
           <LabelledSelect label="Group" value={groupName ?? ""} onChange={(event) => selectGroup(event.target.value)} className="min-w-0">
@@ -274,64 +239,30 @@ export default function FixturesPage() {
         </div>
       ) : null}
 
-      <TabPanel id="fixtures-panel" focusKey={`${phaseCode}-${stageMode ? selectedStage : selectedRound}`} scroll={false}>
-        {isResolvingRound || (!stageMode && gamesQuery.isLoading) ? (
+      {(phaseCode === "RS" || groupedPhase) && standingsQuery.isError &&
+        <AsyncState compact status="error" onRetry={() => standingsQuery.refetch()}
+          message={groupedPhase ? "Group selections and records are unavailable." : "Team records are unavailable."} />}
+      <Panel id="fixtures-panel" {...panelProps}>
+        {resolving || (requestedGroup && standingsQuery.isLoading) ? (
           <AsyncState status="loading" label="Loading games" skeleton={<FixturesSkeleton />} />
-        ) : (stageMode ? stageGamesQuery.isError : roundsQuery.isError || gamesQuery.isError) ? (
-          <AsyncState
-            status="error"
-            message="Could not load games."
+        ) : error ? (
+          <AsyncState status="error" message={selectionError ? "Could not find the next game. Choose a round or retry." : "Could not load games."}
             onRetry={() => {
-              roundsQuery.refetch();
-              gamesQuery.refetch();
-              stageGamesQuery.refetch();
-            }}
-          />
+              if (stageMode) stageGamesQuery.refetch();
+              else if (roundsQuery.isError) roundsQuery.refetch();
+              else if (selectionError) nextGameQuery.refetch();
+              else gamesQuery.refetch();
+            }} />
+        ) : searchParams.has("group") && (formatQuery.isError || (groupedPhase && standingsQuery.isError)) ? (
+          <EmptyText>Retry to see the requested group.</EmptyText>
         ) : games.length === 0 ? (
           <EmptyText>{stageMode ? "No games in this stage yet." : "No games in this round yet."}</EmptyText>
         ) : (
-          <div className="fixture-box">
-            {(phaseCode === "RS" || groupedPhase) && standingByClubCode.size > 0 ? (
-              <p className="muted mb-3 text-xs">
-                {groupedPhase
-                  ? `The record under each club is its ${seasonOver ? "final " : ""}record in its ${format.stages.find((stage) => stage.code === phaseCode)?.name ?? "stage"} group${seasonOver ? "" : " so far"}.`
-                  : format?.status === "cancelled" ? "The record under each club is its regular-season record at suspension." : seasonOver ? "The record under each club is its final regular-season record." : "The record under each club is its regular-season record so far."}
-              </p>
-            ) : null}
-            <m.div
-              key={`${phaseCode}-${stageMode ? selectedStage : selectedRound}-${groupName ?? ""}`}
-              ref={observe}
-              className="fixture-days"
-              variants={listContainer}
-              initial={reducedMotion ? false : "hidden"}
-              animate="show"
-            >
-              {days.map((day) => (
-                <section key={day.key} aria-labelledby={`fixture-day-${day.key}`}>
-                  <h2 id={`fixture-day-${day.key}`} className="fixture-day-heading">
-                    {formatDayHeading(day.games[0].scheduledAt)}
-                    <span className="fixture-day-count">{day.games.length === 1 ? "1 game" : `${day.games.length} games`}</span>
-                  </h2>
-                  <m.div className="fixture-grid" variants={listContainer}>
-                    {day.games.map((game) => (
-                      <GameCard
-                        key={game.gameCode}
-                        game={scores.resolve(game)}
-                        scores={scores}
-                        seasonCode={seasonCode}
-                        cancelled={format?.status === "cancelled"}
-                        showGroup={groupedPhase}
-                        caption={stageMode ? eliminationStageLabel(format, game) : null}
-                        standingByClubCode={standingByClubCode}
-                      />
-                    ))}
-                  </m.div>
-                </section>
-              ))}
-            </m.div>
-          </div>
+          <RoundBoard key={[seasonCode, phaseCode, selectedStage, selectedRound, groupName].join(":")}
+            games={games} season={seasonCode} format={format} standings={standingByClubCode}
+            group={groupName} groupedPhase={groupedPhase} stageMode={stageMode} note={note} />
         )}
-      </TabPanel>
+      </Panel>
     </div>
   );
 }

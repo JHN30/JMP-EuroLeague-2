@@ -1,120 +1,134 @@
-import { m } from "motion/react";
+import { useEffect, useRef } from "react";
 import { Link } from "react-router";
-import { formatShortDate, formatTimeOfDay } from "../lib/format";
-import { centerPop, listItem, wideCardHover } from "../lib/motion";
-import PlayerPortrait from "../lib/PlayerPortrait";
-import { displayName, nameParts } from "../lib/playerName";
-import ShortLabel from "../lib/ShortLabel";
+import IconArrowRight from "@tabler/icons-react/dist/esm/icons/IconArrowRight.mjs";
+import IconChevronRight from "@tabler/icons-react/dist/esm/icons/IconChevronRight.mjs";
+import IconMapPin from "@tabler/icons-react/dist/esm/icons/IconMapPin.mjs";
+import Crest from "../lib/Crest";
+import { formatTimeOfDay } from "../lib/format";
+import { displayName, nameParts, readableName } from "../lib/playerName";
+import { gameSituation } from "../live/fixtureStatus";
+import { published, unavailable } from "../live/gameDay";
 import { FormCell } from "../standings/standingsCells";
 import { groupPositionLabel } from "../standings/standingsGroups";
 import { shortTeamName } from "./gameUtils";
-import Crest from "../lib/Crest";
-import { useFixtureScore } from "../live/useFixtureScores";
 
-const MotionLink = m.create(Link);
-
-// A side's top scorer, as plain text: the card is already one link to the game. The surname alone below sm.
-function TopScorer({ scorer }) {
-  const full = displayName(scorer.personName ?? scorer.personKey);
-  const surname = nameParts(scorer.personName ?? scorer.personKey).last || full;
+function Club({ team, entry, scorer, form, showGroup, won }) {
+  const rank = showGroup ? groupPositionLabel(entry) : null;
+  const code = team?.tvCode || team?.clubCode || shortTeamName(team).slice(0, 3);
+  const last = form ? [...(entry?.form ?? [])].sort((a, b) => a.resultOrdinal - b.resultOrdinal).slice(-5) : [];
+  const name = scorer?.personName ?? scorer?.personKey;
   return (
-    <span className="fixture-scorer" title={`${full}, ${scorer.points} points`}>
-      <PlayerPortrait imageUrl={scorer.headshotUrl} className="fixture-scorer-photo" sizes="24px" />
-      <span className="fixture-scorer-name">
-        <ShortLabel short={surname} full={full} />
+    <div className="game-club">
+      <Crest url={team?.crestUrl} animate={false} className="game-crest"
+        fallback={<span className="game-crest" aria-hidden="true">{code}</span>} />
+      <span className="game-name">
+        <strong className={won ? "win" : undefined}>{shortTeamName(team)}</strong>
+        {entry?.basic && <span title={rank ?? undefined} className="game-record">
+          {entry.basic.gamesWon}–{entry.basic.gamesLost}
+          {rank && <span className="sr-only"> ({rank})</span>}
+        </span>}
       </span>
-      <span className="fixture-scorer-points">{scorer.points} PTS</span>
-    </span>
-  );
-}
-
-// A club's last five results, oldest first, as the standings table draws them; nothing without a form.
-function RecentForm({ entry }) {
-  const form = [...(entry?.form ?? [])].sort((a, b) => a.resultOrdinal - b.resultOrdinal).slice(-5);
-  if (form.length === 0) return null;
-  return (
-    <span className="fixture-form">
-      <FormCell form={form} />
-    </span>
-  );
-}
-
-function FixtureTeam({ team, entry, won, showGroup, scorer = null, showForm = false }) {
-  const position = showGroup ? groupPositionLabel(entry) : null;
-  return (
-    <div className={`fixture-team${won ? " win" : ""}`}>
-      <Crest url={team?.crestUrl} animate={false} keepSlot className="fixture-crest" />
-      <span className="fixture-team-name">
-        {shortTeamName(team)}
-      </span>
-      {entry?.basic ? (
-        <span className="fixture-team-record" title={position ?? undefined}>
-          {entry.basic.gamesWon}-{entry.basic.gamesLost}
-          {position ? <span className="sr-only"> ({position})</span> : null}
-        </span>
-      ) : (
-        <span className="fixture-team-record muted" aria-hidden="true">–</span>
-      )}
-      {scorer ? <TopScorer scorer={scorer} /> : null}
-      {showForm ? <RecentForm entry={entry} /> : null}
+      {scorer && <span className="fixture-scorer" title={displayName(name)}>
+        {nameParts(name).last} <b>{scorer.points} pts</b>
+      </span>}
+      {last.length > 0 && <span className="fixture-form"><FormCell form={last} /></span>}
     </div>
   );
 }
 
-// One game on the Games page. Upcoming games put the date and tip-off time in the middle; finished games put the score
-// there, with the winning side filled in.
-export default function GameCard({ game, scores, seasonCode, standingByClubCode, cancelled = false, showGroup = false, caption = null }) {
-  const { view, tip, link, status, eligible } = useFixtureScore(game, seasonCode, scores);
-  const hasScore = game.played && game.localScore != null && game.roadScore != null;
-  const localWon = hasScore && game.localScore > game.roadScore;
-  const roadWon = hasScore && game.roadScore > game.localScore;
-  const forfeit = game.gameStatus === "Walkover";
-  const overtime = game.overtimes > 1 ? `${game.overtimes}OT` : game.overtimes === 1 ? "OT" : null;
-  const localEntry = game.localTeam?.clubCode ? standingByClubCode.get(game.localTeam.clubCode) : null;
-  const roadEntry = game.roadTeam?.clubCode ? standingByClubCode.get(game.roadTeam.clubCode) : null;
-  // A game still to play also shows both clubs' recent form and the arena.
-  const upcoming = !game.played && !cancelled;
+function Venue({ name }) {
+  return name && <span className="fixture-venue" title={name}>
+    <IconMapPin size={14} aria-hidden />{readableName(name)}
+  </span>;
+}
+
+// Only a change to an already visible live score deserves a cue. Clock ticks,
+// initial values and the transition to an official result stay still.
+function Score({ points, live, className }) {
+  const number = useRef(null);
+  const previous = useRef(null);
+  useEffect(() => {
+    const before = previous.current;
+    previous.current = live ? points : null;
+    if (!live || before == null || points == null || before === points ||
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const animation = number.current.animate(
+      [{ backgroundColor: "color-mix(in srgb, var(--color-primary) 18%, transparent)" }, { backgroundColor: "transparent" }],
+      { duration: 380, easing: "ease-out" },
+    );
+    return () => animation.cancel();
+  }, [points, live]);
+  return <span ref={number} className={className}>{points ?? "–"}</span>;
+}
+
+function labelFor({ game, view, status, state, tip }, cancelled) {
+  if (state === "final") {
+    if (game.gameStatus === "Walkover") return "Forfeit";
+    const ot = published(game) ? game.overtimes : Number(view.period?.match(/^OT(\d+)$/)?.[1]);
+    return ot ? "Final · " + (ot > 1 ? ot : "") + "OT" : "Final";
+  }
+  if (cancelled) return "Not played";
+  if (unavailable(game)) return game.status === "postponed" ? "Postponed" : "Cancelled";
+  if (state === "pending") return status || "Score unavailable";
+  return status || (tip ? "Upcoming" : "Time to be confirmed");
+}
+
+export default function GameCard({ row, featured, standings, cancelled, showGroup, caption }) {
+  const { game, link, state, view, tip } = row;
+  const final = state === "final";
+  const official = published(game);
+  const upcoming = state === "next";
+  const score = official ? [game.localScore, game.roadScore] : view?.scheduled ? null : view?.score;
+  const decided = score?.every(Number.isFinite) && score[0] !== score[1];
+  const situation = (state === "live" || state === "last") && gameSituation(view);
+  const label = labelFor(row, cancelled);
+  const time = tip && (upcoming || final) ? formatTimeOfDay(tip) : null;
+  const teams = [game.localTeam, game.roadTeam];
+  const action = final || cancelled ? "Overview" : upcoming && !row.open ? "Preview" : "Game details";
+  const clubs = teams.map((team, i) => (
+    <Club key={i} team={team} entry={standings.get(team?.clubCode)} showGroup={showGroup}
+      scorer={official && game.gameStatus !== "Walkover" ? game.topScorers?.[i ? "road" : "local"] : null}
+      form={upcoming} won={final && decided && score[i] > score[1-i]} />
+  ));
+  const scoreLabel = score && (label === "Forfeit" ? "Forfeit awarded" : final ? "Final score" : "Score") +
+    " " + (score[0] ?? "-") + " to " + (score[1] ?? "-");
+  const scoreBlock = score && <span className="score-pill" aria-label={scoreLabel}>
+    {score.map((n, i) => {
+      const ahead = decided && n > score[1-i];
+      return <Score key={i} points={n} live={state === "live"}
+        className={ahead && final ? "win" : ahead && state === "live" ? "leading" : undefined} />;
+    })}
+  </span>;
+  const details = "game-details-" + game.gameCode;
+  const name = [teams.map(shortTeamName).join(" vs "), scoreLabel, label, time, caption, action].filter(Boolean).join(", ");
 
   return (
-    <MotionLink {...link} className="fixture-card" variants={listItem} {...wideCardHover}>
-      {caption ?? (showGroup ? game.groupName : null) ? <span className="micro-label block text-center">{caption ?? game.groupName}</span> : null}
-      <div className="fixture-card-body">
-        <FixtureTeam team={game.localTeam} entry={localEntry} won={localWon} showGroup={showGroup} scorer={game.played ? game.topScorers?.local : null} showForm={upcoming} />
-        <m.div className={eligible ? "fixture-center w-20 sm:w-26" : "fixture-center"} variants={centerPop}>
-          {game.played ? (
-            <>
-              <span
-                className="score-pill"
-                aria-label={`${forfeit ? "Forfeit awarded" : "Final score"} ${game.localScore ?? "-"} to ${game.roadScore ?? "-"}${overtime ? ` after ${overtime}` : ""}`}
-              >
-                <span className={localWon ? "win" : ""}>{game.localScore ?? "-"}</span>
-                <span className={roadWon ? "win" : ""}>{game.roadScore ?? "-"}</span>
-              </span>
-              <span className="fixture-date">{forfeit ? "Forfeit" : "Final"}{overtime ? ` · ${overtime}` : ""} · {formatShortDate(game.scheduledAt)}</span>
-            </>
-          ) : cancelled ? (
-            <><span className="fixture-date">Not played</span><span className="text-xs">Season cancelled</span></>
-          ) : status ? (
-            <>
-              {view?.score && (
-                <span className="score-pill" aria-label={`Score ${view.score[0]} to ${view.score[1]}`}>
-                  <span>{view.score[0]}</span>
-                  <span>{view.score[1]}</span>
-                </span>
-              )}
-              <span className="max-w-24 text-center text-xs font-semibold text-primary tabular-nums">{status}</span>
-            </>
-          ) : (
-            <>
-              <span className="fixture-date">{formatShortDate(tip)}</span>
-              <span className="fixture-time">{formatTimeOfDay(tip)}</span>
-            </>
-          )}
-        </m.div>
-        <FixtureTeam team={game.roadTeam} entry={roadEntry} won={roadWon} showGroup={showGroup} scorer={game.played ? game.topScorers?.road : null} showForm={upcoming} />
+    <Link {...link} id={"match-" + game.gameCode} aria-label={name} aria-describedby={details}
+      className={"fixture-card " + state + (featured ? " featured" : "")}>
+      {caption && <span className="game-caption">{caption}</span>}
+      <div className="fixture-center">
+        <span className="fixture-date">
+          {situation ? <>
+            <span className="game-signal">{state === "live" ? "Live" : "Last"}</span>
+            <span className="sr-only"> · </span>
+            <span className="game-clock">{situation}</span>
+          </> : label}
+          {time && <><span className="sr-only"> · </span>
+            <time className="fixture-time" dateTime={tip}>{time}</time></>}
+        </span>
+        {featured && scoreBlock}
+        {cancelled && !final && <small>Season cancelled</small>}
       </div>
-      {upcoming && game.venueName ? <span className="fixture-venue" title={game.venueName}>{game.venueName}</span> : null}
-      <span className="fixture-cta">{game.played || cancelled || view?.phase === "final" ? "Overview" : status ? "Game details" : "Preview"}</span>
-    </MotionLink>
+      <div className="game-sides" id={details}>
+        {clubs}
+        {!featured && scoreBlock}
+      </div>
+      {featured ? <div className="game-foot"><Venue name={game.venueName} />
+        <span>{action} <IconArrowRight size={16} aria-hidden /></span>
+      </div> : <>
+        {upcoming && <Venue name={game.venueName} />}
+        <IconChevronRight className="game-arrow" size={18} aria-hidden />
+      </>}
+    </Link>
   );
 }

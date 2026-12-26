@@ -148,6 +148,46 @@ test("two cards keep their scores through pending and failed polls, expire quiet
   expect(await page.evaluate(() => window.feeds.length)).toBe(0);
 });
 
+for (const width of [390, 1440]) {
+  test(`Games ranks six live games at period changes, not score changes at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const { year, scores, calls } = await fixtures(page, 6);
+    const setup = [["Q1", 1], ["Q3", 0], ["Q4", 6], ["Q4", 5], ["OT1", 8], ["Q2", 2]];
+    setup.forEach(([period, margin], i) => Object.assign(scores[i], { period, score: [80 + margin, 80] }));
+    await page.goto(`/${year}/games?phase=RS&round=13`);
+    const ids = selector => page.locator(selector).evaluateAll(nodes => nodes.map(node => Number(node.dataset.fixtureCode) - 9000));
+    const order = () => ids(".featured-games .fixture-card");
+    await expect.poll(order).toEqual([5, 4, 3, 2, 6, 1]);
+    await expect.poll(() => ids(".fixture-card.featured")).toEqual([5, 4]);
+    await expect(card(page, 2).locator(".leading, .win")).toHaveCount(0);
+    scores[2].score = [81, 80];
+    await revisit(page, 15000);
+    await expect(card(page, 3).locator(".score-pill")).toHaveAttribute("aria-label", "Score 81 to 80");
+    expect(await order()).toEqual([5, 4, 3, 2, 6, 1]);
+    scores[1].period = "Q4";
+    await revisit(page, 15000);
+    await expect.poll(order).toEqual([5, 2, 3, 4, 6, 1]);
+    scores[4].delayed = true;
+    Object.assign(scores[1], { phase: "final", done: true, score: [82, 80] });
+    await revisit(page, 15000);
+    await expect.poll(order).toEqual([3, 4, 6, 1]);
+    await expect(card(page, 5)).toContainText("Last · OT1");
+    await expect(card(page, 2).locator(".score-pill .win")).toHaveText("82");
+    await expect.poll(() => ids(".fixture-card.featured")).toEqual([3, 4]);
+    expect(calls.every(Array.isArray)).toBe(true);
+    expect(await page.evaluate(() => window.feeds.length)).toBe(0);
+    await page.locator('[data-score-jump="9001"]').click();
+    await expect(card(page, 1)).toBeFocused();
+    await expect(card(page, 1)).toBeInViewport();
+    await page.getByRole("button", { name: "Final 1", exact: true }).click();
+    await expect(page).toHaveURL(/show=final/);
+    await expect(page.locator(".fixture-card")).toHaveCount(1);
+    await expect(card(page, 2)).toBeVisible();
+    await page.getByRole("button", { name: "All 6", exact: true }).click();
+    await expect.poll(order).toEqual([3, 4, 6, 1]);
+  });
+}
+
 test("Games selects only visible eligible fixtures in the chosen round", async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 1100 });
   const { year, rows, calls, scores } = await fixtures(page);
@@ -166,7 +206,7 @@ test("Games selects only visible eligible fixtures in the chosen round", async (
   await expect(card(page, 3)).toContainText("Cancelled");
   await expect(card(page, 5)).toContainText("Final · OT");
   expect(calls).toEqual([[1]]);
-  await page.getByRole("tab", { name: /^(Round )?14$/ }).click();
+  await page.getByRole("combobox", { name: "Round", exact: true }).selectOption("14");
   await expect(card(page, 6)).toContainText("Live · OT1");
   expect(calls.at(-1)).toEqual([6]);
   expect(await page.evaluate(() => window.feeds.length)).toBe(0);

@@ -1,23 +1,22 @@
-import { SkeletonPageHeader } from "../lib/Skeleton";
+import "./TeamsPage.css";
 
-// Teams' skeletons, shared by the list (while it loads) and the whole page (while its code loads), so the two always match.
-// This file imports none of the page's code, so the page skeleton stays out of its bundle.
-
-// A season's clubs: 20 in the modern league.
-const CLUBS = 20;
-
-// The club cards in the loaded grid: a crest over the name on a phone, beside it from sm.
+// The route and the list request use the same card geometry as the loaded directory.
 export function TeamListSkeleton() {
   return (
-    <ul aria-hidden="true" className="grid grid-cols-2 gap-3 lg:grid-cols-3">
-      {Array.from({ length: CLUBS }, (_, index) => (
-        <li key={index} className="card card-border bg-base-100">
-          <div className="card-body items-center gap-2 p-3 sm:flex-row sm:gap-3 sm:p-4">
-            <div className="skeleton size-10 flex-none rounded-full" />
-            <div className="flex w-full min-w-0 flex-col items-center gap-1.5 sm:items-start">
-              <div className="skeleton h-4 w-3/4" />
-              <div className="skeleton h-3 w-1/3" />
+    <ul aria-hidden="true" className="club-grid">
+      {Array.from({ length: 20 }, (_, index) => (
+        <li key={index} className="club-card">
+          <div className="club-banner">
+            <div className="skeleton size-20 rounded-full" />
+          </div>
+          <div className="club-caption">
+            <div className="w-3/4 space-y-2">
+              <div className="skeleton h-5 w-full" />
+              <div className="skeleton h-3 w-2/3" />
             </div>
+          </div>
+          <div className="club-results">
+            <div className="skeleton h-6 w-full" />
           </div>
         </li>
       ))}
@@ -27,10 +26,8 @@ export function TeamListSkeleton() {
 
 export default function TeamsSkeleton() {
   return (
-    <div aria-hidden="true">
-      <div className="mb-6">
-        <SkeletonPageHeader />
-      </div>
+    <div aria-hidden="true" className="teams-directory">
+      <div className="skeleton mb-5 h-10 w-64 max-w-full sm:h-12" />
       <TeamListSkeleton />
     </div>
   );

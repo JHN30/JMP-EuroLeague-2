@@ -19,6 +19,15 @@ function Marker({ made, color }) {
   );
 }
 
+export function ShotLegend({ side }) {
+  return (
+    <span className="shot-legend" data-testid="shooting-legend">
+      <span><Marker made color={COLOR[side]} />made</span>
+      <span><Marker made={false} color={COLOR[side]} />missed</span>
+    </span>
+  );
+}
+
 /**
  * One team's field goals as a zone heat map, or as a shot chart. A click on the court or the buttons asks the dashboard
  * to switch, and it switches both teams together.
@@ -42,34 +51,15 @@ export function ShootingPanel({
   const unlocated = missing ? `${missing} without a location not shown` : "";
   // Before the first shot the court is drawn empty, so the dashboard keeps its in-game layout.
   const waiting = !shots.length && !missing;
-  const key = view === "shots" && shots.length > 0;
-  const caption = waiting ? "Shots appear once they are recorded." : [key && "made · missed", unlocated].filter(Boolean).join(" · ");
+  const caption = waiting ? "Shots appear once they are recorded." : unlocated;
 
   return (
-    <div className="flex flex-col gap-2 pt-2 lg:min-h-0 lg:flex-1" data-testid="shooting-panel" data-view={view}>
-      {caption && <div className="flex items-center justify-between gap-2">
-        <span
-          className="line-clamp-2 min-w-0 text-[0.7rem] leading-snug text-base-content/65"
-          title={caption || undefined}
-          data-testid="shooting-legend"
-        >
-          {key ? (
-            <>
-              <Marker made color={COLOR[side]} />
-              made <Marker made={false} color={COLOR[side]} />
-              missed
-              {unlocated && ` · ${unlocated}`}
-            </>
-          ) : (
-            caption
-          )}
-        </span>
-
-      </div>}
+    <div className="shooting-panel flex flex-col gap-2 pt-2 lg:min-h-0 lg:flex-1" data-testid="shooting-panel" data-view={view}>
+      {caption && <span className="text-[0.7rem] leading-snug text-base-content/65">{caption}</span>}
       {/* The shared buttons are the keyboard route; a click anywhere on the court is the mouse shortcut. The court is as tall as its width
           allows; on a desktop it shrinks, keeping its shape, when the column is too short for it. */}
       <div
-        className="cursor-pointer lg:min-h-0 lg:flex-1"
+        className="shooting-court cursor-pointer lg:min-h-0 lg:flex-1"
         onClick={() => set(view === "zones" ? "shots" : "zones")}
         data-testid="shooting-court"
       >

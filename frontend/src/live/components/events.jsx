@@ -33,6 +33,7 @@ export function EventRow({
       data-testid="event-row"
     >
       <div className="flex flex-col items-start gap-0.5">
+        {!chip && row.team && <span className="sr-only">{tvCode(header, row.team)}</span>}
         {!chipBeside && teamChip}
         <time className="text-[0.7rem] font-semibold leading-tight text-base-content/60">
           {row.period}

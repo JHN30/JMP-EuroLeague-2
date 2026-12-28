@@ -2,8 +2,9 @@ import Crest from "../lib/Crest";
 import { formatDate, formatDateTime, formatTimeOfDay } from "../lib/format";
 import { groupFor, matchContext, published, stale, unavailable } from "./gameDay";
 import { gameSituation } from "./fixtureStatus";
+import { ScoreGain } from "./components/ScoreGain";
 
-function Club({ team, side, large, result }) {
+function Club({ team, side, large, result, children }) {
   const name = team?.abbreviatedName || team?.name || side;
   const code = team?.tvCode || team?.clubCode || name.slice(0, 3).toUpperCase();
   const size = large ? "size-12 sm:size-24" : "live-crest";
@@ -13,9 +14,10 @@ function Club({ team, side, large, result }) {
     </span>
   );
   return (
-    <div className={large ? "grid min-w-0 self-start justify-items-center gap-2 text-center" : "live-club"}>
+    <div className={large ? "relative grid min-w-0 self-start justify-items-center gap-2 text-center" : "live-club"}>
       <Crest url={team?.crestUrl} header={large} fallback={fallback} animate={false} className={size} />
       <span className={`max-w-full leading-tight wrap-anywhere ${large ? "text-sm font-semibold sm:text-xl" : "live-name"} ${result || ""}`}>{name}</span>
+      {children}
     </div>
   );
 }
@@ -88,7 +90,9 @@ export function LiveMatch({ game, view, now, large = false, showContext = false 
         <span className="muted text-xs">{context}</span>
       </div>
       <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 px-2 py-8 sm:gap-5 sm:px-5 sm:py-12">
-        <Club team={game.localTeam} large side="Home" />
+        <Club team={game.localTeam} large side="Home">
+          {playing && score && <ScoreGain key={view.key} score={score} side={0} />}
+        </Club>
         <div className="grid justify-items-center gap-2 text-center">
           <strong aria-live="polite" aria-atomic="true" className="stat-value text-[clamp(1.5rem,8vw,2rem)] leading-none font-bold whitespace-nowrap tabular-nums sm:text-6xl lg:text-7xl">
             {time || (score ? <Score score={score} /> : "vs")}
@@ -96,7 +100,9 @@ export function LiveMatch({ game, view, now, large = false, showContext = false 
           {clock && <span className="rounded-md bg-base-200 px-2 py-1 text-xs font-semibold whitespace-nowrap tabular-nums sm:text-sm">{clock}</span>}
           {overtime && <span className="muted text-xs">{overtime}</span>}
         </div>
-        <Club team={game.roadTeam} large side="Away" />
+        <Club team={game.roadTeam} large side="Away">
+          {playing && score && <ScoreGain key={view.key} score={score} side={1} />}
+        </Club>
       </div>
       <div className="flex flex-wrap items-center justify-center gap-2 border-t border-base-300 px-3 py-2 text-center text-xs">
         {scheduled && <time className="muted" dateTime={scheduled}>{formatDateTime(scheduled)}</time>}

@@ -1,3 +1,4 @@
+import "./gameDetail.css";
 import { useMediaQuery } from "../lib/useMediaQuery";
 import { lazy, Suspense, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -46,6 +47,7 @@ import ShootingStudio from "./ShootingStudio";
 import { PORTRAIT_WIDTH, sizedImageUrl } from "../lib/imageSize";
 import Crest from "../lib/Crest";
 
+const GamePreview = import.meta.env.DEV ? lazy(() => import("../live/GamePreview")) : null;
 const NativeGame = lazy(() => import("../live/NativeGame"));
 
 const GAME_TABS = [
@@ -632,9 +634,7 @@ function CurrentGame({ season, game, report, back }) {
   if (!checked) return pending;
   return (
     <Suspense fallback={pending}>
-      <NativeGame season={season} game={report.data.game} report={report} back={back}>
-        <OverviewTab game={report.data.game} seasonCode={season} />
-      </NativeGame>
+      <NativeGame season={season} game={report.data.game} report={report} back={back} />
     </Suspense>
   );
 }
@@ -642,7 +642,9 @@ function CurrentGame({ season, game, report, back }) {
 export default function GameDetailPage() {
   const { seasonCode, gameCode: gameSegment } = useParams();
   const gameCode = codeFromSegment(gameSegment);
-  const { state } = useLocation();
+  const { state, search: query } = useLocation();
+  const view = import.meta.env.DEV ? new URLSearchParams(query).get("view") : null;
+  const preview = view === "live" || view === "upcoming";
   const current = useDefaultSeasonCode();
   const isCurrent = current.data === seasonCode;
   const origin = state?.fixtureFrom;
@@ -673,7 +675,7 @@ export default function GameDetailPage() {
   useDocumentTitle(game ? `${teamName(game.localTeam)} vs ${teamName(game.roadTeam)}` : "Games");
 
   // A failed refresh can leave a usable published game, including a preview resolved by another page.
-  const loadStats = game?.played === true && (isCurrent || gameQuery.isSuccess);
+  const loadStats = !preview && game?.played === true && (isCurrent || gameQuery.isSuccess);
   const boxScoreQuery = useQuery({
     queryKey: ["box-score", seasonCode, gameCode],
     queryFn: () => getBoxScore(seasonCode, gameCode),
@@ -716,10 +718,17 @@ export default function GameDetailPage() {
     enabled: loadStats && (tab === "shooting" || tab === "comparison"),
   });
 
+  if (GamePreview && preview && gameQuery.data?.game) {
+    return <Suspense fallback={<GamePageSkeleton />}>
+      <GamePreview mode={view} season={seasonCode} report={gameQuery.data}
+        back={fixtureBack ?? <BackLink to={`/${seasonCode}/games`} label="Games" />} />
+    </Suspense>;
+  }
+
   const needsSeason = game && !published(game) && !cancelled;
   const notFound = gameQuery.error?.response?.status === 404;
   const awaitingReport = !game && !notFound && !gameQuery.isSuccess;
-  if (isCurrent && !cancelled && (needsSeason || awaitingReport)) {
+  if (!preview && isCurrent && !cancelled && (needsSeason || awaitingReport)) {
     // Live has a season-wide schedule in memory. Other lists pass the fixture, never a copy of its score.
     const row = (fixtureBack && state.fixture) ??
       client.getQueryData(["live-schedule", seasonCode])?.find(row => String(row.gameCode) === gameCode);
@@ -766,9 +775,9 @@ export default function GameDetailPage() {
   const listQuery = listParams.size > 0 ? `?${listParams}` : "";
 
   return (
-    <div>
+    <div className="game-report">
       {fixtureBack ?? <BackLink to={`/${seasonCode}/games${listQuery}`} label="Games" />}
-      <MatchupHeader game={game} officials={gameQuery.data?.officials} venue={gameQuery.data?.venue} seasonCode={seasonCode} localWon={localWon} roadWon={roadWon} />
+      <MatchupHeader overtime={boxScoreQuery.data?.periodScores?.some(p => p.periodNumber > 4)} game={game} officials={gameQuery.data?.officials} venue={gameQuery.data?.venue} seasonCode={seasonCode} localWon={localWon} roadWon={roadWon} />
       {gameQuery.isRefetchError && !gameQuery.isFetching && (
         <AsyncState status="error" compact message="Could not refresh the game report." onRetry={() => gameQuery.refetch()} />
       )}

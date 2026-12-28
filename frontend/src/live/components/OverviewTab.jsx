@@ -245,6 +245,65 @@ function PeriodTable({ box, codes, period }) {
   );
 }
 
+/** What the scoreboard's quarter table leaves out: the score after each period and which team outscored the other in it. */
+function PeriodScores({ box, codes, period }) {
+  const columns = periodColumns(box).map((c) => ({ ...c, played: periodPlayed(box, c.key, c.n, period) }));
+  const after = runningScores(box, columns.map((c) => c.key));
+  const cell = "px-0.5 py-1 text-center tabular-nums first:text-left min-[400px]:px-1.5 sm:px-2";
+  const line = "border-b border-base-300/60";
+  const margin = ({ key, played }) => {
+    const [a, b] = box.map((t) => t.quarters[key]);
+    if (!played || a == null || b == null) return "–";
+    if (a === b) return "Even";
+    return (
+      <span className={`font-bold ${a > b ? "text-primary" : "text-secondary"}`} data-won>
+        {codes[a > b ? 0 : 1]} +{Math.abs(a - b)}
+      </span>
+    );
+  };
+  return (
+    <div className="overflow-x-auto">
+      <table className="data-table-sticky w-full border-collapse whitespace-nowrap text-sm max-[24rem]:text-xs" data-testid="overview-periods">
+        <caption className="sr-only">Score after each period and the points between the teams in it</caption>
+        <thead>
+          <tr className="text-[0.7rem] font-extrabold uppercase tracking-wider text-base-content/60">
+            <th scope="col" className={`${cell} ${line}`}>
+              <span className="sr-only">Figure</span>
+            </th>
+            {columns.map((c) => (
+              <th key={c.key} scope="col" className={`${cell} ${line}`}>
+                {c.label}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          <tr data-testid="running-scores">
+            <th scope="row" className={`${cell} ${line} text-xs font-semibold`}>
+              Score
+            </th>
+            {columns.map((c, i) => (
+              <td key={c.key} className={`${cell} ${line} font-semibold`}>
+                {after[i] && c.played ? `${after[i][0]}–${after[i][1]}` : "–"}
+              </td>
+            ))}
+          </tr>
+          <tr data-testid="period-margins">
+            <th scope="row" className={`${cell} text-xs font-semibold`}>
+              Margin
+            </th>
+            {columns.map((c) => (
+              <td key={c.key} className={cell}>
+                {margin(c)}
+              </td>
+            ))}
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 /**
  * The " · " between items in a line that wraps: a no-break space before the dot keeps it on the item before, so a wrapped
  * line never starts with a dot.
@@ -376,13 +435,14 @@ function TeamsPanel({ h, plays, complete, box, schedule, missing }) {
 
 /**
  * The game at a glance: Header's game facts, period scores, teams, and officials, then the headline team statistics,
- * with a way to the full comparison.
+ * with a way to the full comparison. `quartersShown` says that the scoreboard above already lists the points in each period.
  */
 export function OverviewTab({
   game,
   plays,
   reference,
   onCompare,
+  quartersShown = false,
 }) {
   const h = game.data.header;
   const { playsLate } = game;
@@ -392,6 +452,7 @@ export function OverviewTab({
   const codes = game.sides ? sideCodes(game.sides) : ["", ""];
   // Before tip-off the period table and team stats would only show empty rows and 0 against 0.
   const waiting = notStarted(game);
+  const brief = quartersShown && box?.length === 2;
   return (
     // Two columns on desktop that end level: the game facts stacked on the left, whose last panel takes up any
     // difference, and team stats alone on the right, stretched by the grid.
@@ -409,9 +470,14 @@ export function OverviewTab({
           )}
         </Panel>
         <Panel>
-          <PanelTitle title="Score by quarter" note="Points in each period; the Score row is the score after it" />
+          <PanelTitle
+            title={brief ? "Score after each quarter" : "Score by quarter"}
+            note={brief ? "Margin is the difference between the teams within the period" : "Points in each period; the Score row is the score after it"}
+          />
           {waiting ? (
             <Empty text="Appears once the game starts." />
+          ) : brief ? (
+            <PeriodScores box={box} codes={codes} period={period} />
           ) : box && box.length > 1 ? (
             <PeriodTable box={box} codes={codes} period={period} />
           ) : (

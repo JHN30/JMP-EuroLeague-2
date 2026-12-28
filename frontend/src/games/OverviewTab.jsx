@@ -184,17 +184,16 @@ export default function OverviewTab({ game, seasonCode, boxScoreQuery, playByPla
   const localTotal = totalFor("local");
   const roadTotal = totalFor("road");
 
-  // Below lg the sections stack in reading order: the line score, the two team cards, the key stats, the score flow. From lg
-  // the line score and the score flow share the top row, and the key stats sit between the two team cards under them.
+  // Pair the line score with the flow before the player breakdown at every width.
   return (
-    <m.div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:gap-4" variants={sectionContainer} initial="hidden" animate="show">
+    <m.div className="game-summary grid grid-cols-1 gap-6 lg:grid-cols-2 lg:gap-4" variants={sectionContainer} initial="hidden" animate="show">
       <m.section variants={sectionItem} className="lg:col-start-1 lg:row-start-1 lg:flex lg:flex-col">
-        <PanelHeader kicker="LINE SCORE" title="Score by period" compact />
+        <PanelHeader title="Score by period" compact />
         <PeriodTable periodScores={boxScore.periodScores} localTeam={game.localTeam} roadTeam={game.roadTeam} forfeit={game.gameStatus === "Walkover"} fill />
       </m.section>
 
-      <m.section variants={sectionItem} className="lg:col-span-2 lg:row-start-2">
-        <PanelHeader kicker="SUMMARY" title="Best players, leaders and key stats" compact />
+      <m.section variants={sectionItem} className="max-lg:order-last lg:col-span-2 lg:row-start-2">
+        <PanelHeader title="Best players, leaders and key stats" compact />
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_minmax(0,1fr)]">
           {hasPlayers ? (
             <>
@@ -220,7 +219,7 @@ export default function OverviewTab({ game, seasonCode, boxScoreQuery, playByPla
       </m.section>
 
       <m.section variants={sectionItem} className="lg:col-start-2 lg:row-start-1">
-        <PanelHeader kicker="FLOW" title="Score flow" compact />
+        <PanelHeader title="Score flow" compact />
         <FlowSection game={game} playByPlayQuery={playByPlayQuery} />
       </m.section>
     </m.div>

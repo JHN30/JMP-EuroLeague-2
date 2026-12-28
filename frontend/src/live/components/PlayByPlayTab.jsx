@@ -148,8 +148,9 @@ export function PlayByPlayTab({
     const r = list.current?.getBoundingClientRect();
     if (!r) return;
     const behavior = matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
-    // Newest first: the toolbar back under the site header. Oldest first: the last row at the bottom of the screen.
-    const top = oldest ? scrollY + r.bottom - innerHeight + 16 : scrollY + r.top - siteHeader - 8;
+    // Newest first: the toolbar back under the site header and the pinned score. Oldest first: the last row at the bottom of the screen.
+    const pinned = document.querySelector("[data-pinned-score]")?.offsetHeight ?? 0;
+    const top = oldest ? scrollY + r.bottom - innerHeight + 16 : scrollY + r.top - siteHeader - pinned - 8;
     // From far away, jump to a screen short of it first, so the smooth part stays short.
     if (Math.abs(top - scrollY) > innerHeight) scrollTo({ top: top + (top > scrollY ? -innerHeight : innerHeight) });
     scrollTo({ top: Math.max(0, top), behavior });
@@ -173,11 +174,11 @@ export function PlayByPlayTab({
   );
   return (
     <Panel>
-      <div ref={list} style={{ "--pbp-head": `calc(var(--app-nav-height) + var(--live-pinned, 0px))`, "--pbp-head-lg": `${siteHeader + barHeight}px` }}>
+      <div ref={list} style={{ "--pbp-head": `calc(var(--app-nav-height) + var(--live-pinned, 0px))`, "--pbp-head-lg": `calc(${siteHeader + barHeight}px + var(--live-pinned, 0px))` }}>
         <div
           ref={bar}
           className="-mx-3 -mt-3 mb-1 rounded-t-box border-b border-base-300/60 bg-base-100 px-3 py-2 lg:sticky lg:z-20"
-          style={{ top: siteHeader }}
+          style={{ top: `calc(${siteHeader}px + var(--live-pinned, 0px))` }}
           data-testid="pbp-toolbar"
         >
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 max-[24rem]:gap-x-2 lg:gap-x-3 lg:gap-y-1">

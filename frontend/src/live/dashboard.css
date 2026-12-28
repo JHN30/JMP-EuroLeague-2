@@ -1,0 +1,740 @@
+.live-game-view {
+  @media (min-width: 64rem) {
+    margin-top: -12px;
+  }
+}
+/* The header can scroll away from the dashboard. Leave the ends of the
+   document reachable, including the local replay scrubber below the board. */
+@media (min-width: 64rem) {
+  .app-nav:has(+ main .live-game-view) { position: relative; }
+  html:has(.live-game-view) {
+    scroll-snap-type: y proximity;
+    .app-nav { scroll-snap-align: start; }
+    .site-footer { scroll-snap-align: end; }
+    .game-dashboard { scroll-snap-align: center; scroll-snap-stop: always; }
+  }
+  .live-game-view .game-dashboard {
+    height: calc(100dvh - 20px);
+    min-height: 555px;
+    --lead: clamp(137px, 21vh, 322px);
+    /* The last term gives up height faster on a short window, where the score panel has the least to spare. */
+    --crest: clamp(48px, min(11vh, 6.2vw, 22vh - 78px), 200px);
+    --gap: clamp(7px, 1.15vh, 22px);
+    --pad: clamp(7px, 1.5vh, 30px);
+    font-size: clamp(13px, min(1.05vw, 1.9vh), 30px);
+  }
+}
+/* Tabbing to a control never leaves it behind the site header or the pinned score. */
+@media (width < 64rem) {
+  html:has(.live-game-view) { scroll-padding-top: calc(var(--app-nav-height) + 3rem + 8px); }
+}
+/* The other views keep the pinned score at every width, and a view opened from deep in another starts just under it. */
+html:has(.live-detail-view) { scroll-padding-top: calc(var(--app-nav-height) + 3rem + 8px); }
+.live-detail-view > .tab-panel { scroll-margin-top: 0; }
+.game-tools {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  .tabs {
+    flex: 1;
+    min-width: 0;
+    --tab-text: 14px;
+    --tab-pad: 8px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .tab { flex: none; }
+  @media (max-width: 680px) {
+    .tabs { --tab-pad: 6px; --tab-text: 13px; }
+  }
+}
+
+/* Beside the crest, on the side nearer the score, so it covers neither the crest nor the name. */
+.score-gain {
+  position: absolute;
+  top: calc(var(--crest, 100%) / 2);
+  left: calc(50% + var(--crest, 0px) / 2 + 0.15em);
+  color: var(--primary-text);
+  font: 750 1.4em/1.1 var(--font-display);
+  pointer-events: none;
+  &.away { color: var(--color-secondary); left: auto; right: calc(50% + var(--crest, 0px) / 2 + 0.15em); }
+  @media (prefers-reduced-motion: no-preference) {
+    animation: basket-gain 1.6s ease-out both;
+  }
+}
+@keyframes basket-gain {
+  from { transform: translateY(0.2em); }
+  75% { opacity: 1; }
+  to { opacity: 0; transform: translateY(-0.15em); }
+}
+
+/* Shared by the Dashboard and the compact header over the other views. */
+:is(.game-dashboard, .live-header) {
+  --quiet: color-mix(in srgb, var(--color-base-content) 73%, var(--color-base-100));
+  --rule: var(--color-base-300);
+  --hot: var(--primary-text);
+  --cool: var(--color-secondary);
+  --display: var(--font-display);
+  --tint: color-mix(in srgb, var(--color-base-content) 5%, transparent);
+  --gap: clamp(7px, 0.9vh, 13px);
+  --pad: clamp(9px, 1.2vh, 16px);
+  --lead: clamp(146px, 17.2vh, 196px);
+  --switch: max(34px, 2.5em);
+  --views: 7.75rem;
+  display: grid;
+  gap: var(--gap);
+  font-size: clamp(13px, min(0.95vw, 1.84vh), 17px);
+  font-variant-numeric: tabular-nums;
+
+  .panel {
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    padding: var(--pad) clamp(10px, 1vw, 19px);
+  }
+  .side0 { --team: var(--hot); }
+  .side1 { --team: var(--cool); }
+  .cyan { color: var(--cool); }
+  .orange { color: var(--hot); }
+
+  .cap { display: flex; align-items: center; justify-content: space-between; gap: 4px 8px; flex: none; }
+  .cap h2 { font: 750 1.06em/1.2 "Inter Variable", sans-serif; letter-spacing: -0.035em; white-space: nowrap; margin-right: auto; }
+  .jump,
+  .maximize,
+  .choices button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    color: var(--quiet);
+    border: 1px solid var(--rule);
+    border-radius: 6px;
+    min-height: 26px;
+    padding: 0 7px;
+    font-size: max(0.77em, 12px);
+    font-weight: 700;
+    white-space: nowrap;
+    background: transparent;
+  }
+  :is(.jump, .maximize, .choices button):hover { background: var(--tint); }
+  .choices {
+    display: flex;
+    flex: none;
+    border-radius: 7px;
+    background: var(--color-base-200);
+    box-shadow: inset 0 0 0 1px var(--rule);
+  }
+  .choices button { border-color: transparent; padding-inline: 0.9em; }
+  .choices button[aria-pressed="true"] {
+    color: var(--hot);
+    background: color-mix(in srgb, currentColor 10%, transparent);
+  }
+  .both-courts {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    color: var(--quiet);
+    font-weight: 650;
+    .choices button { font-size: max(0.88em, 13px); min-height: var(--switch); }
+  }
+
+  .leader {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-width: 0;
+    padding: 2px;
+    border-radius: 5px;
+    strong { font: 700 1.5em/1.08 var(--display); }
+    span { max-width: 100%; font-size: 0.88em; font-weight: 700; }
+    u { text-decoration-style: dotted; text-underline-offset: 3px; }
+  }
+  button.leader:hover { background: var(--tint); }
+  div.top-three,
+  .totals { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); text-align: center; line-height: 1.23; }
+  div.top-three .leader span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  :is(.top-three, .totals) small,
+  .scoreboard thead,
+  .score-head > span,
+  .club > span:not(.score-gain) { font-size: max(0.78em, 12px); font-weight: 750; color: var(--quiet); text-transform: uppercase; }
+  .totals { grid-template-columns: repeat(7, 1fr); padding-inline: 3%; }
+  .totals b { display: block; font-size: 0.93em; }
+  .totals b.ahead { color: var(--team); }
+  .totals small { font-size: max(0.7em, 11px); }
+
+  .stream { margin-top: 5px; }
+  .stream .event-row { margin-inline: 0; grid-template-columns: 3em 1fr auto; height: auto; padding: 4px 4px 4px 8px; gap: 8px; }
+  .stream .event-row:is(b, strong),
+  .stream .event-row :is(b, strong) { font-size: 1em; }
+  .stream .event-row :is(p, time) { font-size: max(0.83em, 12px); color: var(--quiet); }
+  .stream .event-row p { margin: 0; }
+  .stream [data-testid="event-tag"] { font-size: max(12px, 0.7em); }
+  .stream [data-testid="team-chip"].text-primary { color: var(--hot); }
+  @media (hover: hover) {
+    .stream .event-row:hover { background: var(--tint); border-radius: 4px; }
+  }
+
+  .floor .shooting-panel { padding-top: 6px; gap: 3px; }
+  .shot-legend {
+    display: flex;
+    gap: 0.7em;
+    color: var(--quiet);
+    font-size: max(12px, 0.82em);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .shot-legend svg { width: 1em; height: 1em; margin-right: 0.2em; }
+  .trend > .cap { margin-bottom: 8px; }
+  .trend .viz-svg { touch-action: pan-y; }
+  .trend .viz-svg text { font-size: 12px; opacity: 0.8; }
+  .trend :is(.lead-facts, [data-testid="lead-readout"]),
+  .trend > p { font-size: max(0.8em, 12px); line-height: 1.3; }
+
+  .missing { margin: auto; padding: 8px; text-align: center; }
+  .missing > p { padding: 0; color: var(--color-base-content); }
+  .missing > p + p { margin-top: 2px; font-size: max(0.83em, 12px); color: var(--quiet); }
+
+  .scoreboard { padding: 0; }
+  .score-head { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; padding: 0.55em 0.9em; border-bottom: 1px solid var(--rule); }
+  .score-head strong {
+    color: var(--hot);
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    font-size: max(0.78em, 12px);
+  }
+  .score-head h2 { font: 750 max(1em, 14px)/1.2 "Inter Variable", sans-serif; letter-spacing: -0.02em; white-space: nowrap; }
+  .score-head strong:before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .score-head > b {
+    padding: 1px 8px;
+    font-size: max(12px, 0.76em);
+    color: var(--color-success);
+    background: color-mix(in srgb, currentColor 10%, transparent);
+    border-radius: 6px;
+  }
+  .score-head .state-pause { color: var(--color-warning); }
+  .score-head > span { margin-left: auto; }
+  .maximize { padding: 0 5px; min-width: 28px; }
+  .score-head .views { flex: none; }
+  .score-head .game-views-trigger {
+    anchor-name: --game-views;
+    color: var(--color-base-content);
+    background-color: var(--tint);
+    padding-inline: 10px;
+    gap: 6px;
+    min-height: 34px;
+  }
+  .score-head .game-views-trigger:is(:hover, :has(+ :popover-open)) { border-color: var(--hot); color: var(--hot); }
+  .game-views-trigger:has(+ :popover-open) svg { transform: rotate(180deg); }
+  .game-views {
+    position: fixed;
+    margin: auto;
+    inset: 0;
+    width: min(15rem, 95vw);
+    max-height: calc(100dvh - 24px);
+    padding: 5px;
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-box);
+    background: var(--color-base-100);
+    color: var(--color-base-content);
+    box-shadow: 0 8px 24px #0003;
+    @supports (position-area: bottom span-left) {
+      position-anchor: --game-views;
+      position-area: bottom span-left;
+      position-try-fallbacks: flip-block, flip-inline;
+      justify-self: end;
+      align-self: start;
+      inset: auto;
+      margin: 6px 0;
+      max-height: min(26rem, 100% - 12px);
+      /* Open away from the score when the right-hand column leaves room. */
+      @media (min-width: 64rem) {
+        position-area: bottom right;
+        justify-self: start;
+        margin-left: -2rem;
+      }
+    }
+    .tabs { display: grid; --tab-text: 14px; --tab-pad: 0.5rem; --tab-line: 0; }
+    .tab { justify-content: start; gap: 12px; min-height: 44px; border-radius: var(--radius-field); }
+    .tab:hover { background: var(--tint); }
+    .tab:focus-visible { outline-offset: -2px; }
+    .tab[aria-selected="true"] {
+      color: var(--hot);
+      background: color-mix(in srgb, var(--hot) 10%, transparent);
+    }
+  }
+
+  .matchup {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+    padding: 0.3em 6px;
+    text-align: center;
+  }
+  .club {
+    position: relative;
+    display: flex;
+    align-items: center;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+    line-height: 1.18;
+  }
+  /* The square is reserved before the image arrives, and the code that replaces a failed one keeps it. */
+  .club :is(img, .crest-code) { flex: none; width: var(--crest); height: var(--crest); margin-bottom: 4px; }
+  .crest-code {
+    display: grid;
+    place-items: center;
+    font: 700 calc(var(--crest) * 0.36)/1 var(--display);
+    letter-spacing: 0.02em;
+    border-radius: var(--radius-box);
+    color: var(--club-code, var(--hot));
+    background: color-mix(in srgb, currentColor 9%, transparent);
+  }
+  .club:last-child { --club-code: var(--cool); }
+  .club > b:not(.crest-code) { max-width: 100%; font-size: 1.05em; overflow-wrap: anywhere; text-wrap: balance; }
+  .club > span:not(.score-gain) { letter-spacing: 0.04em; }
+  a.club:hover b { text-decoration: underline; }
+  .scoreline > strong { display: block; font: 700 var(--score)/1 var(--display); white-space: nowrap; }
+  .scoreline > .three-digits { font-size: calc(var(--score) * 0.86); }
+  .scoreline i {
+    font: inherit;
+    display: inline-block;
+    transform: translateY(-0.08em);
+    color: var(--quiet);
+    margin: 0 0.18em;
+  }
+  .scoreline div { font-size: 1.12em; font-weight: 800; margin-top: 4px; }
+  /* The run's line stays when there is none, so the page below it does not move. */
+  .scoreline > b { display: block; min-height: 1.5em; font-size: max(0.85em, 12px); text-transform: uppercase; }
+  .periods { overflow-x: auto; padding-block: 0.45em; border-top: 1px solid var(--rule); }
+  .period-table { position: relative; width: fit-content; margin-inline: auto; }
+  .scoreboard table { text-align: center; font-weight: 600; font-size: 0.94em; line-height: 1.42; border-collapse: collapse; }
+  .scoreboard :is(th, td) { padding: 1px clamp(6px, 0.72vw, 18px); white-space: nowrap; }
+  .scoreboard tr > :first-child { min-width: 44px; }
+  .scoreboard tr > :nth-last-child(2) { border-left: 1px solid var(--rule); }
+  .penalty {
+    color: var(--color-warning);
+    background: color-mix(in srgb, currentColor 15%, transparent);
+    border-radius: 5px;
+    padding-inline: 0.45em;
+  }
+  /* The corner above the club codes is empty. The button reaches over the first code to give a full touch target. */
+  .terms-trigger {
+    position: absolute;
+    top: 0;
+    left: 0;
+    display: grid;
+    justify-items: center;
+    align-items: start;
+    width: max(44px, 2.5em);
+    height: max(44px, 2.5em);
+    padding-top: 1px;
+    color: var(--quiet);
+    anchor-name: --terms;
+    &:is(:hover, :has(+ :popover-open)) { color: var(--hot); }
+    svg { width: max(16px, 1.1em); height: max(16px, 1.1em); }
+    &:focus-visible { outline: none; }
+    &:focus-visible svg { outline: 2px solid var(--color-primary); outline-offset: 1px; border-radius: 50%; }
+  }
+  .terms {
+    position: fixed;
+    inset: 0;
+    margin: auto;
+    width: min(21rem, calc(100vw - 24px));
+    height: fit-content;
+    max-height: calc(100dvh - 24px);
+    overflow: auto;
+    padding: 12px 14px;
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-box);
+    background: var(--color-base-100);
+    color: var(--color-base-content);
+    box-shadow: 0 8px 24px #0003;
+    font-size: 14px;
+    line-height: 1.4;
+    @supports (position-area: bottom) {
+      position-anchor: --terms;
+      position-area: bottom;
+      position-try-fallbacks: flip-block;
+      inset: auto;
+      margin: 4px 12px;
+      max-height: 100%;
+    }
+    dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; }
+    dt { font-weight: 750; }
+    p { margin-top: 8px; color: var(--quiet); font-size: 13px; }
+  }
+  .feed-notice { padding: 4px 8px; text-align: center; font-weight: 600; }
+  .last-basket {
+    padding: 8px;
+    border-top: 1px solid var(--rule);
+    text-align: center;
+    font-size: 13px;
+    line-height: 1.35;
+    color: var(--quiet);
+    b { color: var(--color-base-content); }
+  }
+  .arena {
+    display: grid;
+    grid-template-columns: 1fr minmax(0, 54%) 1fr;
+    align-items: center;
+    column-gap: 8px;
+    padding: 0.35em 1em;
+    border-top: 1px solid var(--rule);
+    background: color-mix(in srgb, var(--color-base-100) 50%, transparent);
+    color: var(--quiet);
+    font-weight: 600;
+    font-size: max(0.86em, 12px);
+    text-align: center;
+    > a { margin: 0; padding: 0; min-height: 28px; justify-self: start; font-size: 1em; }
+    > span { grid-column: 2; text-transform: uppercase; overflow-wrap: anywhere; }
+    > button {
+      display: flex;
+      white-space: nowrap;
+      align-items: center;
+      gap: 4px;
+      min-height: 28px;
+      justify-self: end;
+    }
+    > button:hover { color: var(--hot); }
+  }
+  [data-theme="light-euroleague"] & {
+    --club-text: color-mix(in srgb, var(--color-secondary) 82%, var(--color-base-content));
+    .club:last-child { --club-code: var(--club-text); }
+    .stream [data-testid="team-chip"].text-secondary { color: var(--club-text); }
+    :is(.score-head .state-pause, .feed-notice, .penalty, [data-testid="event-tag"]) {
+      color: color-mix(in srgb, var(--color-warning) 77%, var(--color-base-content));
+    }
+  }
+  /* The button's place is kept while the pinned score holds it, so the page does not move. */
+  @media (width < 64rem) {
+    .score-head .views { width: var(--views); height: var(--control); }
+    .score-head .game-views-trigger { width: 100%; min-height: var(--control); font-size: 13px; }
+  }
+  @media (max-width: 680px) {
+    /* The date and the timeout chip share a second line, so a chip coming and going does not move the page. */
+    .score-head {
+      padding: 5px 8px 6px 12px;
+      gap: 2px 8px;
+      &::before { content: ""; order: 1; flex-basis: 100%; }
+      > span { order: 2; margin: 0; line-height: 22px; }
+      > b { order: 3; margin-left: auto; }
+      .views { margin-left: auto; }
+    }
+    .club > b:not(.crest-code) { font-size: 13px; }
+    .scoreline i { margin-inline: 0.1em; }
+    .scoreboard :is(th, td) { padding-inline: clamp(2px, 1.3vw, 8px); }
+    .scoreboard:has(tr > :nth-child(10)) :is(th, td) { padding-inline: clamp(2px, (100vw - 300px) / 20, 8px); }
+    .scoreboard:has(tr > :nth-child(10)) tr > :first-child { min-width: 32px; }
+  }
+  /* Under the pinned score the Game views button joins the bar. It is the same button, so there is only ever one. */
+  [data-pinned-score] + .scoreboard .game-views-trigger {
+    position: fixed;
+    z-index: 21;
+    top: calc(var(--app-nav-height) + 2px);
+    right: 0.75rem;
+    width: var(--views);
+    min-height: 44px;
+    font-size: 13px;
+    @media (min-width: 40rem) { right: 1.25rem; }
+    @media (min-width: 64rem) { right: 2rem; }
+  }
+}
+
+.game-dashboard {
+  /* The full header has no spare room for its view name on desktop or on the smallest phones. */
+  @media (min-width: 64rem), (max-width: 370px) {
+    .score-head h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  }
+  &:fullscreen {
+    height: 100dvh;
+    background: var(--color-base-200);
+    padding: 10px;
+    overflow: auto;
+    scroll-padding-top: calc(3rem + 8px);
+    [data-pinned-score] { top: 0; }
+    [data-pinned-score] + .scoreboard .game-views-trigger { top: 2px; }
+  }
+
+  /* Desktop: three columns in one window. The markup stays in reading order and the grid places each panel. */
+  @media (min-width: 64rem) {
+    height: calc(100dvh - var(--app-nav-height) - 68px);
+    min-height: 560px;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.58fr) minmax(0, 1fr);
+    grid-template-rows: var(--lead) minmax(106px, 1fr) minmax(220px, 48%);
+    --score: clamp(44px, min(5.1vw, 9.6vh), 180px);
+    .side0 { grid-column: 1; }
+    .side1 { grid-column: 3; }
+    .players { grid-row: 1; justify-content: space-between; }
+    .keyplays { grid-row: 2; }
+    .floor { grid-row: 3; }
+    .players,
+    .keyplays,
+    .trend { overflow: auto; }
+    .trend { grid-area: 1/2/4/3; }
+    .both-courts { grid-area: 3/2; align-self: end; height: var(--switch); }
+    .both-courts ~ .trend { margin-bottom: calc(var(--switch) + var(--gap)); }
+    .scoreboard { grid-area: 1/2/3/3; }
+    .scoreboard ~ .trend { grid-row: 3; }
+    .scoreboard ~ .both-courts { align-self: start; }
+    .scoreboard ~ .both-courts ~ .trend { margin: calc(var(--switch) + var(--gap)) 0 0; }
+
+    .matchup { flex: 1; min-height: 0; }
+    .jump,
+    .maximize { min-height: max(28px, 2.2em); }
+    :is(.jump, .maximize) svg { width: 1.3em; height: 1.3em; }
+    .trend > div:has(> .viz-svg) { display: flex; flex-direction: column; }
+    .trend .viz-svg { flex: 1; height: auto; min-height: 0; }
+    .floor .shooting-court { display: flex; justify-content: center; }
+    .floor figure,
+    .floor figure svg { width: 100%; height: 100%; min-height: 0; }
+
+    /* Keep whole plays visible when the height of the scrolling list changes. */
+    /* Snapping to the old first row hides new plays as they arrive. */
+    .stream {
+      flex: 1;
+      container-type: size;
+      min-height: 0;
+      overflow: auto;
+      scrollbar-width: thin;
+      scrollbar-color: var(--rule) transparent;
+      overscroll-behavior: contain;
+    }
+    .stream .event-row { min-height: 50cqh; line-height: 1.25; }
+    .stream .event-row p { line-height: 1.28; }
+    .stream .event-row time { line-height: 1.22; }
+    @container (min-height:10em) {
+      .stream .event-row { min-height: calc(100cqh / 3); }
+    }
+    @container (min-height:13em) {
+      .stream .event-row { min-height: calc(100cqh / 4); }
+    }
+    @container (min-height:16em) {
+      .stream .event-row { min-height: calc(100cqh / 5); }
+    }
+    @container (min-height:19em) {
+      .stream .event-row { min-height: calc(100cqh / 6); }
+    }
+    .live-game-view & { grid-template-rows: var(--lead) minmax(109px, 1fr) 47%; }
+    .live-game-view &:fullscreen { height: 100dvh; }
+    /* A finger gets 44px without the panels giving up their rows. */
+    @media (pointer: coarse) {
+      :is(.jump, .maximize, .choices button, .arena > *, .leader) { position: relative; }
+      :is(.jump, .maximize, .choices button, .arena > :is(a, button), button.leader)::after {
+        content: "";
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        width: max(100%, 44px);
+        height: 44px;
+        translate: -50% -50%;
+      }
+    }
+  }
+  @media (min-width: 64rem) and (max-width: 1230px) {
+    grid-template-columns: 1fr 1.4fr 1fr;
+    .cap h2 { font-size: 1em; }
+    .cap { gap: 4px; }
+    .cap .jump { padding-inline: 4px; gap: 0; }
+    .shot-legend { gap: 0.4em; }
+    .stream .event-row { grid-template-columns: 2.75em 1fr auto; gap: 4px; }
+    .scoreboard :is(th, td) { padding-inline: 5px; }
+    .score-head { padding-inline: 7px; gap: 2px 5px; }
+    .score-head > span { display: none; }
+    .score-head .views { margin-left: auto; }
+  }
+
+  /* Stacked: one page that scrolls through every panel. The full score scrolls away and PinnedScore takes over. */
+  @media (width < 64rem) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    --crest: clamp(60px, 10vh, 88px);
+    --score: clamp(46px, 7.4vw, 68px);
+    --gap: 8px;
+    --control: 36px;
+    font-size: 14px;
+    @media (pointer: coarse) { --control: 44px; }
+    .panel { padding: 10px 12px; }
+    .scoreboard { padding: 0; scroll-margin-top: -3rem; }
+    .panel:not(.floor),
+    .both-courts { grid-column: 1/-1; }
+    .cap h2 { font-size: 15px; }
+    :is(.jump:not(.game-views-trigger), .maximize, .choices button, .both-courts .choices button) {
+      min-height: var(--control);
+      min-width: var(--control);
+      font-size: 13px;
+    }
+    .arena > a { min-height: var(--control); }
+    .arena > button { display: none; }
+    .club > span:not(.score-gain) { font-size: 12px; }
+    .scoreline div { font-size: 14px; margin-top: 2px; }
+    .scoreboard table { font-size: 13px; }
+
+    .comparison {
+      width: 100%;
+      table-layout: fixed;
+      margin-top: 4px;
+      th:nth-child(2) { width: 4.5rem; }
+      thead th { padding-block: 4px; font-size: 14px; font-weight: 800; }
+      th:first-child, td:first-child { text-align: right; }
+      th:last-child, td:last-child { text-align: left; }
+      thead th:first-child { color: var(--hot); }
+      thead th:last-child { color: var(--cool); }
+      tbody th { text-align: center; font-size: 12px; font-weight: 750; color: var(--quiet); }
+      .team-totals td { padding-block: 3px; font-weight: 700; }
+      .team-totals tr:first-child > * { border-top: 1px solid var(--rule); padding-top: 8px; }
+      .top-three tr:last-child > * { padding-bottom: 6px; }
+      td:first-child.ahead { color: var(--hot); }
+      td:last-child.ahead { color: var(--cool); }
+    }
+    .comparison .leader {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+      min-height: 40px;
+      padding: 0;
+      text-align: left;
+      strong { font-size: 22px; }
+      span { font-size: 13px; line-height: 1.2; overflow-wrap: anywhere; }
+    }
+    .comparison button.leader { min-height: max(40px, var(--control)); }
+    .comparison td:first-child .leader {
+      grid-template-columns: minmax(0, 1fr) auto;
+      text-align: right;
+      strong { grid-area: 1/2; }
+      span { grid-area: 1/1; }
+    }
+
+    .keyplays .cap h2 { margin-right: 0; }
+    .keyplays .cap .choices { margin-inline: 8px auto; }
+    .keyplays > .choices { align-self: start; margin-top: 8px; }
+    .stream .event-row {
+      grid-template-columns: 3.4rem minmax(0, 1fr) auto;
+      min-height: 60px;
+      padding: 6px 4px;
+      gap: 10px;
+      p { font-size: 13px; line-height: 1.35; }
+      time { line-height: 1.2; }
+      [data-testid="team-chip"] { font-size: 12px; letter-spacing: 0.02em; }
+    }
+    /* Five rows keep their room while a new one opens, so what is below stays put. */
+    .stream:has(.event-row:nth-child(5)) { min-height: 300px; }
+
+    /* A note about one club's shots goes under its court, so the two courts stay level. */
+    .shooting-panel > span { order: 1; }
+    .court-tools { display: flex; justify-content: space-between; gap: 8px; margin-top: 8px; }
+    .trend .viz-svg { height: auto; }
+  }
+  @media (max-width: 680px) {
+    --crest: clamp(56px, 15.4vw, 64px);
+    --score: clamp(38px, 12.4vw, 56px);
+    .floor { grid-column: 1/-1; }
+    .maximize { display: none; }
+    .floor .cap { gap: 6px; }
+    .floor figure text[class*="58px"] { font-size: 66px; }
+    .floor figure text[class*="68px"] { font-size: 76px; }
+    .matchup { padding: 12px 6px 8px; }
+    .arena { display: block; padding: 6px 12px; }
+  }
+  @media (max-width: 370px) {
+    .floor { padding-inline: 8px; }
+    .shot-legend { gap: 0.4em; }
+    .floor .jump { padding-inline: 5px; }
+  }
+}
+
+/* The header over the seven detail views: one row of context, then the matchup beside the quarter table, or above it when both
+   do not fit. */
+.live-header {
+  --control: 36px;
+  --crest: 40px;
+  --score: 40px;
+  display: block;
+  min-width: 0;
+  font-size: 14px;
+  @media (pointer: coarse) { --control: 44px; }
+  .scoreboard { flex-flow: row wrap; scroll-margin-top: -3rem; }
+  .score-head { flex: 1 0 100%; min-width: 0; }
+  .score-head h2 { font-size: 15px; }
+  .score-head > a { margin: 0; padding-block: 0; min-height: var(--control); }
+  .score-head > span { overflow: hidden; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
+  .matchup { flex: 1 1 21rem; min-width: 0; padding: 6px; }
+  /* Beside the matchup only the left line shows, under it only the top one. The other lies on the panel's own edge. */
+  .periods { flex: 1 1 auto; min-width: 0; align-content: center; margin: -1px 0 0 -1px; border-left: 1px solid var(--rule); }
+  .scoreboard table { font-size: 13px; }
+  .club { gap: 1px; }
+  .club > span:not(.score-gain) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .club > b:not(.crest-code) { font-size: 13px; }
+  .club :is(img, .crest-code) { margin-bottom: 1px; }
+  .scoreline div { margin-top: 0; font-size: 14px; }
+  .game-views {
+    @supports (position-area: bottom span-left) {
+      @media (min-width: 64rem) {
+        position-area: bottom span-left;
+        justify-self: end;
+        margin-left: 0;
+      }
+    }
+  }
+  /* The view's name over its state, both beside the button. What stopped play takes the round's place. */
+  @media (max-width: 680px) {
+    .score-head {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      gap: 0 8px;
+      padding: 4px 6px 4px 12px;
+      &::before { content: none; }
+      h2 { grid-column: 1/3; align-self: end; }
+      > :is(strong, b, span) { grid-row: 2; justify-self: start; margin: 0; }
+      > b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      > b ~ span { display: none; }
+      .views { grid-area: 1/3/3; }
+    }
+  }
+  @media (max-width: 419px) {
+    .score-head .date { display: none; }
+  }
+  @media (max-width: 370px) {
+    --views: 6.75rem;
+    .score-head .game-views-trigger { gap: 3px; padding-inline: 6px; }
+    .score-head > b { padding-inline: 5px; }
+    .club > b:not(.crest-code) { font-size: 12px; letter-spacing: -0.02em; }
+  }
+  @media (min-width: 681px) {
+    .score-head { flex-wrap: nowrap; padding: 6px 12px; }
+    .score-head > :is(strong, b, a) { flex: none; }
+    .score-head > span { flex: 1; margin-left: 0; }
+  }
+  @media (min-width: 64rem) {
+    --crest: 48px;
+    --score: 48px;
+    .views { height: var(--control); }
+    .score-head h2 { font-size: 17px; }
+    .score-head .game-views-trigger { width: var(--views); min-height: var(--control); font-size: 13px; }
+    .scoreboard table { font-size: 14px; line-height: 1.5; }
+  }
+  @media (min-width: 64rem) and (width < 80rem) { --crest: 40px; }
+  /* Room for each name beside its crest. */
+  @media (min-width: 80rem) {
+    .matchup { padding: 10px; column-gap: 12px; }
+    .club { flex-direction: row; justify-content: center; gap: 12px; }
+    .club:last-child { flex-direction: row-reverse; }
+    .club > b:not(.crest-code) { max-width: 60%; font-size: 15px; }
+    .score-gain { inset: 50% 0 auto auto; translate: 0 -50%; }
+    .score-gain.away { inset: 50% auto auto 0; }
+  }
+}
+.pinned-views {
+  padding-right: 9.25rem;
+  @media (max-width: 370px) { padding-right: 8rem; }
+  @media (min-width: 40rem) { padding-inline: 1.25rem 10rem; }
+  @media (min-width: 64rem) { padding-inline: 2rem 11rem; }
+}

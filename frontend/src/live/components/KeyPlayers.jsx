@@ -1,110 +1,115 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { teamAhead, teamLine } from "../lib/boxstats";
+import { playerName } from "../lib/events";
+import { topPerformers } from "../lib/performers";
 
-import { teamAhead, teamLine } from "../lib/boxstats.js";
-import { playerName } from "../lib/events.js";
-import { topPerformers } from "../lib/performers.js";
+const LABELS = ["PTS", "REB", "AST"];
 
-const shown = [
-  { key: "points", label: "PTS" },
-  { key: "rebounds", label: "REB" },
-  { key: "assists", label: "AST" },
-];
-
-/** The team colour for a totals value when its team (0 home, 1 away) is ahead on that stat. */
-const ahead = (label, side, mine, theirs) => {
-  const leader = teamAhead(label, side === 0 ? mine : theirs, side === 0 ? theirs : mine);
-  return leader === side ? (side === 0 ? "text-primary" : "text-secondary") : "";
-};
-
-/** The value flashes when it changes after the first render, not when the panel first shows it. */
-function StatValue({ value }) {
-  const [seen, setSeen] = useState(value);
-  const [bumps, setBumps] = useState(0);
-  // Adjusting state during render is React's pattern for reacting to a changed prop; StrictMode replays it safely.
-  if (seen !== value) {
-    setSeen(value);
-    if (seen !== null && value !== null) setBumps(bumps + 1);
-  }
+function Leader({ label, best, code, showLabel = true }) {
+  const dialog = useRef(null);
+  const [stat, setStat] = useState({ value: best?.value, changed: false });
+  if (stat.value !== best?.value) setStat({ value: best?.value, changed: stat.value != null && best != null });
+  const tied = best?.players.length > 1;
+  const content = (
+    <>
+      {showLabel && <small>{label}</small>}
+      <strong key={stat.value} className={stat.changed ? "stat-bump" : undefined}>{stat.value ?? "–"}</strong>
+      <span>
+        {best && playerName(best.players[0].name)}
+        {tied && <u> +{best.players.length - 1}</u>}
+      </span>
+    </>
+  );
+  if (!tied) return <div className="leader">{content}</div>;
   return (
-    <b key={bumps} className={`stat-value text-lg leading-tight${bumps ? " stat-bump" : ""}`}>
-      {value ?? <span title="No leader yet">-</span>}
-    </b>
+    <>
+      <button type="button" className="leader" aria-haspopup="dialog"
+        aria-label={`${best.players.length} ${code} players tied at ${best.value} ${label}, including ${playerName(best.players[0].name)}`}
+        onClick={() => dialog.current.showModal()}>
+        {content}
+      </button>
+      <dialog
+        ref={dialog}
+        className="m-auto rounded-box bg-base-100 p-5 text-left text-base-content backdrop:bg-black/50"
+        aria-label={`Tied ${code} leaders for ${label}`}
+      >
+        <b>
+          {code} · {best.value} {label}
+        </b>
+        {best.players.map(p => (
+          <p key={p.id} className="mt-2">
+            {playerName(p.name)}
+          </p>
+        ))}
+        <form method="dialog">
+          <button className="btn btn-outline mt-4">Close</button>
+        </form>
+      </dialog>
+    </>
   );
 }
 
-/** One side of a Leaders row: the leader's name, with `+n` for a tie, beside the value; the away side reads mirrored. */
-function LeaderSide({ leader, away }) {
-  const first = leader?.players[0];
-  const others = leader?.players.slice(1) ?? [];
-  return (
-    <div className={`flex min-w-0 items-center gap-2 ${away ? "flex-row-reverse text-left" : "text-right"}`}>
-      {/* The name wraps rather than cutting off, so the longest names stay whole at 320 px. */}
-      <p className="min-w-0 flex-1 text-xs leading-tight font-semibold break-words" title={leader?.players.map((p) => playerName(p.name)).join(", ")}>
-        {/* Without a leader the value's dash alone says so. */}
-        {first && playerName(first.name)}
-        {others.length > 0 && (
-          <span className="ml-1 font-bold text-base-content/60" title={`Tied with ${others.map((p) => playerName(p.name)).join(", ")}`}>
-            +{others.length}
-            <span className="sr-only"> tied with {others.length} more</span>
-          </span>
-        )}
-      </p>
-      <StatValue value={leader?.value ?? null} />
-    </div>
-  );
+function teamTotals(boxscore) {
+  const [home, away] = [0, 1].map(i => teamLine(boxscore?.[i]?.totals));
+  return home.map(({ label, value }, i) => ({
+    label: i < 2 ? `${label}%` : label,
+    values: [value, away[i].value],
+    ahead: teamAhead(label, value, away[i].value),
+  }));
 }
 
-/**
- * The phone dashboard's leaders: points, rebounds, and assists, home leader on the left and away on the right, then both
- * teams' totals in one small table.
- */
-export function Leaders({ boxscore, codes }) {
-  const performers = topPerformers(boxscore);
-  const lines = [0, 1].map((i) => teamLine(boxscore?.[i]?.totals));
-  const cell = "px-1.5 py-0.5 text-center tabular-nums";
+export function Leaders({ boxscore, side, code }) {
   return (
-    <div className="pt-2" data-testid="leaders">
-      {shown.map(({ key, label }) => {
-        const teams = performers.find((p) => p.key === key)?.teams;
-        return (
-          <div key={key} className="grid grid-cols-[minmax(0,1fr)_2.5rem_minmax(0,1fr)] items-center gap-2 py-1" data-testid="leader-row">
-            <LeaderSide leader={teams?.[0] ?? null} away={false} />
-            <p className="micro-label text-center">{label}</p>
-            <LeaderSide leader={teams?.[1] ?? null} away />
-          </div>
-        );
-      })}
-      <div className="mt-2 overflow-x-auto border-t border-base-300 pt-2">
-        <table className="data-table-sticky mx-auto text-[0.7rem]" data-testid="team-line">
-          <caption className="sr-only">Team totals</caption>
-          <thead>
-            <tr className="micro-label text-[0.6rem]">
-              <th scope="col" className={cell}>
-                <span className="sr-only">Team</span>
-              </th>
-              {lines[0].map(({ label }) => (
-                <th key={label} scope="col" className={cell}>
-                  {label}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {lines.map((line, i) => (
-              <tr key={i}>
-                <th scope="row" className={`${cell} text-left font-extrabold tracking-wide ${i === 0 ? "text-primary" : "text-secondary"}`}>
-                  {codes[i]}
-                </th>
-                {line.map(({ label, value }, k) => (
-                  <td key={label} className={`${cell} font-bold ${ahead(label, i, value, lines[1 - i][k].value)}`}>
-                    {value}
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
+    <>
+      <div className="top-three">
+        {topPerformers(boxscore)
+          .slice(0, 3)
+          .map(({ key, teams }, i) => (
+            <Leader key={key} label={LABELS[i]} best={teams[side]} code={code} />
+          ))}
       </div>
-    </div>
+      <div className="totals">
+        {teamTotals(boxscore).map(({ label, values, ahead }) => (
+          <span key={label}>
+            <small>{label}</small>
+            <b className={ahead === side ? "ahead" : ""}>{values[side]}</b>
+          </span>
+        ))}
+      </div>
+    </>
+  );
+}
+
+/** Both clubs in one table for a stacked layout, so each club is named once above its own column. */
+export function LeaderComparison({ boxscore, codes }) {
+  return (
+    <table className="comparison">
+      <caption className="sr-only">Leaders and team totals</caption>
+      <thead>
+        <tr>
+          <th scope="col">{codes[0]}</th>
+          <th scope="col"><span className="sr-only">Stat</span></th>
+          <th scope="col">{codes[1]}</th>
+        </tr>
+      </thead>
+      <tbody className="top-three">
+        {topPerformers(boxscore).slice(0, 3).map(({ key, teams }, i) => (
+          <tr key={key}>
+            <td><Leader label={LABELS[i]} best={teams[0]} code={codes[0]} showLabel={false} /></td>
+            <th scope="row">{LABELS[i]}</th>
+            <td><Leader label={LABELS[i]} best={teams[1]} code={codes[1]} showLabel={false} /></td>
+          </tr>
+        ))}
+      </tbody>
+      <tbody className="team-totals">
+        {teamTotals(boxscore).map(({ label, values, ahead }) => (
+          <tr key={label}>
+            <td className={ahead === 0 ? "ahead" : undefined}>{values[0]}</td>
+            <th scope="row">{label}</th>
+            <td className={ahead === 1 ? "ahead" : undefined}>{values[1]}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }

@@ -18,6 +18,9 @@ export const sideCodes = (header) => [
   header?.tvCodes?.[1] || header?.awayCode || "Away",
 ];
 
+/** The codes a live view shows: the matched clubs' once they are known, before that the schedule's. */
+export const gameCodes = (game) => game.sides ? sideCodes(game.sides) : (game.schedule?.tvCodes ?? ["Home", "Away"]);
+
 const CLUB_INITIALS = new Set(["FC", "AS", "BC", "KK", "EA7", "LDLC", "ASVEL"]);
 
 /**

@@ -20,9 +20,14 @@ export function Evolution({ game, fill = false, animate = false }) {
   if (!series?.minutes.length || !tween?.minutes.length) return <Empty text="Not available yet." />;
   const actual = leadPoints(series), drawn = leadPoints(tween);
   const { bound, step, last, minuteStep } = leadScale(series);
-  const measured = fill && window.matchMedia("(min-width: 64rem)").matches && size;
-  const width = measured ? Math.max(200, size.width) : 600;
-  const height = measured ? Math.max(150, size.height - 34) : 250;
+  const measured = fill && size;
+  // A stacked dashboard has no height to fill, so the chart takes a readable share of its width. A phone on its side
+  // has little room under the pinned score, so there it stays short enough to see whole.
+  const stacked = !window.matchMedia("(min-width: 64rem)").matches;
+  // Scale the plot and axes together on large monitors, including the chart margins.
+  const scale = measured && !stacked ? Math.max(1, Math.min(size.width / 780, size.height / 290)) : 1;
+  const width = measured ? Math.max(200, size.width / scale) : 600;
+  const height = !measured ? 250 : stacked ? Math.min(window.matchMedia("(max-height: 500px)").matches ? 200 : 320, Math.max(200, size.width * 0.5)) : Math.max(110, size.height / scale - 28);
   const x = (minute) => 44 + minute / last * (width - 60);
   const y = (lead) => 20 + (bound - lead) / (2 * bound) * (height - 50);
   const line = drawn.map(p => `${x(p.minute)},${y(p.lead)}`).join(" ");
@@ -32,6 +37,10 @@ export function Evolution({ game, fill = false, animate = false }) {
     Math.abs(p.minute - selection.minute) < Math.abs(actual[best].minute - selection.minute) ? i : best, 0) : actual.length - 1;
   const point = actual[index];
   const lead = point.lead === 0 ? "Tied" : `${codes[point.lead > 0 ? 0 : 1]} leads by ${Math.abs(point.lead)}`;
+  function explore(event) {
+    const rect = event.currentTarget.getBoundingClientRect();
+    setSelection({ key: game.key, minute: ((event.clientX - rect.left) / rect.width * width - 44) / (width - 60) * last });
+  }
   const readout = `${point.minute} min: ${codes[0]} ${point.home}, ${codes[1]} ${point.away}. ${lead}`;
   // At rest the caption gives the leads from the plays, once they tell the whole game so far. Otherwise, and while
   // the chart is pointed at or focused, it shows the minute readout.
@@ -59,11 +68,10 @@ export function Evolution({ game, fill = false, animate = false }) {
         onFocus={() => setSelection(s => s?.key === game.key ? s : { key: game.key, minute: actual.at(-1).minute })}
         onBlur={() => setSelection(null)}
         onPointerLeave={event => { if (document.activeElement !== event.currentTarget) setSelection(null); }}
-        onPointerMove={event => {
-          const rect = event.currentTarget.getBoundingClientRect();
-          const minute = ((event.clientX - rect.left) / rect.width * width - 44) / (width - 60) * last;
-          setSelection({ key: game.key, minute });
-        }}>
+        // A finger leaves the chart as soon as it lifts. Focus keeps its minute until the next tap elsewhere.
+        onPointerDown={event => { explore(event); event.currentTarget.focus({ preventScroll: true }); }}
+        onPointerCancel={event => event.currentTarget.blur()}
+        onPointerMove={explore}>
         <defs>
           <clipPath id={`${id}-home`}><rect x="0" y="0" width={width} height={y(0)} /></clipPath>
           <clipPath id={`${id}-away`}><rect x="0" y={y(0)} width={width} height={height - y(0)} /></clipPath>
@@ -89,7 +97,7 @@ export function Evolution({ game, fill = false, animate = false }) {
       </svg>
       {reading
         ? <p className="mt-1 truncate text-xs text-base-content/70" data-testid="lead-readout" title={readout}>{readout}</p>
-        : <p className="mt-1 text-xs text-base-content/70" data-testid="lead-facts">
+        : <p className="lead-facts mt-1 text-xs text-base-content/70" data-testid="lead-facts">
           {factParts.map((part, i) => <span key={i}>{i > 0 && " · "}<span className="whitespace-nowrap">{part}</span></span>)}
         </p>}
     </div>

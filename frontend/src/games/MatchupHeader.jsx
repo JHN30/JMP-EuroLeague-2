@@ -109,7 +109,7 @@ function SeasonComparisonLink({ game, seasonCode }) {
 // card, the score (or the tip-off time) in the middle and the round and date in one line under them. The position is the
 // club's place in the latest regular-season standings, shown for a regular-season game once those have loaded; without it
 // the brackets are left out, with no error and no placeholder.
-export default function MatchupHeader({ game, officials = [], venue = null, seasonCode, localWon, roadWon }) {
+export default function MatchupHeader({ game, overtime, officials = [], venue = null, seasonCode, localWon, roadWon }) {
   const format = useSeasonFormat(seasonCode).data;
   const cancelled = format?.status === "cancelled";
   // In a grouped table stage the bracket is the club's place within its own group, from that stage's table.
@@ -126,7 +126,7 @@ export default function MatchupHeader({ game, officials = [], venue = null, seas
   const round = eliminationStageLabel(format, game) ?? gameRoundLabel(game);
 
   return (
-    <Panel as="section" className="relative mb-6 overflow-hidden p-4 sm:p-5">
+    <Panel as="section" className="match-header relative mb-6 overflow-hidden p-4 sm:p-5">
       <div aria-hidden="true" className="absolute inset-x-0 top-0 h-0.5 bg-primary" />
       <h1 className="sr-only">
         {teamName(game.localTeam)} vs {teamName(game.roadTeam)}
@@ -141,7 +141,7 @@ export default function MatchupHeader({ game, officials = [], venue = null, seas
                 <span className="muted px-1 font-normal sm:px-2"> - </span>
                 <span className={roadWon ? "text-primary" : ""}>{game.roadScore ?? "-"}</span>
               </p>
-              <p className="micro-label">{game.gameStatus === "Walkover" ? "Forfeit" : "Final"}</p>
+              <p className="micro-label">{game.gameStatus === "Walkover" ? "Forfeit" : overtime ? "Final · OT" : "Final"}</p>
             </>
           ) : cancelled ? (
             <span className="stat-badge stat-badge-neutral inline-flex">Not played</span>

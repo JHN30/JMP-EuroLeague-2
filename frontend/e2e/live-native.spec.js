@@ -430,6 +430,8 @@ test("direct entry waits for the opening and survives an unavailable feed", asyn
   const { year } = await setup(page, [fixture(9, 10)]);
   await page.goto(`/${year}/games/9`);
   await expect(board(page)).toContainText("Upcoming");
+  await expect(page.getByRole("link", { name: /^Compare .+ and / })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Dashboard" })).toHaveCount(0);
   await expect(page).toHaveURL(/real-madrid-vs-olympiacos-9$/);
   expect(await active(page)).toEqual([]);
   await page.clock.setFixedTime(new Date(Date.parse(now) + 300_000));
@@ -717,7 +719,7 @@ test("an interrupted detail keeps its score, stats and controls until it recover
   data.header.score = [10, 6];
   total([8, 6]);
   await send(page, year, view(1, { ...early, data, sources: sources(0) }));
-  await page.getByRole("tab", { name: "Box score", exact: true }).click();
+  await openTab(page, "Box score");
   await page.getByRole("button", { name: "Advanced", exact: true }).click();
   const table = page.getByRole("table", { name: "Real Madrid box score" });
   await expect(table).toContainText("TS%");
@@ -757,7 +759,7 @@ test("an interrupted detail keeps its score, stats and controls until it recover
   await expect(mini).toContainText("Q1 · 03:42");
   await page.screenshot({ path: info.outputPath("score-recovered.png") });
   await expect(board(page)).not.toContainText("Last");
-  await expect(page.getByText(/Box score updates delayed/)).toBeVisible();
+  await expect(page.getByRole("tabpanel").getByText(/Box score updates delayed/)).toBeVisible();
   await expect(table).toContainText("TS%");
   total([15, 13]);
   await send(page, year, view(1, { ...next, score: [15, 13], validAt: at(48_000), revision: 3, data, sources: sources(48_000) }), 2);
@@ -787,7 +789,7 @@ test("each stats panel waits for its own feed and a confirmed empty feed reads a
   await expect(panel).not.toContainText(/No key plays|Shots appear|delayed/);
   await expect(panel.getByTestId("shooting-court")).toHaveCount(0);
   await expect(board(page)).toContainText("10–6");
-  const tab = name => page.getByRole("tab", { name, exact: true }).click();
+  const tab = name => openTab(page, name);
   for (const [name, text] of [["Box score", "Waiting for box score."], ["Game flow", "Waiting for play-by-play."],
     ["Shooting", "Waiting for shots."], ["Overview", "Madrid Arena"]]) {
     await tab(name);
@@ -891,7 +893,11 @@ test("a game that ends without any stats does not keep waiting", async ({ page }
   await expect.poll(() => active(page)).toHaveLength(0);
 });
 
-const openTab = (page, name) => page.getByRole("tab", { name, exact: true }).click();
+async function openTab(page, name) {
+  const trigger = page.getByRole("button", { name: "Game views" });
+  if (await trigger.isVisible()) await trigger.click();
+  await page.getByRole("tab", { name, exact: true }).click();
+}
 const after = ms => new Date(Date.parse(now) + ms).toISOString();
 async function expireAt(page, ms) {
   await page.clock.setFixedTime(new Date(after(ms)));
@@ -915,7 +921,8 @@ test("stats that arrive before the Header show for the right team, with or witho
     await openTab(page, "Dashboard");
     await expect(panel.getByTestId("event-row")).toContainText("RMB");
     await expect(panel).toContainText("Restricted area1/1100%");
-    await expect(panel).not.toContainText("No key plays");
+    await expect(panel.locator(".keyplays.side0")).not.toContainText("No key plays");
+    await expect(panel.locator(".keyplays.side1")).toContainText("No key plays for this team yet.");
     await openTab(page, "Shooting");
     await expect(panel.getByTestId("shooter-list")).toContainText("1/1");
     await expect(panel).not.toContainText("once shots are recorded");
@@ -1150,7 +1157,7 @@ test("native overview shows the starting five, facts and quarter scores on one s
   await expect(panel).toContainText("Player");
   await expect(panel.getByTestId("overview-timeouts").first()).toBeVisible();
   await expect(panel).toContainText("Q1");
-  await page.getByRole("tab", { name: "Dashboard" }).click();
+  await openTab(page, "Dashboard");
   await expect(page.getByRole("tabpanel")).toBeFocused();
   expect(await active(page)).toHaveLength(1);
 });
@@ -1203,19 +1210,254 @@ test("unattributed shots count once for the team and stay out of player filters"
   await expect(ft).toContainText("1-1");
 });
 
+test("a local game preview can change tabs and views without opening a live stream", async ({ page }) => {
+  await stubEvents(page);
+  const { year } = await setup(page, [fixture(1, -20)]);
+  await page.route(`**/replays.local/E${year}-1.json`, route => route.fulfill({ json: {
+    key: `E${year}:1`,
+    frames: [{ at: Date.parse(now), phase: "in-progress", changes: analysisData() }],
+  } }));
+  await page.goto(`/${year}/games/1?view=live`);
+  await expect(board(page)).toContainText("Replay");
+  await expect(board(page)).toContainText("2–0");
+  await openTab(page, "Shooting");
+  await expect(page).toHaveURL(/view=live&tab=shooting/);
+  await page.reload();
+  await expect(page.getByTestId("shooter-list")).toContainText("1/1");
+  // A recording never reads as live, also once its score is pinned.
+  await expect(board(page)).toContainText("Replay");
+  await expect(board(page).getByText("Live", { exact: true })).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 500 });
+  await page.evaluate(() => window.scrollTo(0, 600));
+  await expect(page.locator("[data-pinned-score]")).toContainText("Replay · Q1");
+  await page.goto(`/${year}/games/1?view=upcoming`);
+  await expect(board(page)).toContainText("Upcoming");
+  await expect(page.getByRole("tablist", { name: "Live game" })).toHaveCount(0);
+  expect(await page.evaluate(() => window.feeds.length)).toBe(0);
+});
+
+test("dashboard game views use the scoreboard and support keyboard navigation", async ({ page }) => {
+  await page.setViewportSize({ width: 1170, height: 800 });
+  await openAnalysis(page);
+  const trigger = board(page).getByRole("button", { name: "Game views" });
+  const choices = page.getByRole("tablist", { name: "Live game" });
+  await expect(trigger).toBeVisible();
+  await expect(choices).toBeHidden();
+  await trigger.click();
+  await expect(choices.getByRole("tab")).toHaveCount(8);
+  await trigger.click();
+  await expect(choices).toBeHidden();
+  await trigger.press("Enter");
+  await expect(choices.getByRole("tab", { name: "Dashboard" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+  await trigger.press("Space");
+  await expect(choices.getByRole("tab", { name: "Dashboard" })).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/[?]tab=overview/);
+  await expect(page.getByRole("tabpanel")).toBeFocused();
+  await openTab(page, "Dashboard");
+  await expect(trigger).toBeVisible();
+  await page.setViewportSize({ width: 320, height: 640 });
+  await trigger.click();
+  await expect(choices).toBeInViewport({ ratio: 1 });
+  await choices.getByRole("tab", { name: "Team comparison" }).click();
+  await expect(page).toHaveURL(/[?]tab=comparison/);
+  expect(await active(page)).toHaveLength(1);
+});
+
+test("live baskets briefly mark the scoring club and highlight the new play", async ({ page }) => {
+  const data = analysisData();
+  const year = await openAnalysis(page, "dashboard", data);
+  const gain = board(page).locator(".score-gain");
+  await expect(board(page).getByRole("columnheader", { name: "Timeouts left" })).toHaveText("TOUT");
+  await expect(gain).toHaveCount(0);
+  async function basket(revision, points) {
+    const score = [points, 0];
+    data.header.score = score;
+    data.boxscore[0].players[0].points = points;
+    data.boxscore[0].totals.points = points;
+    data.boxscore[0].quarters.Quarter1 = points;
+    data.playbyplay.plays.push({ ...data.playbyplay.plays[0], id: String(revision), order: revision, score });
+    await send(page, year, view(1, { revision, score, period: "Q1", data }), revision - 1);
+  }
+  await basket(2, 4);
+  await expect(gain).toHaveText("+2");
+  await expect(page.locator(".top-three .stat-bump")).toHaveText("4");
+  await expect(page.locator(".stream [data-fresh]")).toBeInViewport();
+  await expect(gain).toHaveCount(0);
+  await openTab(page, "Play-by-play");
+  await expect(page.getByTestId("pbp-row").first()).toBeVisible();
+  await basket(3, 6);
+  await expect(gain).toHaveText("+2");
+  await expect(page.locator('[data-testid="pbp-row"][data-fresh]')).toBeVisible();
+  await send(page, year, view(1, { revision: 4, score: [12, 0], period: "Q1", data }), 3);
+  await expect(gain).toHaveCount(0);
+});
+
+test("live dashboard fills the window below navigation from compact laptops to 4K", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await openAnalysis(page);
+  const dashboard = page.getByTestId("dashboard");
+  await expect(dashboard.getByRole("region", { name: "Game scoreboard" })).toBeVisible();
+  await expect(dashboard.getByTestId("key-plays")).toHaveCount(2);
+  await expect(dashboard.getByTestId("shooting-court")).toHaveCount(2);
+  await page.evaluate(() => document.fonts.ready);
+  const fit = page.getByRole("button", { name: "Fit window" });
+  await fit.click();
+  for (const [width, height] of [[1366, 768], [1902, 853], [1024, 768], [1366, 640], [2560, 1440], [3440, 1440], [3840, 2160]]) {
+    await page.setViewportSize({ width, height });
+    await expect(dashboard).toBeInViewport({ ratio: 0.99 });
+    const rect = await dashboard.boundingBox();
+    expect(rect.y).toBeCloseTo(10, 0);
+    expect(rect.height).toBeCloseTo(height - 20, 0);
+    await expect(page.locator(".app-nav")).not.toBeInViewport();
+    for (const panel of await dashboard.locator(".panel").all()) {
+      await expect(panel).toBeInViewport({ ratio: 0.99 });
+    }
+    for (const panel of await dashboard.locator(".players").all()) {
+      expect(await panel.evaluate(el => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
+    }
+  }
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.keyboard.press("Home");
+  await expect(page.locator(".app-nav")).toBeInViewport({ ratio: 1 });
+  await page.mouse.move(685, 300);
+  await page.mouse.wheel(0, 145);
+  await expect(dashboard).toBeInViewport({ ratio: 0.99 });
+  const heights = () => dashboard.getByTestId("shooting-court").evaluateAll(courts => courts.map(c => c.clientHeight));
+  const zones = await heights();
+  await dashboard.getByRole("button", { name: "Shots", exact: true }).click();
+  await expect(dashboard.locator('[data-view="shots"]')).toHaveCount(2);
+  await expect(dashboard.locator(".floor .cap .shot-legend")).toHaveCount(2);
+  expect(await heights()).toEqual(zones);
+  await dashboard.getByRole("button", { name: "Open Box score (OLY)" }).click();
+  await expect(page.getByRole("tab", { name: "Box score", includeHidden: true })).toHaveAttribute("aria-selected", "true");
+  expect(await active(page)).toHaveLength(1);
+});
+
+test("dashboard focus view keeps feed warnings beside the score", async ({ page }) => {
+  const year = await openAnalysis(page);
+  await page.getByRole("button", { name: "Focus view" }).click();
+  await expect(page.locator(".game-dashboard:fullscreen")).toBeVisible();
+  await send(page, year, view(1, { revision: 2, score: [2, 0], period: "Q1", data: analysisData(),
+    validAt: after(60_000), sources: { points: { status: "ok", validAt: now } } }), 1);
+  await expect(page.locator(":fullscreen").getByText("Shot updates delayed.")).toBeInViewport();
+  await page.getByRole("button", { name: "Game views" }).click();
+  await expect(page.getByRole("tab", { name: "Rotations" })).toBeInViewport();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Exit focus view" }).click();
+  await expect(page.locator(".game-dashboard:fullscreen")).toHaveCount(0);
+});
+
+test("a scrolled tablet focus view pins the score with its feed warning", async ({ page }) => {
+  await page.setViewportSize({ width: 820, height: 700 });
+  const year = await openAnalysis(page);
+  await page.getByRole("button", { name: "Focus view" }).click();
+  await expect(page.locator(".game-dashboard:fullscreen")).toBeVisible();
+  await send(page, year, view(1, { revision: 2, score: [2, 0], period: "Q1", data: analysisData(),
+    validAt: after(60_000), sources: { points: { status: "ok", validAt: now } } }), 1);
+  await page.getByTestId("lead-chart").scrollIntoViewIfNeeded();
+  const pinned = page.getByRole("button", { name: /Back to the scoreboard/ });
+  await expect(pinned).toContainText("Shot updates delayed.");
+  expect((await pinned.boundingBox()).y).toBe(0);
+  await pinned.click();
+  await expect(board(page)).toBeFocused();
+  await expect(pinned).toHaveCount(0);
+  await expect(page.locator(":fullscreen").getByText("Shot updates delayed.")).toBeInViewport();
+});
+
 test("native dashboard links, chart and shot controls work on a phone", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 780 });
   await openAnalysis(page);
   const dashboard = page.getByTestId("dashboard");
-  await expect(dashboard.getByTestId("leaders")).toContainText("Player");
-  await expect(dashboard.locator("svg.viz-svg").first()).toBeVisible();
-  await dashboard.getByRole("button", { name: "Shots", exact: true }).click();
-  await expect(dashboard.locator('[data-view="shots"]')).toHaveCount(2);
+  const group = name => dashboard.getByRole("group", { name });
+  const pick = (name, option) => group(name).getByRole("button", { name: option, exact: true });
+  await expect(dashboard.getByRole("heading", { level: 2 })).toHaveText(["Dashboard", "Leaders", "Key plays", "Shooting", "Score evolution"]);
+  await expect(board(page)).toContainText("Round 13");
+  await expect(board(page)).toContainText("Madrid Arena");
+  await expect(board(page)).toContainText("RMB H. Player · Two-pointer made · Q1 09:22");
+  await expect(dashboard.getByTestId("event-row")).toHaveCount(1);
+  await expect(dashboard.getByTestId("lead-chart")).toBeVisible();
+  const court = dashboard.getByTestId("shooting-court");
+  const zones = await court.boundingBox();
+  await pick("Shooting view", "Shots").click();
+  await expect(dashboard.locator('[data-view="shots"]')).toHaveCount(1);
+  const shots = await court.boundingBox();
+  expect([shots.width, shots.height]).toEqual([zones.width, zones.height]);
+  await pick("Shooting team", "OLY").click();
+  await expect(pick("Key plays from", "All")).toHaveAttribute("aria-pressed", "true");
+  await pick("Key plays from", "RMB").click();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
-  await dashboard.getByRole("button", { name: "Open Overview" }).click();
+  await dashboard.getByRole("button", { name: "Open Shooting (OLY)" }).click();
+  const shooting = page.getByTestId("shooting-team").filter({ visible: true }).first();
+  await expect(shooting.getByText("OLY")).toHaveAttribute("aria-pressed", "true");
+  await openTab(page, "Dashboard");
+  await expect(pick("Shooting team", "OLY")).toHaveAttribute("aria-pressed", "true");
+  await expect(pick("Key plays from", "RMB")).toHaveAttribute("aria-pressed", "true");
+  await expect(dashboard.locator('[data-view="shots"]')).toHaveCount(1);
+  await openTab(page, "Overview");
   await expect(page.getByTestId("starting-five")).toHaveCount(2);
   await expect(page).toHaveURL(/[?]tab=overview/);
   expect(await active(page)).toHaveLength(1);
+});
+
+test("the phone play filter finds a quiet team's plays and keeps its choice through updates", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const data = analysisData();
+  const [first] = data.playbyplay.plays;
+  const basket = (order, team, score) => ({ ...first, id: String(order), order, team, score });
+  data.playbyplay.plays = [first, basket(2, "OLY", [2, 2]), ...Array.from({ length: 12 }, (_, i) => basket(i + 3, "RMB", [4 + i * 2, 2]))];
+  data.header.score = [26, 2];
+  const year = await openAnalysis(page, "dashboard", data);
+  const rows = page.getByTestId("key-plays").getByTestId("event-row");
+  const pick = name => page.getByRole("group", { name: "Key plays from" }).getByRole("button", { name, exact: true });
+  await expect(rows).toHaveCount(5);
+  await pick("OLY").click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText("2–2");
+  await expect(page.locator("[data-fresh]")).toHaveCount(0);
+  data.playbyplay.plays.push(basket(15, "OLY", [26, 4]));
+  data.header.score = [26, 4];
+  await send(page, year, view(1, { revision: 2, score: [26, 4], period: "Q1", data }), 1);
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toHaveAttribute("data-fresh", "true");
+  await expect(rows.last()).not.toHaveAttribute("data-fresh");
+  await expect(pick("OLY")).toHaveAttribute("aria-pressed", "true");
+});
+
+test("phone dashboard focus stays clear of the pinned score and tied leaders open by keyboard", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const data = analysisData();
+  data.boxscore.forEach(side => side.players.slice(0, 2).forEach(player => { player.assists = 1; }));
+  await openAnalysis(page, "dashboard", data);
+  const pinned = page.getByRole("button", { name: /Back to the scoreboard/ });
+  const chart = page.getByTestId("lead-chart");
+  await expect(pinned).toHaveCount(0);
+  await chart.focus();
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await expect(pinned).toHaveCount(1);
+  await expect(pinned).toContainText("2 – 0");
+  const tie = page.getByRole("button", { name: "2 RMB players tied at 1 AST, including H. Player" });
+  for (let i = 0; i < 20 && !await tie.evaluate(el => el === document.activeElement); i++) {
+    await page.keyboard.press("Shift+Tab");
+    const covered = await page.evaluate(() => {
+      const bar = document.querySelector("[data-pinned-score]")?.getBoundingClientRect().bottom ?? 0;
+      return document.activeElement.getBoundingClientRect().top < bar && document.activeElement.textContent;
+    });
+    expect(covered).toBe(false);
+  }
+  await expect(tie).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog", { name: "Tied RMB leaders for AST" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(tie).toBeFocused();
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await pinned.click();
+  await expect(board(page)).toBeFocused();
+  await expect(board(page)).toBeInViewport({ ratio: 1 });
+  await expect(pinned).toHaveCount(0);
 });
 
 test("native box score shows changes, foul trouble, both teams and advanced totals", async ({ page }) => {
@@ -1350,13 +1592,13 @@ test("untimed scoring waits for the clock in game flow and rotations only", asyn
   const year = await openAnalysis(page, "game-flow", data);
   await expect(page.getByText("Waiting for scoring play times.")).toBeVisible();
   await expect(page.getByTestId("flow-strip")).toHaveCount(0);
-  await page.getByRole("tab", { name: "Rotations" }).click();
+  await openTab(page, "Rotations");
   await expect(page.getByText("Waiting for scoring and substitution times.")).toBeVisible();
   await expect(page.getByTestId("stint")).toHaveCount(0);
   second.clock = "09:22";
   await send(page, year, view(1, { data, revision: 2, period: "Q2", score: data.header.score }), 1);
   await expect(page.getByTestId("stint").first()).toBeVisible();
-  await page.getByRole("tab", { name: "Game flow" }).click();
+  await openTab(page, "Game flow");
   await expect(page.getByTestId("flow-strip")).toContainText("3-0");
 });
 
@@ -1437,10 +1679,10 @@ test("late join keeps the cumulative score, filters real gains and restores full
   await expect(rows).toHaveCount(1);
   await expect(rows).toContainText("+2");
   await expect(rows).not.toContainText("45–0 run");
-  await page.getByRole("tab", { name: "Game flow" }).click();
+  await openTab(page, "Game flow");
   await expect(page.getByText("Game flow needs the earlier plays.")).toBeVisible();
   await expect(page.getByTestId("flow-strip")).toHaveCount(0);
-  await page.getByRole("tab", { name: "Rotations" }).click();
+  await openTab(page, "Rotations");
   await expect(page.getByTestId("rotations")).toBeVisible();
   await expect(page.getByTestId("stint")).toHaveCount(0);
   const full = flowData();
@@ -1451,7 +1693,7 @@ test("late join keeps the cumulative score, filters real gains and restores full
   await send(page, year, view(1, { revision: 3, data: full, score: [6, 3] }), 2);
   await expect(page.getByText(/Some plays are missing/)).toHaveCount(0);
   await expect(page.getByTestId("stint").first()).toBeVisible();
-  await page.getByRole("tab", { name: "Game flow" }).click();
+  await openTab(page, "Game flow");
   await expect(page.getByTestId("lead-tracker")).toBeVisible();
 });
 
@@ -1518,20 +1760,25 @@ test("a box score stuck in an earlier quarter leaves unknown quarter points blan
   Object.assign(data.header, { score: [50, 45], period: "Q3", clock: "07:30", elapsed: "22:30" });
   data.playbyplay = { plays: early, actualPeriod: 2, ended: false };
   const year = await openAnalysis(page, "overview", data);
-  const table = page.getByTestId("overview-periods").locator("tbody tr");
+  const points = page.getByRole("table", { name: "Score by period" }).locator("tbody tr");
+  const after = page.getByTestId("running-scores").locator("td");
   const periods = page.getByTestId("period-score");
   const update = revision => send(page, year, view(1, { data, revision, score: [50, 45], period: "Q3", clock: "07:30" }), revision - 1);
-  const shows = async (home, away, after, flow) => {
+  const shows = async (home, away, scores, flow) => {
     await openTab(page, "Overview");
-    for (const [i, cells] of [home, away, after].entries()) await expect(table.nth(i).locator("td")).toHaveText(cells);
+    // Four quarters and the total. Fouls and timeouts follow them.
+    for (const [i, cells] of [home, away].entries()) {
+      for (const [n, cell] of cells.entries()) await expect(points.nth(i).locator("td").nth(n)).toHaveText(cell);
+    }
+    await expect(after).toHaveText(scores);
     await openTab(page, "Game flow");
     await expect(periods).toHaveText(flow);
   };
-  await shows(["20", "–", "–", "–", "50"], ["18", "–", "–", "–", "45"], ["20–18", "–", "–", "–", ""], ["20-18"]);
+  await shows(["20", "–", "–", "–", "50"], ["18", "–", "–", "–", "45"], ["20–18", "–", "–", "–"], ["20-18"]);
   // The plays go past halftime, so they settle both quarters.
   data.playbyplay = { plays, actualPeriod: 3, ended: false };
   await update(2);
-  const known = [["20", "22", "8", "–", "50"], ["18", "21", "6", "–", "45"], ["20–18", "42–39", "50–45", "–", ""], ["20-18", "22-21", "8-6"]];
+  const known = [["20", "22", "8", "–", "50"], ["18", "21", "6", "–", "45"], ["20–18", "42–39", "50–45", "–"], ["20-18", "22-21", "8-6"]];
   await shows(...known);
   // So does the box score once it catches up, without those plays.
   data.playbyplay = { plays: early, actualPeriod: 2, ended: false };
@@ -1566,7 +1813,7 @@ test("a final score waits for the last plays before extending rotations and game
   await expect(board(page)).toContainText("6–3");
   await expect(page.getByText("Waiting for complete play-by-play.")).toBeVisible();
   await expect(page.getByTestId("lead-tracker")).toHaveCount(0);
-  await page.getByRole("tab", { name: "Rotations" }).click();
+  await openTab(page, "Rotations");
   await expect(page.getByTestId("rotations")).toBeVisible();
   await expect(page.getByTestId("stint")).toHaveCount(0);
   const plays = flowData().playbyplay.plays;
@@ -1575,9 +1822,122 @@ test("a final score waits for the last plays before extending rotations and game
   data.playbyplay = { plays, actualPeriod: 4, ended: true };
   await send(page, year, view(1, { ...final, data, revision: 3 }), 2);
   await expect(page.getByTestId("stint").first()).toBeVisible();
-  await page.getByRole("tab", { name: "Game flow" }).click();
+  await openTab(page, "Game flow");
   await expect(page.getByTestId("lead-tracker")).toBeVisible();
   await expect(board(page)).toContainText("6–3");
+});
+
+test("detail views show the Dashboard's figures in one compact header", async ({ page }) => {
+  const data = flowData();
+  data.playbyplay.plays.push({ ...data.playbyplay.plays[0], id: "4", order: 4, type: "TOUT", period: "Q2", clock: "08:30", score: null });
+  Object.assign(data.header, { period: "Q2", clock: "08:30", score: [4, 3] });
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const { boxscore, ...early } = data;
+  const year = await openAnalysis(page, "overview", early);
+  const table = board(page).getByRole("table", { name: "Score by period" });
+  // The confirmed score does not wait for the box score.
+  await expect(board(page)).toContainText("4–3");
+  await expect(table).toHaveCount(0);
+  await send(page, year, view(1, { revision: 2, data: { ...early, boxscore }, score: [4, 3], period: "Q2", clock: "08:30" }), 1);
+  await openTab(page, "Dashboard");
+  await expect(board(page)).toContainText("Q2 · 08:30");
+  const figures = await table.innerText();
+  const content = page.getByRole("tabpanel");
+  for (const name of ["Overview", "Box score", "Game flow", "Rotations", "Team comparison", "Shooting", "Play-by-play"]) {
+    await openTab(page, name);
+    await expect(board(page).getByRole("heading", { level: 2 })).toHaveText(name);
+    await expect(board(page)).toContainText("4–3");
+    await expect(board(page)).toContainText("Q2 · 08:30");
+    expect(await table.innerText()).toBe(figures);
+    await expect(page.getByRole("button", { name: "Game views" })).toHaveCount(1);
+    await expect(page.getByRole("tab", { name, exact: true, includeHidden: true })).toHaveAttribute("aria-selected", "true");
+  }
+  // The view starts in the first screen on a laptop, a phone and a phone on its side.
+  for (const [width, height, top] of [[1366, 768, 290], [390, 844, 290], [844, 390, 260]]) {
+    await page.setViewportSize({ width, height });
+    expect((await content.boundingBox()).y).toBeLessThanOrEqual(top);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+  expect(await active(page)).toHaveLength(1);
+});
+
+test("switching views deep in the page starts the next one under the pinned score", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 700 });
+  const data = analysisData();
+  const [first] = data.playbyplay.plays;
+  data.playbyplay.plays = Array.from({ length: 40 }, (_, i) => ({ ...first, id: String(i + 1), order: i + 1, score: [2 + i * 2, 0] }));
+  data.header.score = [80, 0];
+  const year = await openAnalysis(page, "overview", data);
+  const mini = page.getByRole("button", { name: /Back to the scoreboard/ });
+  const trigger = page.getByRole("button", { name: "Game views" });
+  const scroll = () => page.evaluate(() => window.scrollY);
+  const underBar = async name => {
+    await expect(mini).toContainText(name);
+    const bar = await mini.boundingBox();
+    const gap = (await page.getByRole("tabpanel").boundingBox()).y - bar.y - bar.height;
+    expect(gap).toBeGreaterThanOrEqual(0);
+    expect(gap).toBeLessThan(16);
+  };
+  await expect(board(page)).toContainText("80–0");
+  await openTab(page, "Play-by-play");
+  expect(await scroll()).toBe(0);
+  await page.evaluate(() => window.scrollTo(0, 1200));
+  await expect(mini).toContainText("80 – 0");
+  await expect(trigger).toBeInViewport({ ratio: 1 });
+  data.header.score = [82, 0];
+  data.playbyplay.plays.push({ ...first, id: "41", order: 41, score: [82, 0] });
+  const reading = page.getByTestId("pbp-row").nth(25);
+  await expect(reading).toBeInViewport();
+  await send(page, year, view(1, { revision: 2, score: [82, 0], period: "Q1", data }), 1);
+  await expect(mini).toContainText("82 – 0");
+  expect(await scroll()).toBeGreaterThanOrEqual(1200);
+  // The keyboard reaches the button from the bar's side of the page and keeps the choice visible.
+  await trigger.press("Enter");
+  await expect(page.getByRole("tab", { name: "Play-by-play" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+  await openTab(page, "Team comparison");
+  await expect(page.getByRole("tabpanel")).toBeFocused();
+  await underBar("Team comparison");
+  await openTab(page, "Play-by-play");
+  await underBar("Play-by-play");
+  // A view too short to reach the bar shows the whole scoreboard instead of half of it.
+  await openTab(page, "Box score");
+  await expect(mini).toHaveCount(0);
+  expect(await scroll()).toBe(0);
+  await openTab(page, "Dashboard");
+  await expect(mini).toHaveCount(0);
+  expect(await scroll()).toBe(0);
+  // A Dashboard shortcut far down the page opens the chosen team's view, not the middle of it.
+  await page.getByRole("group", { name: "Shooting team" }).getByRole("button", { name: "OLY" }).click();
+  await page.getByRole("button", { name: "Open Shooting (OLY)" }).click();
+  await underBar("Shooting");
+  await expect(page.getByTestId("shooting-team").filter({ visible: true }).first().getByText("OLY")).toHaveAttribute("aria-pressed", "true");
+  expect(await active(page)).toHaveLength(1);
+});
+
+test("a swiped box score leaves every view one tap away on a touch screen", async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, timezoneId: "Europe/Belgrade" });
+  const page = await context.newPage();
+  await page.clock.setFixedTime(new Date(now));
+  await openAnalysis(page, "box-score");
+  const table = page.getByRole("table", { name: "Real Madrid box score" });
+  const box = await table.boundingBox();
+  const touch = await context.newCDPSession(page);
+  const finger = (type, x) => touch.send("Input.dispatchTouchEvent", { type, touchPoints: x ? [{ x, y: box.y + 80 }] : [] });
+  for (let i = 0; i < 3; i++) {
+    await finger("touchStart", 340);
+    for (let x = 320; x >= 40; x -= 20) await finger("touchMove", x);
+    // Hold before lifting. After a flick the browser spends the next tap on stopping it, on any button.
+    await page.waitForTimeout(200);
+    await finger("touchEnd");
+  }
+  await expect(table.getByRole("columnheader").last()).toBeInViewport();
+  await page.getByRole("button", { name: "Game views" }).tap();
+  await page.getByRole("tab", { name: "Play-by-play" }).tap();
+  await expect(page).toHaveURL(/[?]tab=play-by-play/);
+  await expect(page.getByTestId("pbp-row").first()).toBeVisible();
+  await context.close();
 });
 
 test("native game flow tracks runs, lead changes and corrected overtime across tabs", async ({ page }) => {
@@ -1607,7 +1967,7 @@ test("native game flow tracks runs, lead changes and corrected overtime across t
   await send(page, year, view(1, { revision: 2, data, period: "Q2", score: [4, 3] }), 1);
   await expect(flow.getByTestId("flow-mark-tie")).toHaveCount(0);
   await expect(tracker).not.toContainText("OT1");
-  await page.getByRole("tab", { name: "Play-by-play" }).click();
+  await openTab(page, "Play-by-play");
   await expect(page.getByTestId("pbp-period")).toHaveCount(2);
   expect(await active(page)).toHaveLength(1);
 });
@@ -1724,9 +2084,13 @@ for (const cached of ["published report", "preview"]) {
     await page.route("**/api/seasons/*/games?*", route => route.fulfill({ json: {
       games: [report.game], pagination: { offset: 0, limit: 100, total: 1, hasMore: false },
     } }));
+    // Recent results must not publish the fixture before the schedule does.
+    await page.route("**/api/seasons/*/games?*status=played*", route => route.fulfill({ json: {
+      games: [], pagination: { offset: 0, limit: 100, total: 0, hasMore: false },
+    } }));
     await page.goto(`/${year}/games/${code}`);
     const overview = page.getByRole("heading", { name: "Score by period" });
-    await expect(cached === "preview" ? page.getByText("This game hasn't been played yet") : overview).toBeVisible();
+    await expect(cached === "preview" ? page.getByRole("link", { name: /^Compare .+ and / }) : overview).toBeVisible();
 
     // The schedule knows the final even when the game query still holds a preview.
     await page.getByRole("link", { name: "Live", exact: true }).click();
@@ -1792,7 +2156,7 @@ test("native cached preview rechecks publication on re-entry before subscribing"
   } }));
   await page.goto(`/${year}/live`);
   await card(page, preview.gameCode).click();
-  await expect(page.getByText("This game hasn't been played yet")).toBeVisible();
+  await expect(page.getByRole("link", { name: /^Compare .+ and / })).toBeVisible();
   await page.getByRole("link", { name: "Back to Live" }).first().click();
   const checks = [];
   await page.route("**/api" + path, route => { checks.push(route); });

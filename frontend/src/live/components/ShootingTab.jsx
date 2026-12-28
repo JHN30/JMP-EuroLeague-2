@@ -120,12 +120,11 @@ function TeamSwitch({
  * period filter acts on both courts, a player filter on that player's court; phones show one court, the one the team
  * switch picks. In Chart a shot can be picked to name it under its court. All of it resets when another game opens.
  */
-export function Shooting({ game, view, onView, boxLate }) {
+export function Shooting({ game, view, onView, boxLate, team, onTeam }) {
   const fresh = {
     key: game.key,
     period: null,
     players: [null, null],
-    team: 0,
     shot: null,
   };
   const [choice, setChoice] = useState(fresh);
@@ -140,9 +139,12 @@ export function Shooting({ game, view, onView, boxLate }) {
   const own = choice.key === game.key ? choice : fresh;
   const period = own.period && periods.includes(own.period) ? own.period : null;
   const players = own.players.map((p, i) => (p && lists[i].some((s) => s.player === p) ? p : null));
-  const team = own.team;
   // Any other change clears the picked shot.
-  const update = (next) => setChoice({ key: game.key, period, players, team, shot: null, ...next });
+  const update = (next) => setChoice({ key: game.key, period, players, shot: null, ...next });
+  const chooseTeam = (side) => {
+    onTeam(side);
+    update({});
+  };
   const choosePlayer = (side, player) =>
     update({
       players: (side ? [players[0], player] : [player, players[1]]),
@@ -227,7 +229,6 @@ export function Shooting({ game, view, onView, boxLate }) {
                   key: game.key,
                   period,
                   players,
-                  team,
                   shot: own.shot === id ? null : id,
                 })
               }
@@ -259,7 +260,7 @@ export function Shooting({ game, view, onView, boxLate }) {
         </p>}
         {ready ? (
           <>
-            <TeamSwitch teams={teams} team={team} onTeam={(t) => update({ team: t })} className="mb-2 sm:hidden" />
+            <TeamSwitch teams={teams} team={team} onTeam={chooseTeam} className="mb-2 sm:hidden" />
             <div
               className="grid gap-4 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(16rem,20rem)_minmax(0,1fr)]"
               data-testid={view === "Zones" ? "zone-courts" : "shot-chart"}
@@ -286,7 +287,7 @@ export function Shooting({ game, view, onView, boxLate }) {
                     }
                   }
                 >
-                  <TeamSwitch teams={teams} team={team} onTeam={(t) => update({ team: t })} className="mb-1 max-sm:hidden" />
+                  <TeamSwitch teams={teams} team={team} onTeam={chooseTeam} className="mb-1 max-sm:hidden" />
                   <ShooterTable
                     key={team}
                     side={team}
@@ -312,7 +313,7 @@ export function Shooting({ game, view, onView, boxLate }) {
       {!!ready && (
         <>
           {/* Phones: the tables below show one team, the one this switch (and the one above the court) picks. */}
-          <TeamSwitch teams={teams} team={team} onTeam={(t) => update({ team: t })} className="sm:hidden" />
+          <TeamSwitch teams={teams} team={team} onTeam={chooseTeam} className="sm:hidden" />
           <ZoneComparison groups={zoneComparison(byPeriod[0], byPeriod[1])} teams={teams} team={team} />
           <QuarterShooting rows={quarterShooting(fieldGoals, codes)} teams={teams} team={team} />
           <PlayContext rows={playContext(teamShots.flat(), codes)} teams={teams} team={team} />

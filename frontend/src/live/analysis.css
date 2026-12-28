@@ -104,7 +104,7 @@
       box-shadow 1.2s ease;
   }
   .event-row[data-fresh] {
-    background-color: color-mix(in srgb, var(--color-primary) 12%, transparent);
+    background-color: color-mix(in srgb, var(--color-primary) 16%, transparent);
     box-shadow: inset 3px 0 0 var(--color-primary);
   }
   /* Only on rows mounted fresh. The row opens up from zero height, so the rows below slide down instead of jumping. */
@@ -188,7 +188,7 @@
 @layer components {
   .live-analysis .tab-strip { display: flex; }
 }
-[data-pinned-score] ~ .live-analysis { --live-pinned: 3rem; }
+.live-analysis:has([data-pinned-score]) { --live-pinned: 3rem; }
 
 .live-analysis .stint-open::after {
   content: "";

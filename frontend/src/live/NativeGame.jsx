@@ -1,14 +1,15 @@
 import { lazy, Suspense, useEffect, useMemo, useRef } from "react";
+import UpcomingGame from "../games/UpcomingGame";
 import LiveAnalysis from "./LiveAnalysis";
 import GameScoreboard from "./GameScoreboard";
-import { inWindow } from "./gameDay";
+import { inWindow, unavailable } from "./gameDay";
 import { useGameClock } from "./useGameClock";
 import { useLiveGame } from "./useLive";
 import { useRetainedGame } from "./useRetainedGame";
 
 const SourceHealth = import.meta.env.DEV ? lazy(() => import("./SourceHealth")) : null;
 
-export default function NativeGame({ game, season, report, children, back }) {
+export default function NativeGame({ game, season, report, back }) {
   const games = useMemo(() => [game], [game]);
   const now = useGameClock(games);
   const open = inWindow(game, now);
@@ -34,9 +35,10 @@ export default function NativeGame({ game, season, report, children, back }) {
   }, [awaiting, refetch]);
 
   const started = now >= Date.parse(game.scheduledAt) && !view?.scheduled;
-  const upcoming = !open && !past && now < Date.parse(game.scheduledAt) &&
-    game.status !== "postponed" && game.status !== "cancelled";
-  return (
+  const upcoming = !past && !unavailable(game) && now < Date.parse(game.scheduledAt) &&
+    (!open || !view || view.scheduled || (view.phase === "pregame" && !view.done));
+  if (upcoming) return <UpcomingGame game={game} season={season} venue={report.data.venue} back={back} pregame={view?.phase === "pregame"} />;
+  const scoreboard = (
     <GameScoreboard back={back} season={season} game={game} view={view} now={now}>
       {past && <div className="flex flex-wrap items-center justify-center gap-2 text-sm">
         <p role="status">
@@ -53,9 +55,12 @@ export default function NativeGame({ game, season, report, children, back }) {
           {isFetching ? "Checking report…" : "Check for published report"}
         </button>
       </div>}
-      {SourceHealth && view && <Suspense fallback={null}><SourceHealth view={view} /></Suspense>}
-      {upcoming && children}
-      {(!past || view?.score || view?.data?.boxscore) && <LiveAnalysis fixture={game} view={view} season={season} started={started} />}
     </GameScoreboard>
   );
+  const analysis = !unavailable(game) && (!past || view?.score || view?.data?.boxscore);
+  return <>
+    {analysis ? <LiveAnalysis fixture={game} view={view} season={season} started={started} scoreboard={scoreboard}
+      back={open && !awaiting && !isError ? back : null} /> : scoreboard}
+    {SourceHealth && view && <Suspense fallback={null}><SourceHealth view={view} /></Suspense>}
+  </>;
 }

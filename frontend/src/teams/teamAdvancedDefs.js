@@ -19,13 +19,6 @@ export function withDerivedStrength(row) {
   };
 }
 
-export const STRENGTH_TILES = [
-  { field: "netRating", label: "Net rating", direction: "higher", format: signed, tip: "Offensive rating minus defensive rating: points per 100 possessions better than the opponents" },
-  { field: "adjNetRating", label: "Adjusted net", direction: "higher", format: signed, connected: true, tip: "Net rating adjusted for the strength of the opponents faced" },
-  { field: "srs", label: "SRS", direction: "higher", format: signed, connected: true, tip: "Simple Rating System: average margin adjusted for the schedule; points better than an average team" },
-  { field: "sos", label: "Schedule", direction: "neutral", format: signed, connected: true, tip: "Strength of schedule: the average SRS of the opponents faced; ranked from the toughest" },
-];
-
 export const STRENGTH_GROUPS = [
   {
     title: "Ratings",
@@ -61,7 +54,7 @@ export const STRENGTH_GROUPS = [
     rows: [
       { field: "pace", label: "Pace", direction: "neutral", format: one, tip: "Possessions per 40 minutes; ranked from the fastest" },
       { field: "relativePace", label: "Pace vs league", direction: "neutral", format: signed, zeroSum: true, tip: "Pace minus the league's" },
-      { field: "possessionsPerGame", label: "Possessions / game", direction: "neutral", format: one, tip: "The team's possessions per game played" },
+      { field: "possessionsPerGame", label: "Possessions / game", direction: "neutral", format: one, tip: "Possessions per game, estimated from the box score" },
       { field: "mov", label: "Margin", direction: "higher", format: signed, zeroSum: true, tip: "Average margin of victory: points scored minus allowed per game" },
     ],
   },
@@ -132,16 +125,4 @@ export function leagueBest(rows, field, direction) {
   const values = rows.map((row) => row[field]).filter((value) => value !== null && value !== undefined);
   if (values.length === 0) return null;
   return direction === "lower" ? Math.min(...values) : Math.max(...values);
-}
-
-// Where the club's value sits between the league's worst and best (0 to 1), best on the right; null without a spread.
-export function leaguePosition(rows, clubCode, field, direction) {
-  const own = rows.find((row) => row.clubCode === clubCode)?.[field];
-  const values = rows.map((row) => row[field]).filter((value) => value !== null && value !== undefined);
-  if (own === null || own === undefined || values.length < 2) return null;
-  const low = Math.min(...values);
-  const high = Math.max(...values);
-  if (high === low) return null;
-  const share = (own - low) / (high - low);
-  return direction === "lower" ? 1 - share : share;
 }

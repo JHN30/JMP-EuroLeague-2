@@ -28,7 +28,7 @@ const statGroup = (page, title) => page.locator(`#team-panel section[aria-label=
 // A row by its stat name; a name with a hover tip also carries the tip for screen readers, in brackets.
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const statRow = (page, title, label) =>
-  statGroup(page, title).locator("li", { has: page.getByText(new RegExp(`^${escapeRegExp(label)}( \\(.*\\))?$`)) });
+  statGroup(page, title).locator("tbody tr", { has: page.getByText(new RegExp(`^${escapeRegExp(label)}( \\(.*\\))?$`)) });
 
 test("the Statistics tab has every group, the new rows with ranks, and style ranks without colour", async ({ page }) => {
   const { slug, team } = await liveTeam(page);
@@ -48,15 +48,15 @@ test("the Statistics tab has every group, the new rows with ranks, and style ran
   ];
   for (const [title, label] of samples) {
     await expect(statRow(page, title, label)).toHaveCount(1);
-    await expect(statRow(page, title, label).locator(":scope > span").nth(1)).toHaveText(/^\d+(st|nd|rd|th)$/);
+    await expect(statRow(page, title, label).locator("td:last-child span")).toHaveText(/^\d+(st|nd|rd|th)$/);
   }
   // Style rows never take the green or red tier colour; across the tab, rows with a direction do (a club is rarely mid-table
   // on every number).
-  const rankClass = (title, label) => statRow(page, title, label).locator(":scope > span").nth(1).getAttribute("class");
+  const rankClass = (title, label) => statRow(page, title, label).locator("td:last-child span").getAttribute("class");
   for (const label of ["3PT attempt rate", "Points from 2s", "Points from 3s", "Points from free throws"]) {
     expect(await rankClass("Efficiency", label)).not.toMatch(/text-(success|error)/);
   }
-  const coloured = await page.locator("#team-panel section[aria-label] li > span:nth-child(2)").evaluateAll((els) =>
+  const coloured = await page.locator("#team-panel section[aria-label] tbody td:last-child span").evaluateAll((els) =>
     els.filter((el) => /text-(success|error)/.test(el.className)).length,
   );
   expect(coloured).toBeGreaterThan(0);
@@ -94,13 +94,40 @@ test("without shot splits the fast-break, second-chance, off-turnover and assist
   await expect(statRow(page, "Scoring context", "Fast-break points")).toHaveCount(0);
 });
 
-// The Roster tab's parts, live data: the facts panel, a player card, a coach card.
+test("Statistics highlights distinct ranks and keeps a readable comparison on phones", async ({ page }) => {
+  await page.goto("/2026/teams/PAR?tab=statistics");
+  const highlights = page.locator(".stat-highlights");
+  await expect(highlights).toHaveCount(2);
+  await expect(highlights.first().locator("dt")).toHaveCount(3);
+  await expect(highlights.last().locator("dt")).toHaveCount(3);
+  const labels = await highlights.locator("dt").allTextContents();
+  expect(new Set(labels).size).toBe(6);
+
+  for (const width of [1440, 1280, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: HEIGHT });
+    await page.evaluate(() => document.fonts.ready);
+    const fits = await page.locator(".team-statistics").evaluate(root =>
+      [...root.querySelectorAll("td, th, dd, table"), root].every(el => el.scrollWidth <= el.clientWidth + 1));
+    expect(fits, `No clipped statistics at ${width}px`).toBe(true);
+  }
+});
+
+test("Statistics still compares clubs when ranks fail, then restores ranks on retry", async ({ page }) => {
+  const league = "**/seasons/2026/team-stats?*";
+  await page.route(league, failing);
+  await page.goto("/2026/teams/PAR?tab=statistics");
+  await expect(page.getByText("Could not load league ranks.")).toBeVisible({ timeout: 15_000 });
+  const cells = statRow(page, "Scoring", "Points").locator("td");
+  await expect(cells.first()).toHaveText(/^\d+\.\d$/);
+  await expect(cells.last()).toHaveText("—");
+  await page.unroute(league);
+  await page.locator(".team-statistics").getByRole("button", { name: "Retry" }).click();
+  await expect(cells.last()).toHaveText(/^\d+(st|nd|rd|th)$/);
+});
+
 const rosterParts = (page) => ({
-  facts: page.locator("#team-panel .panel").first(),
-  cards: page.locator("section[aria-label=Guard] a.rounded-box, section[aria-label=Forward] a.rounded-box, section[aria-label=Center] a.rounded-box"),
-  // The players without a game: one line of links under their position's cards.
-  notPlayed: page.locator("section[aria-label=Guard] p a, section[aria-label=Forward] p a, section[aria-label=Center] p a"),
-  coaches: page.locator("section[aria-label='Coaching staff'] li"),
+  cards: page.locator("#team-roster-panel a.roster-card"),
+  notPlayed: page.getByRole("region", { name: "No appearances" }).getByRole("link"),
 });
 
 test("the roster table writes names without the comma and games played as whole numbers", async ({ page }) => {
@@ -109,7 +136,7 @@ test("the roster table writes names without the comma and games played as whole 
   await expect(rosterParts(page).cards.first()).toBeVisible({ timeout: 30_000 });
   await page.getByRole("tab", { name: "Table", exact: true }).click();
   const box = page.locator("#team-roster-panel .panel");
-  const links = box.locator("tbody td:first-child a");
+  const links = box.locator("tbody th a");
   await expect(links.first()).toBeVisible({ timeout: 30_000 });
 
   // The names as stored ("Surname, Given"), to compare with.
@@ -135,6 +162,27 @@ test("the roster table writes names without the comma and games played as whole 
   });
   expect(gamesPlayed.length).toBeGreaterThan(5);
   for (const value of gamesPlayed) expect(value).toMatch(/^(\d+|—)$/);
+});
+
+test("roster keeps scores and controls in view at double text size and pins the player during a swipe", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: HEIGHT });
+  await page.goto("/2026/teams/PAR?tab=roster");
+  await expect(rosterParts(page).cards.first()).toBeVisible({ timeout: 30_000 });
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+  const fits = () => page.locator("#team-roster-panel").evaluate(el => el.scrollWidth <= el.clientWidth + 1);
+  expect(await fits()).toBe(true);
+  expect(await page.locator(".roster-card dd").evaluateAll(nodes => nodes.every(el => el.scrollWidth <= el.clientWidth + 1))).toBe(true);
+  await page.getByRole("tab", { name: "Table", exact: true }).click();
+  const table = page.getByRole("region", { name: "Player statistics" });
+  await expect(table).toBeVisible();
+  expect(await fits()).toBe(true);
+  const pinned = await table.evaluate(el => {
+    const cell = el.querySelector("tbody th");
+    const left = cell.getBoundingClientRect().left;
+    el.scrollLeft = el.scrollWidth;
+    return el.scrollLeft > 0 && Math.abs(cell.getBoundingClientRect().left - left) < 1;
+  });
+  expect(pinned).toBe(true);
 });
 
 // Mocked rosters: the shape of the real answers, with the awkward cases in them.
@@ -170,8 +218,8 @@ test("awkward rosters: a long name, no number, no games and a former player", as
     route.fulfill({
       json: {
         players: [
-          { clubCode: team.clubCode, personKey: "p1", playerName: LONG, qualified: true, playerAge: 25, traditional: { gamesPlayed: 10, minutesPlayed: 1500, pointsScored: 12.5, totalRebounds: 4, assists: 3, pir: 11 } },
-          { clubCode: team.clubCode, personKey: "p2", playerName: "NO NUMBER, NED", qualified: true, traditional: { gamesPlayed: 3, minutesPlayed: 300, pointsScored: 2, totalRebounds: 1, assists: 0, pir: 1 } },
+          { clubCode: team.clubCode, personKey: "p1", playerName: LONG, qualified: true, playerAge: 25, traditional: { gamesPlayed: 10, minutesPlayed: 15, pointsScored: 12.5, totalRebounds: 4, assists: 3, pir: 11 } },
+          { clubCode: team.clubCode, personKey: "p2", playerName: "NO NUMBER, NED", qualified: true, traditional: { gamesPlayed: 3, minutesPlayed: 10, pointsScored: 2, totalRebounds: null, assists: 0, pir: 1 } },
         ],
         pagination: { hasMore: false },
       },
@@ -180,28 +228,46 @@ test("awkward rosters: a long name, no number, no games and a former player", as
   await page.route(COACHES_URL, failing);
   await openTab(page, slug, team.clubCode, "Roster");
   const { cards, notPlayed } = rosterParts(page);
-  // Cards for the two who have played; the three without a game are one line of links to their pages.
+  // The three without games still link to their profiles in a separate list.
   await expect(cards).toHaveCount(2, { timeout: 30_000 });
   // The coaches failing leaves the players, and no coaching section.
   await expect(page.locator("section[aria-label='Coaching staff']")).toHaveCount(0);
-  await expect(page.getByText("Not played yet:")).toHaveCount(1);
-  await expect(notPlayed).toHaveText(["#7 Ben Bench", "#7 Frank Former", /^#7 Onename$/i]);
+  await expect(page.getByRole("heading", { name: "No appearances 3" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Squad" })).toHaveAttribute("aria-selected", "true");
+  await expect(notPlayed).toHaveText(["Ben Bench", "Frank Former", /^Onename$/i]);
   await expect(notPlayed.first()).toHaveAttribute("href", /\/players\/ben-bench-p3$/);
+  await expect(cards.first().locator("dt")).toHaveText(["PTS", "REB", "AST"]);
+  await expect(cards.first().locator("dd")).toHaveText(["12.5", "4.0", "3.0"]);
+  await expect(cards.last().locator("dd")).toHaveText(["2.0", "—", "0.0"]);
+  await expect(cards.last()).not.toContainText("#");
+  await expect(cards.first().locator("svg")).toBeVisible();
+  await expect(page.getByRole("region", { name: "No appearances" })).toContainText("Forward · Former");
+  for (const width of [320, 390, 640, 768, 1280, 1440]) {
+    await page.setViewportSize({ width, height: HEIGHT });
+    const fits = await cards.evaluateAll((links) => links.every((link) => {
+      const labels = [...link.querySelectorAll("dt")];
+      return labels.every((label) => label.offsetTop === labels[0].offsetTop) &&
+        [link, ...link.querySelectorAll("h3, dl, dt, dd")].every((el) => el.scrollWidth <= el.clientWidth + 1);
+    }));
+    expect(fits, `No clipped players or wrapped stats at ${width}px`).toBe(true);
+  }
+
 
   await page.getByRole("tab", { name: "Table", exact: true }).click();
   const rows = page.locator("#team-roster-panel tbody tr");
   await expect(rows).toHaveCount(5);
-  await expect(page.locator("#team-roster-panel .badge", { hasText: "Former" })).toBeVisible();
+  await expect(page.locator("#team-roster-panel tbody th span", { hasText: "Forward · Former" })).toBeVisible();
   await expect(page.getByRole("link", { name: "CODI-JEREMIAH MILLER-MCINTYRE-WHITAKER-ALEXANDROPOULOS" })).toHaveCount(1);
-  // A player without games shows the one missing mark in every number column (the position is text).
+  // Position stays with the name. Every number is missing for a player without games.
+  await expect(rows.filter({ hasText: "BENCH" }).getByRole("rowheader")).toContainText("#7 · Forward");
   const benchCells = await rows.filter({ hasText: "BENCH" }).locator("td").allTextContents();
-  expect(benchCells.slice(2).every((text) => text.trim() === "—")).toBe(true);
+  expect(benchCells.every((text) => text.trim() === "—")).toBe(true);
 });
 
 const PLAYERS_ADVANCED_URL = (url) => /\/api\/seasons\/[^/]+\/teams\/[^/]+\/players-advanced$/.test(url.pathname);
 const tableHeaders = (page) =>
   page.locator("#team-roster-panel thead th").evaluateAll((els) => els.map((el) => (el.querySelector("button")?.childNodes[0]?.textContent ?? el.textContent).trim()));
-const tableTab = (page, list, name) => page.getByRole("tablist", { name: list }).getByRole("tab", { name, exact: true });
+const chooseGroup = (page, label) => page.getByRole("combobox", { name: "Stat group" }).selectOption({ label });
 
 test("the roster table has every group of numbers, sorts both ways, and loads totals and advanced figures when chosen", async ({ page }) => {
   const { slug, team } = await liveTeam(page);
@@ -220,7 +286,7 @@ test("the roster table has every group of numbers, sorts both ways, and loads to
 
   const groups = {
     Traditional: {
-      Overview: ["Player", "Position", "GP", "GS", "MIN", "PTS", "REB", "AST", "STL", "BLK", "TO", "PIR"],
+      Overview: ["Player", "GP", "GS", "MIN", "PTS", "REB", "AST", "STL", "BLK", "TO", "PIR"],
       Scoring: ["Player", "PTS", "2PM", "2PA", "2P%", "3PM", "3PA", "3P%", "FTM", "FTA", "FT%"],
       Rebounding: ["Player", "OREB", "DREB", "REB"],
       Playmaking: ["Player", "AST", "TO", "AST/TO", "FD"],
@@ -238,16 +304,15 @@ test("the roster table has every group of numbers, sorts both ways, and loads to
     },
   };
   for (const [level, levelGroups] of Object.entries(groups)) {
-    await tableTab(page, "Table numbers", level).click();
     for (const [name, headers] of Object.entries(levelGroups)) {
-      await tableTab(page, "Stat group", name).click();
+      await chooseGroup(page, `${level} · ${name}`);
       await expect.poll(() => tableHeaders(page)).toEqual(headers);
     }
   }
   // Requested once chosen (a busy server can make the client retry, so at least once).
   expect(requests.advanced).toBeGreaterThan(0);
   // Real numbers in the advanced columns once loaded.
-  await tableTab(page, "Stat group", "Impact").click();
+  await chooseGroup(page, "Advanced · Impact");
   await expect
     .poll(() => page.locator("#team-roster-panel tbody tr").evaluateAll((rows) => rows.some((row) => /^-?\d+\.\d{2}$/.test(row.children[1].textContent.trim()))))
     .toBe(true);
@@ -256,7 +321,6 @@ test("the roster table has every group of numbers, sorts both ways, and loads to
   const header = page.locator("#team-roster-panel thead th", { has: page.getByRole("button", { name: /^WS \(/ }) });
   const column = async () =>
     (await page.locator("#team-roster-panel tbody tr").evaluateAll((rows) => rows.map((row) => row.children[1].textContent.trim()))).filter((text) => text !== "—").map(Number);
-  await header.getByRole("button").click();
   await expect(header).toHaveAttribute("aria-sort", "descending");
   const down = await column();
   expect(down).toEqual([...down].sort((a, b) => b - a));
@@ -264,23 +328,22 @@ test("the roster table has every group of numbers, sorts both ways, and loads to
   await expect(header).toHaveAttribute("aria-sort", "ascending");
   const up = await column();
   expect(up).toEqual([...up].sort((a, b) => a - b));
-  const last = await page.locator("#team-roster-panel tbody tr").last().locator("td").nth(1).textContent();
+  const last = await page.locator("#team-roster-panel tbody tr").last().locator("td").first().textContent();
   if (up.length < (await page.locator("#team-roster-panel tbody tr").count())) expect(last.trim()).toBe("—");
   // A fewest-first column sorts the fewest first on its first click.
-  await tableTab(page, "Table numbers", "Traditional").click();
-  await tableTab(page, "Stat group", "Overview").click();
+  await chooseGroup(page, "Traditional · Overview");
   const turnovers = page.locator("#team-roster-panel thead th", { has: page.getByRole("button", { name: /^TO \(/ }) });
   await turnovers.getByRole("button").click();
   await expect(turnovers).toHaveAttribute("aria-sort", "ascending");
 
   // Totals load when chosen, as whole numbers.
-  await tableTab(page, "Per game or totals", "Totals").click();
+  await page.getByRole("button", { name: "Totals", exact: true }).click();
   await expect.poll(() => requests.totals).toBeGreaterThan(0);
-  // Player, Position, GP, GS, MIN, then PTS.
+  // Player, GP, GS, MIN, then PTS.
   await expect
-    .poll(() => page.locator("#team-roster-panel tbody tr").evaluateAll((rows) => rows.map((row) => row.children[5].textContent.trim())))
+    .poll(() => page.locator("#team-roster-panel tbody tr").evaluateAll((rows) => rows.map((row) => row.children[4].textContent.trim())))
     .toEqual(expect.arrayContaining([expect.stringMatching(/^\d+$/)]));
-  const points = await page.locator("#team-roster-panel tbody tr").evaluateAll((rows) => rows.map((row) => row.children[5].textContent.trim()));
+  const points = await page.locator("#team-roster-panel tbody tr").evaluateAll((rows) => rows.map((row) => row.children[4].textContent.trim()));
   for (const value of points) expect(value).toMatch(/^(\d+|—)$/);
 });
 
@@ -291,7 +354,7 @@ test("the roster table shows an error with Retry when the advanced figures fail,
   await openTab(page, slug, team.clubCode, "Roster");
   await page.getByRole("tab", { name: "Table", exact: true }).click();
   await expect(page.locator("#team-roster-panel tbody tr").first()).toBeVisible({ timeout: 30_000 });
-  await tableTab(page, "Table numbers", "Advanced").click();
+  await chooseGroup(page, "Advanced · Efficiency");
   await expect(page.getByText("Could not load the advanced figures.")).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole("button", { name: /retry/i })).toBeVisible();
   // eFG% and TS% come from the league's feed and still show; usage waits on the failed request and shows the missing mark.
@@ -317,10 +380,12 @@ test("a player who also played for another club is in the roster's numbers, and 
     }),
   );
   await openTab(page, slug, team.clubCode, "Roster");
-  // Both have played, so both are cards and nobody is "Not played yet".
+  // Both have played. Only the transferred player has season numbers for multiple clubs.
   await expect(rosterParts(page).cards).toHaveCount(2, { timeout: 30_000 });
-  await expect(page.getByText("Not played yet:")).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "No appearances" })).toHaveCount(0);
+  await expect(rosterParts(page).cards.filter({ hasText: "All clubs" })).toHaveCount(1);
+  await expect(rosterParts(page).cards.filter({ hasText: "All clubs" })).toContainText("TRADED");
   await page.getByRole("tab", { name: "Table", exact: true }).click();
-  await expect(page.locator("#team-roster-panel tbody tr", { hasText: "TRADED" }).locator("td").nth(2)).toHaveText("20");
+  await expect(page.locator("#team-roster-panel tbody tr", { hasText: "TRADED" }).locator("td").first()).toHaveText("20");
   await expect(page.getByText(/Tom Traded also played for another club this season/i)).toBeVisible();
 });

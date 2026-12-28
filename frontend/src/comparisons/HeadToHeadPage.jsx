@@ -570,7 +570,7 @@ function MeetingHistory({ matchups, teamA, teamB, teamAId }) {
             <li key={`${game.seasonCode}-${game.gameCode}`}>
               <Link
                 to={gamePath(game.seasonCode, game)}
-                className="rounded-field hover:bg-base-200 flex flex-col justify-center gap-0.5 px-1 py-1.5 max-sm:min-h-11 sm:grid sm:grid-cols-[5.5rem_minmax(0,7rem)_minmax(0,1fr)_2.5rem] sm:items-center sm:gap-x-3 lg:grid-cols-[6.5rem_minmax(0,10rem)_minmax(0,1fr)_2.5rem]"
+                className="rounded-field hover:bg-base-200 -mx-1 flex flex-col justify-center gap-0.5 px-2 py-1.5 max-sm:min-h-11 sm:grid sm:grid-cols-[5.5rem_minmax(0,7rem)_minmax(0,1fr)_2.5rem] sm:items-center sm:gap-x-3 lg:grid-cols-[6.5rem_minmax(0,10rem)_minmax(0,1fr)_2.5rem]"
               >
                 <span className="muted flex min-w-0 gap-1 text-xs sm:contents sm:text-sm">
                   <span className="whitespace-nowrap">{formatDate(game.scheduledAt)}</span>

@@ -76,14 +76,7 @@ export default function TeamQuickCompare({ seasonCode, clubCode, team, nextOppon
   const active = targets.find((target) => target.key === selectedKey) ?? targets[0];
   const self = clubFromTeam(team);
 
-  if (!active) {
-    return (
-      <Panel as="section" className="p-4">
-        <PanelHeader compact kicker="COMPARE" title="Quick comparison" />
-        <EmptyText>{`No upcoming game or league leader to compare against in the ${stageName}.`}</EmptyText>
-      </Panel>
-    );
-  }
+  if (!active) return null;
 
   const rows = advancedQuery.data?.standings ?? [];
   const own = rows.find((row) => row.clubCode === clubCode);
@@ -93,17 +86,17 @@ export default function TeamQuickCompare({ seasonCode, clubCode, team, nextOppon
     <Panel as="section" className="flex flex-col p-4">
       <PanelHeader
         compact
-        kicker="COMPARE"
         title="Quick comparison"
         trailing={
           <Link
             to={`/${seasonCode}/compare?teamA=${encodeURIComponent(clubCode)}&teamB=${encodeURIComponent(active.club.clubCode)}`}
-            className="panel-link whitespace-nowrap"
+            className="panel-link whitespace-nowrap text-primary"
           >
-            Full comparison →
+            Compare →
           </Link>
         }
       />
+      {stageName === "Postseason" && <p className="muted mb-2 text-sm">Postseason averages</p>}
       {targets.length > 1 ? (
         <TabStrip
           ariaLabel="Compare against"
@@ -120,7 +113,7 @@ export default function TeamQuickCompare({ seasonCode, clubCode, team, nextOppon
       <TabPanel id="team-compare-panel" focusKey={active.key} scroll={false} className="flex flex-1 flex-col">
         {own && other ? (
           // Keyed by the chosen opponent, so each switch replays the entrance instead of swapping numbers in place. The rows
-          // share any height the panel gets from taller form and fixtures beside it (at lg, where those two are stacked).
+          // share the height of the leaders panel on wide screens.
           <m.div key={active.key} className="flex flex-1 flex-col" variants={listContainer} initial="hidden" animate="show">
             <m.div variants={listItem} className="mb-1 grid grid-cols-2 gap-4">
               <div className="flex justify-end">
@@ -134,6 +127,7 @@ export default function TeamQuickCompare({ seasonCode, clubCode, team, nextOppon
                 {...row}
                 animated
                 inline
+                bars={false}
                 rawA={own[field]}
                 rawB={other[field]}
                 displayA={format(own[field])}
@@ -141,7 +135,7 @@ export default function TeamQuickCompare({ seasonCode, clubCode, team, nextOppon
               />
             ))}
             <m.p variants={listItem} className="muted mt-3 text-sm">
-              Ratings are per 100 possessions. The highlighted side has the edge.
+              Ratings per 100 possessions. Better values are highlighted.
             </m.p>
           </m.div>
         ) : (

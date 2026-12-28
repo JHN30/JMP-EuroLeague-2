@@ -151,10 +151,10 @@ export function CategoryCard({ title, tip, entries, isLoading, isError, onRetry,
           {entries.map((entry) => {
             // A row with a `to` is one link; the team tag inside stays text, since links do not nest.
             const Row = entry.to ? Link : "div";
-            const rowProps = entry.to ? { to: entry.to, className: "board-row-link block" } : {};
+            const rowProps = entry.to ? { to: entry.to, className: "board-row-link -mx-2 block px-2 py-2 lg:py-1" } : { className: "py-2 lg:py-1" };
             const top = entry.rank === 1;
             return (
-              <m.li key={entry.key} variants={listItem} className="border-b border-base-300 py-2 last:border-0 lg:py-1">
+              <m.li key={entry.key} variants={listItem} className="border-b border-base-300 last:border-0">
                 <Row {...rowProps}>
                   <div className="flex items-center gap-2 sm:gap-3 lg:gap-2">
                     <RankBadge rank={entry.rank} compact />

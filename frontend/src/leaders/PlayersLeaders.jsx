@@ -166,7 +166,7 @@ function FormSection({ seasonCode, phaseCode, openMetric }) {
               const difference = recent - player.season[statKey];
               return (
                 <li key={player.personKey} className="border-b border-base-300 last:border-0">
-                  <Link to={playerPath(seasonCode, player.personKey, player.playerName)} className="board-row-link flex items-center gap-2 py-2 sm:gap-3 lg:py-1">
+                  <Link to={playerPath(seasonCode, player.personKey, player.playerName)} className="board-row-link -mx-2 flex items-center gap-2 px-2 py-2 sm:gap-3 lg:py-1">
                     <RankBadge rank={index + 1} compact />
                     <Avatar imageUrl={player.imageUrl} size={BOARD_AVATAR} />
                     <div className="min-w-0 flex-1">
@@ -194,7 +194,7 @@ function FormSection({ seasonCode, phaseCode, openMetric }) {
             <ul className="flex flex-col">
               {[...climbers, ...fallers].map(({ player, change }) => (
                 <li key={player.personKey} className="border-b border-base-300 last:border-0">
-                  <Link to={playerPath(seasonCode, player.personKey, player.playerName)} className="board-row-link flex items-center gap-2 py-2 sm:gap-3 lg:py-1">
+                  <Link to={playerPath(seasonCode, player.personKey, player.playerName)} className="board-row-link -mx-2 flex items-center gap-2 px-2 py-2 sm:gap-3 lg:py-1">
                     <span className={`w-10 flex-none text-right text-sm font-bold tabular-nums ${change > 0 ? "text-success" : "text-error"}`}>
                       {change > 0 ? "▲" : "▼"}
                       {Math.abs(change)}

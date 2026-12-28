@@ -1,0 +1,568 @@
+/* The Shooting tab of the game, team and player pages. Every step below follows the room the content has, in rem, so enlarged text folds the layout like a narrow
+   screen does. */
+.team-shooting {
+  container: team-shooting / inline-size;
+}
+.team-shooting-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 .75rem;
+  margin-bottom: .5rem;
+}
+.team-shooting-results {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25rem;
+}
+.team-shooting-bar {
+  margin-bottom: .625rem;
+}
+.team-shooting-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .375rem .5rem;
+}
+.team-shooting-bar .tabs.tab-level-3[role="tablist"] {
+  --tab-pad: min(1rem, 6vw);
+  margin-inline-start: 0;
+  padding: 3px;
+  gap: 3px;
+  border-radius: var(--radius-box);
+  border: 1px solid var(--color-base-300);
+  background: var(--color-base-100);
+}
+.team-shooting-bar .tab {
+  min-height: 2.375rem;
+  border-radius: var(--radius-field);
+}
+.team-shooting-bar .tab-active {
+  background: var(--color-base-300);
+  color: var(--color-base-content);
+}
+.team-shooting-bar .tab::after {
+  display: none;
+}
+.shooting-switch {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.team-shooting-bar .shooting-switch .tab {
+  --tab-pad: .75rem;
+}
+.shooting-filters-toggle {
+  margin-left: auto;
+}
+.shooting-period {
+  display: flex;
+  align-items: center;
+  gap: .25rem;
+  width: 100%;
+}
+.shooting-period [role="group"] .btn {
+  min-width: 2.75rem;
+  padding-inline: .25rem;
+}
+.shooting-play {
+  min-width: 2.75rem;
+  padding-inline: 0;
+}
+.shooting-period-select {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: .625rem;
+  min-width: 0;
+  font-size: .875rem;
+  font-weight: 500;
+}
+.shooting-period-select .select {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+}
+.shooting-selects {
+  display: none;
+  width: 100%;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr));
+  gap: .625rem;
+}
+.shooting-selects.is-open {
+  display: grid;
+}
+.shooting-selects .select {
+  width: 100%;
+}
+.shooting-chosen {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 .5rem;
+  width: 100%;
+  font-size: .8125rem;
+}
+.shooting-chosen .btn {
+  margin-left: auto;
+}
+.shooting-chosen.period-only {
+  display: none;
+}
+
+/* Everything on one row, with labels over the selects. */
+@container team-shooting (min-width: 56rem) {
+  .team-shooting-bar {
+    margin-bottom: 1rem;
+  }
+  .team-shooting-row {
+    align-items: end;
+    gap: .5rem .875rem;
+  }
+  .shooting-filters-toggle, .shooting-chosen-names {
+    display: none;
+  }
+  .shooting-period {
+    width: auto;
+  }
+  .shooting-selects, .shooting-selects.is-open {
+    display: flex;
+    width: auto;
+    gap: .75rem;
+  }
+  .shooting-selects label {
+    gap: .125rem;
+    font-size: .75rem;
+  }
+  .shooting-selects label {
+    flex: 0 1 9.75rem;
+    min-width: 0;
+  }
+  .shooting-selects .select {
+    min-width: 0;
+  }
+  .shooting-selects:has(label + label) {
+    flex: 0 1 30.75rem;
+    min-width: 0;
+  }
+  .shooting-chosen, .shooting-chosen.period-only {
+    display: flex;
+    width: auto;
+    margin-left: auto;
+  }
+}
+/* Here one row holds everything: the selects give way, so choosing a filter never makes the bar taller. */
+@container team-shooting (min-width: 72rem) {
+  .team-shooting-row {
+    flex-wrap: nowrap;
+  }
+  .shooting-period, .shooting-switch, .shooting-chosen {
+    flex: none;
+  }
+}
+/* The one-row bar stays under the site header while the courts and tables scroll by. */
+@media (min-width: 80rem) {
+  @container team-shooting (min-width: 72rem) {
+    .team-shooting-bar {
+      position: sticky;
+      top: var(--app-nav-height);
+      z-index: 20;
+      padding: .5rem .75rem;
+      border: 1px solid var(--color-base-300);
+      border-radius: var(--radius-box);
+      background: var(--color-base-100);
+      box-shadow: 0 4px 12px -6px color-mix(in srgb, var(--color-base-content) 25%, transparent);
+    }
+    .team-shooting-results :is([tabindex], button) {
+      scroll-margin-top: calc(var(--app-nav-height) + 6rem);
+    }
+  }
+}
+
+/* The two courts. Side by side they share their rows, so the graphics start level whatever wraps above them. */
+.team-shooting-courts {
+  padding: .5rem .625rem .75rem;
+}
+.court-key {
+  display: grid;
+  justify-items: center;
+  gap: .25rem;
+  margin-bottom: .5rem;
+  font-size: .75rem;
+  text-align: center;
+}
+.court-key > :first-child {
+  gap: .25rem .4375rem;
+}
+.court-key > :first-child > span {
+  gap: .25rem;
+}
+/* A court fits the room left under the page's header, the sticky controls and its own figures; a side's figures are as wide as
+   its court. */
+.team-courts {
+  --court-rows: 4;
+  --court-width: max(20rem, calc(100svh - 18rem));
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.5rem;
+}
+.team-courts.has-players {
+  --court-rows: 5;
+  --court-width: max(20rem, calc(100svh - 20.5rem));
+}
+.team-court {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: .5rem;
+  width: 100%;
+  max-width: var(--court-width);
+  margin-inline: auto;
+}
+/* The court's own margin (20 of its 1555 units), so the figures start and end on its outer lines. */
+.team-court-head, .court-player, .court-stats {
+  padding-inline: 1.29%;
+}
+.court-player .select {
+  width: 100%;
+}
+.team-court-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 .75rem;
+  min-height: 1.75rem;
+}
+.court-picker {
+  flex: 1 1 11rem;
+  max-width: 20rem;
+}
+.team-court-head:has(.court-picker) {
+  row-gap: .25rem;
+}
+.court-extra {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 .875rem;
+  font-size: .8125rem;
+}
+.court-extra > div {
+  display: flex;
+  gap: .375rem;
+}
+.court-extra dt {
+  color: color-mix(in srgb, var(--color-base-content) 72%, transparent);
+}
+.court-extra dd {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.court-stats {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  align-items: end;
+  gap: .5rem;
+}
+.court-stats > div + div {
+  padding-left: .625rem;
+  border-left: 1px solid var(--color-base-300);
+}
+.court-stats dt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 .375rem;
+}
+.court-stat-note {
+  font-size: .75rem;
+  color: color-mix(in srgb, var(--color-base-content) 72%, transparent);
+}
+.court-stats dd {
+  display: flex;
+  flex-direction: column;
+  font-variant-numeric: tabular-nums;
+}
+.court-stats .stat-value {
+  font-size: 1.625rem;
+}
+.court-stat-count {
+  font-size: .8125rem;
+  line-height: 1.3;
+  color: color-mix(in srgb, var(--color-base-content) 78%, transparent);
+}
+.team-court-empty {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  width: max-content;
+  max-width: 85%;
+  padding: .5rem .875rem;
+  border: 1px solid var(--color-base-300);
+  border-radius: var(--radius-field);
+  background: var(--color-base-100);
+  font-size: .875rem;
+  font-weight: 600;
+  text-align: center;
+  translate: -50% -50%;
+}
+/* Three columns of figures no longer fit enlarged text on a phone: each becomes a row. */
+@container team-shooting (max-width: 16rem) {
+  .court-stats {
+    grid-auto-flow: row;
+  }
+  .court-stats > div + div {
+    padding: 0;
+    border: 0;
+  }
+}
+@container team-shooting (max-width: 20rem) {
+  .team-shooting-bar .shooting-switch .tab {
+    --tab-pad: .4375rem;
+  }
+  .shooting-filters-toggle {
+    padding-inline: .5rem;
+  }
+}
+@container team-shooting (min-width: 42rem) {
+  .team-shooting-courts {
+    padding: .75rem 1rem;
+  }
+  .team-courts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(var(--court-rows), auto);
+    gap: 0 2rem;
+  }
+  .team-court {
+    grid-row: span var(--court-rows);
+    grid-template-rows: subgrid;
+    row-gap: .5rem;
+  }
+  .court-key > :first-child {
+    gap: .25rem 1rem;
+  }
+  .court-key > :first-child > span {
+    gap: .375rem;
+  }
+}
+
+/* Tables: a percentage and its count keep a column each, or stack where the table is narrow. */
+.shot-panel {
+  container: shot-panel / inline-size;
+  min-width: 0;
+  padding: 1rem;
+}
+.shot-panel .panel-header {
+  margin-bottom: .5rem;
+}
+@container team-shooting (max-width: 40rem) {
+  .shot-panel {
+    padding: .75rem .625rem;
+  }
+}
+@container team-shooting (max-width: 20rem) {
+  .shot-panel {
+    padding-inline: .375rem;
+  }
+}
+.team-shooting-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25rem;
+}
+@container team-shooting (min-width: 56rem) {
+  .team-shooting-pair {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+/* Positioned, so the screen-reader text inside scrolls with the table instead of widening the page. */
+.shot-scroll {
+  position: relative;
+}
+.shot-scroll:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+.shot-table {
+  width: 100%;
+  font-size: .875rem;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.shot-table :is(th, td) {
+  padding: .4375rem .625rem;
+}
+.shot-table thead tr:first-child > .side-heading {
+  padding-bottom: 0;
+}
+.shot-table td:not(.most-made) {
+  white-space: nowrap;
+}
+.shot-table tbody tr > * {
+  border-top: 1px solid var(--color-base-300);
+}
+.shot-table thead th {
+  font-size: .8125rem;
+  font-weight: 600;
+  vertical-align: bottom;
+  color: color-mix(in srgb, var(--color-base-content) 75%, transparent);
+}
+.shot-table thead .side-heading {
+  color: var(--color-base-content);
+  text-align: right;
+}
+.shot-table tr > th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  padding-left: 0;
+  background: var(--color-base-100);
+  text-align: left;
+}
+.shot-table thead tr + tr > th:first-child {
+  position: static;
+  padding-left: .625rem;
+  text-align: right;
+}
+.shot-table tbody th {
+  font-weight: 500;
+}
+.shot-table .side-start {
+  border-left: 1px solid var(--color-base-300);
+}
+.shot-table .is-active > * {
+  background: color-mix(in srgb, var(--color-primary) 10%, var(--color-base-100));
+}
+.zone-table .zone-group {
+  padding-top: .875rem;
+}
+.zone-table tbody:first-of-type .zone-group {
+  border-top: 0;
+}
+.zone-table .zone-total > * {
+  font-weight: 700;
+}
+.side-code, .most-made-tucked {
+  display: none;
+}
+.shot-pair {
+  display: inline-grid;
+  grid-template-columns: auto 4.75rem;
+  align-items: baseline;
+  white-space: nowrap;
+}
+.shot-pair-detail {
+  color: color-mix(in srgb, var(--color-base-content) 72%, transparent);
+  font-weight: 500;
+}
+/* Every value has the shade's padding, shaded or not, so the figures stay in line. */
+.shot-value {
+  display: inline-block;
+  margin-inline: -.25rem;
+  padding-inline: .25rem;
+  border-radius: .25rem;
+}
+.shot-value:is(.shade-primary, .shade-secondary) {
+  font-weight: 700;
+}
+.shot-value.shade-primary {
+  background: color-mix(in srgb, var(--color-primary) 15%, transparent);
+  color: var(--primary-text);
+}
+.shot-value.shade-secondary {
+  background: color-mix(in srgb, var(--color-secondary) 15%, transparent);
+  color: var(--color-secondary);
+}
+[data-theme="light-euroleague"] .shot-value.shade-secondary {
+  color: color-mix(in srgb, var(--color-secondary) 72%, var(--color-base-content));
+}
+/* "104-232 (44.8%)": the counts end in one line and each percentage follows its own. */
+.player-table .shot-pair {
+  grid-template-columns: auto 3.875rem;
+  column-gap: .375rem;
+}
+.player-table .shot-pair-detail {
+  text-align: left;
+}
+.player-table .most-made {
+  padding-left: 1.5rem;
+  text-align: left;
+}
+@container shot-panel (min-width: 60rem) {
+  .zone-table, .player-table {
+    table-layout: fixed;
+  }
+  .zone-table tr:first-child > th:first-child {
+    width: 28%;
+  }
+  .player-table th:first-child {
+    width: 26%;
+  }
+  .player-table .most-made {
+    width: 30%;
+  }
+}
+@container shot-panel (max-width: 38rem) {
+  .side-short {
+    display: none;
+  }
+  .side-code {
+    display: inline;
+  }
+  .shot-pair, .player-table .shot-pair {
+    grid-template-columns: auto;
+    justify-items: end;
+    line-height: 1.25;
+  }
+  .shot-pair-detail:empty {
+    display: none;
+  }
+  .shot-pair-detail {
+    font-size: .75rem;
+  }
+  .player-table .most-made {
+    display: none;
+  }
+  .most-made-tucked {
+    display: block;
+    font-size: .75rem;
+    font-weight: 400;
+    text-wrap: balance;
+    color: color-mix(in srgb, var(--color-base-content) 72%, transparent);
+  }
+}
+@container shot-panel (max-width: 26rem) {
+  .shot-table {
+    font-size: .8125rem;
+  }
+  .shot-table :is(th, td) {
+    padding-inline: .3125rem;
+  }
+  .shot-table tr > :last-child {
+    padding-right: .25rem;
+  }
+  .player-table :is(th, td) {
+    padding-inline: .1875rem;
+  }
+  /* The group's heading says it already; screen readers still get the whole name. */
+  .zone-suffix {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+@container shot-panel (max-width: 20rem) {
+  .shot-table, .shot-table thead th {
+    font-size: .75rem;
+  }
+  .shot-table :is(th, td) {
+    padding-inline: .1rem;
+  }
+  .player-table tbody th {
+    min-width: 5.25rem;
+    overflow-wrap: anywhere;
+  }
+}

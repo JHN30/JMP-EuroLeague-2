@@ -444,14 +444,73 @@ test("Team Games observes expanded rows and excludes postponed, cancelled and un
   await page.getByRole("tab", { name: "Games", exact: true }).click();
   await expect(page.getByText("Postponed", { exact: true }).first()).toBeVisible();
   expect(calls).toEqual([]);
-  await page.getByRole("button", { name: "Show all 9", exact: true }).click();
+  // A game picked by hand stays featured, so the live one is only in the list.
+  const featured = page.getByRole("region", { name: "Featured game" });
+  await featured.getByRole("button", { name: "Later game" }).click();
+  await expect(featured.getByRole("heading", { name: "Postponed" })).toBeVisible();
+  await page.getByRole("button", { name: "Show all 9 fixtures", exact: true }).click();
   await expect(card(page, 10)).toBeInViewport();
   await expect(card(page, 10)).toContainText("85 - 82");
+  await expect(featured.getByRole("heading", { name: "Postponed" })).toBeVisible();
+  await expect(featured.getByRole("button", { name: "Live game" })).toBeVisible();
   expect(calls).toEqual([[10]]);
   await page.getByRole("button", { name: "Show fewer", exact: true }).click();
   await expect(card(page, 10)).toBeHidden();
   await revisit(page, 46_000);
   await expect(count(page)).toHaveCount(0);
+});
+
+test("Team Games features the live game beside its row, and a published result moves it to Results once", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 2400 });
+  const { year, rows, calls, scores } = await fixtures(page, 2);
+  const [game, later] = rows;
+  const club = game.roadTeam.clubCode;
+  Object.assign(later, { localTeam: game.roadTeam, roadTeam: game.localTeam, roundNumber: 14, roundName: "Round 14",
+    scheduledAt: new Date(now + 5 * 24 * 3600_000).toISOString() });
+  const won = { ...game, gameCode: base + 50, roundNumber: 12, roundName: "Round 12", played: true, status: "completed",
+    localScore: 70, roadScore: 80, scheduledAt: new Date(now - 7 * 24 * 3600_000).toISOString() };
+  await page.route(`**/api/seasons/${year}/teams/${club}/games*`, route =>
+    route.fulfill({ json: { games: [won, ...rows], pagination: { hasMore: false } } }));
+  await page.goto(`/${year}/teams/${club}?tab=games`);
+  const featured = page.locator(".featured-game");
+  const row = placement(page, "team-games").first();
+  const margin = page.locator("section", { has: page.getByRole("heading", { name: "Scoring margin" }) });
+  const results = page.locator("section", { has: page.getByRole("heading", { name: /^Results/ }) });
+  await expect(featured.getByRole("heading", { name: "Live" })).toBeVisible();
+  await expect(featured).toContainText("82-85");
+  await expect(featured).toContainText("OT1 · 02:18");
+  await expect(row).toContainText("82 - 85");
+  // Shown twice, asked for once.
+  expect(calls).toEqual([[1]]);
+
+  // One hidden placement leaves the other subscribed. A correction reaches both and leaves the form alone.
+  await hide(row);
+  Object.assign(scores[0], { score: [84, 87], revision: 2 });
+  await revisit(page, 46_000);
+  await expect(featured).toContainText("87-84");
+  await expect(margin.locator("dd").first()).toHaveText("1-0");
+  await expect(results.locator("ul > li")).toHaveCount(1);
+  const asked = calls.length;
+  await hide(featured);
+  await revisit(page, 46_000);
+  expect(calls).toHaveLength(asked);
+  await hide(featured, "");
+  await hide(row, "");
+  await expect(row).toContainText("87 - 84");
+
+  // The game page reads the official result first. Back on the tab the cached schedule must not show it twice.
+  await serveGame(page, year, { ...game, played: true, status: "completed", localScore: 95, roadScore: 90 });
+  await row.focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/games\//);
+  await expect(page.getByRole("tablist", { name: "Game detail" })).toBeVisible();
+  await page.goBack();
+  await expect(results.locator("ul > li")).toHaveCount(2);
+  const moved = results.locator(`[data-fixture-code="${game.gameCode}"]`);
+  await expect(moved).toContainText("90-95");
+  await expect(moved).toBeFocused();
+  await expect(page.locator("section", { has: page.getByRole("heading", { name: /^Upcoming/ }) }).locator("ul > li")).toHaveCount(1);
+  await expect(margin.locator("dd")).toHaveText(["1-1", "+2.5", "L1"]);
 });
 
 test("Compare shows a newly published result over a cached round after the season ends", async ({ page }) => {

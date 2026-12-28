@@ -13,21 +13,17 @@ export function thinAxisLabels(labels, maxLabels) {
   return labels.map((label, index) => (keepIndexes.has(index) ? label : ""));
 }
 
-// A sequential single-hue ramp (desaturated slate under 30% through
-// saturated primary at 60%+) instead of a red/amber/green scale, so
-// efficiency order survives every form of colour-vision deficiency and in
-// greyscale. Built from theme variables via color-mix() so it re-themes
-// automatically.
-export const EFFICIENCY_RAMP_STOPS = [
-  { max: 30, mixPercent: 15, label: "Under 30%" },
-  { max: 40, mixPercent: 35, label: "30-40%" },
-  { max: 50, mixPercent: 55, label: "40-50%" },
-  { max: 60, mixPercent: 75, label: "50-60%" },
-  { max: Infinity, mixPercent: 100, label: "60%+" },
-];
+// A continuous single-hue scale for a 0-100 percentage: the neutral surface at 0, the full primary colour at 60, then on
+// toward the text colour, so 60% and 100% stay apart. Its lightness only moves one way, so the order survives every form
+// of colour-vision deficiency and greyscale. Built from theme variables via color-mix() so it re-themes automatically.
+const RAMP_FULL_COLOR = 60;
+const RAMP_END_MIX = 60;
 
 export function efficiencyRamp(percentage) {
-  const value = Number.isFinite(percentage) ? percentage : 0;
-  const stop = EFFICIENCY_RAMP_STOPS.find((candidate) => value < candidate.max) ?? EFFICIENCY_RAMP_STOPS.at(-1);
-  return `color-mix(in srgb, var(--color-primary) ${stop.mixPercent}%, var(--color-base-300))`;
+  const value = Number.isFinite(percentage) ? Math.min(100, Math.max(0, percentage)) : 0;
+  if (value <= RAMP_FULL_COLOR) {
+    return `color-mix(in oklab, var(--color-primary) ${((value / RAMP_FULL_COLOR) * 100).toFixed(1)}%, var(--color-base-300))`;
+  }
+  const beyond = ((value - RAMP_FULL_COLOR) / (100 - RAMP_FULL_COLOR)) * RAMP_END_MIX;
+  return `color-mix(in oklab, var(--color-base-content) ${beyond.toFixed(1)}%, var(--color-primary))`;
 }

@@ -2,42 +2,13 @@ import { formatPercentage } from "../lib/format";
 import Panel from "../lib/Panel";
 import PanelHeader from "../lib/PanelHeader";
 import { countWithoutLocation, summarizeZones } from "../lib/shotZones";
-import { teamCode, teamName } from "./gameUtils";
+import { sideStart } from "./shootingControls";
+import { Pair, RateCell, ScrollRegion, SideName } from "./TeamShotTable";
 
 const DASH = "—";
 
 // Below this many attempts on either side a better FG% is luck, so neither side is highlighted (here and in the tables under it).
 export const MIN_HIGHLIGHT_ATTEMPTS = 3;
-
-function shotLine(row, located) {
-  if (!row || row.attempts === 0) {
-    return { share: DASH, fg: DASH, detail: null };
-  }
-  return {
-    share: formatPercentage((row.attempts / located) * 100),
-    fg: formatPercentage((row.made / row.attempts) * 100),
-    detail: `${row.made}-${row.attempts}`,
-  };
-}
-
-// A team's column heading: its TV code below sm, where there is little room (the full name stays for screen readers), and the
-// full name from sm.
-export function TeamHeading({ team }) {
-  const full = teamName(team);
-  const code = teamCode(team);
-  if (code === full) return full;
-  return (
-    <>
-      <span aria-hidden="true" title={full} className="sm:hidden">
-        {code}
-      </span>
-      <span className="max-sm:sr-only">{full}</span>
-    </>
-  );
-}
-
-// The two teams' own colours, as on the shot map: the first team's FG% is shaded in the primary colour, the second's in the secondary.
-const TEAM_SHADES = ["bg-primary/15 text-primary", "bg-secondary/15 text-secondary"];
 
 // The index of the team with the higher FG% in a zone or group, or -1 when a team has fewer than the highlight minimum of
 // attempts there (one make in one shot says little) or they are level.
@@ -60,29 +31,95 @@ const ZONE_GROUPS = [
 
 const sumRows = (rows) => rows.reduce((sum, row) => ({ attempts: sum.attempts + row.attempts, made: sum.made + row.made }), { attempts: 0, made: 0 });
 
-// One line of the table: a zone, or a group's subtotal.
+const MID_RANGE = " mid-range";
+const zoneLabel = (zone) =>
+  zone.endsWith(MID_RANGE) ? (
+    <>
+      {zone.slice(0, -MID_RANGE.length)}
+      <span className="zone-suffix">{MID_RANGE}</span>
+    </>
+  ) : (
+    zone
+  );
+
+// One line of the table, a zone or a group's subtotal: the label is a row header and the counts have a column of their own where there is room.
 function ZoneRow({ label, lines, teams, subtotal = false }) {
   const better = betterTeam(lines);
   return (
-    <tr className={subtotal ? "border-t border-base-300 bg-base-200/40 font-semibold" : undefined}>
-      <td>{label}</td>
+    <tr className={subtotal ? "zone-total" : undefined}>
+      <th scope="row">{label}</th>
       {teams.flatMap(({ team, located }, teamIndex) => {
-        const line = shotLine(lines[teamIndex], located);
-        const isBetter = better === teamIndex;
+        const { attempts = 0, made = 0 } = lines[teamIndex] ?? {};
         return [
-          <td key={`${team?.clubCode}-share`} className="text-right tabular-nums">{line.share}</td>,
-          <td key={`${team?.clubCode}-fg`} className="text-right tabular-nums">
-            {/* Every value has the shade's padding so the column lines up; on phones it reaches into the cell's own padding, so it adds no width. */}
-            <span className={`inline-block rounded px-1 max-sm:-mx-0.5 max-sm:px-0.5${isBetter ? ` font-bold ${TEAM_SHADES[teamIndex]}` : ""}`}>
-              {line.fg}
-              {isBetter ? <span className="sr-only"> (higher)</span> : null}
-            </span>
-            {/* The count keeps its slot when there is none, so the percentage above lines up with the others. */}
-            <span className="muted ml-2 text-xs max-sm:ml-0 max-sm:block sm:inline-block sm:min-w-[2.75rem] sm:text-right">{line.detail ?? ""}</span>
+          <td key={`${team?.clubCode}-share`} className={`text-right tabular-nums${sideStart(teamIndex)}`}>
+            {attempts > 0 ? formatPercentage((attempts / located) * 100) : DASH}
           </td>,
+          <RateCell key={`${team?.clubCode}-fg`} made={made} attempts={attempts} better={better === teamIndex} teamIndex={teamIndex} />,
         ];
       })}
     </tr>
+  );
+}
+
+function ZoneTable({ teams, groups, unlocated }) {
+  if (groups.length === 0 && !unlocated) return <p className="muted text-sm">No attempts match these filters.</p>;
+  return (
+    <>
+      <p className="muted mb-3 text-xs">
+        Share is the part of a side's attempts with a known location. The higher FG% is shaded where both sides took at least{" "}
+        {MIN_HIGHLIGHT_ATTEMPTS} shots.
+      </p>
+      <ScrollRegion label="Zone comparison">
+        <table className="shot-table zone-table">
+          <thead>
+            <tr>
+              <th rowSpan={2} scope="col">Zone</th>
+              {teams.map(({ team }, teamIndex) => (
+                <th key={team?.clubCode ?? "tbd"} colSpan={2} scope="colgroup" className={`side-heading${sideStart(teamIndex)}`}>
+                  <SideName team={team} />
+                </th>
+              ))}
+            </tr>
+            <tr>
+              {teams.flatMap(({ team }, teamIndex) => [
+                <th key={`${team?.clubCode}-share`} scope="col" className={`text-right${sideStart(teamIndex)}`}>Share</th>,
+                <th key={`${team?.clubCode}-fg`} scope="col" className="text-right"><Pair value="FG%" detail="FG" /></th>,
+              ])}
+            </tr>
+          </thead>
+          {groups.map((group) => (
+            <tbody key={group.title}>
+              <tr>
+                <th colSpan={5} scope="rowgroup" className="zone-group">
+                  <span className="micro-label">{group.title}</span>
+                </th>
+              </tr>
+              {group.zones.map((zone) => (
+                <ZoneRow key={zone} label={zoneLabel(zone)} lines={teams.map(({ rows }) => rows.get(zone))} teams={teams} />
+              ))}
+              <ZoneRow
+                label={`${group.title} total`}
+                lines={teams.map(({ rows }) => sumRows(group.zones.map((zone) => rows.get(zone))))}
+                teams={teams}
+                subtotal
+              />
+            </tbody>
+          ))}
+          {unlocated ? (
+            <tbody>
+              <tr>
+                <th scope="row">Location unknown</th>
+                {teams.map(({ team, unlocated: count }, teamIndex) => (
+                  <td key={team?.clubCode ?? teamIndex} colSpan={2} className={`text-right tabular-nums${sideStart(teamIndex)}`}>
+                    {count === 0 ? DASH : `${count} ${count === 1 ? "attempt" : "attempts"}`}
+                  </td>
+                ))}
+              </tr>
+            </tbody>
+          ) : null}
+        </table>
+      </ScrollRegion>
+    </>
   );
 }
 
@@ -103,62 +140,9 @@ export default function ZoneComparison({ localTeam, roadTeam, shots }) {
   const unlocated = teams.some((team) => team.unlocated > 0);
 
   return (
-    <Panel className="p-3 sm:p-4">
-      <PanelHeader kicker="ZONES" title="Zone comparison" compact />
-      <div className="overflow-x-auto">
-        <table className="table table-sm w-full max-sm:[&_td]:px-[3px] max-sm:[&_th]:px-[3px] max-sm:[&_td]:text-xs [&_td]:py-1.5 [&_th]:py-1.5">
-          <thead>
-            <tr>
-              <th rowSpan={2} className="w-1/3">Zone</th>
-              {teams.map(({ team }) => (
-                <th key={team?.clubCode ?? "tbd"} colSpan={2} className="text-center">
-                  <TeamHeading team={team} />
-                </th>
-              ))}
-            </tr>
-            <tr>
-              {teams.flatMap(({ team }) => [
-                <th key={`${team?.clubCode}-share`} className="text-right">Share</th>,
-                <th key={`${team?.clubCode}-fg`} className="text-right">FG%</th>,
-              ])}
-            </tr>
-          </thead>
-          {groups.map((group) => (
-            <tbody key={group.title}>
-              <tr>
-                <th colSpan={5} scope="rowgroup" className="muted pt-3 text-xs font-bold tracking-wide uppercase">
-                  {group.title}
-                </th>
-              </tr>
-              {group.zones.map((zone) => (
-                <ZoneRow key={zone} label={zone} lines={teams.map(({ rows }) => rows.get(zone))} teams={teams} />
-              ))}
-              <ZoneRow
-                label={`${group.title} total`}
-                lines={teams.map(({ rows }) => sumRows(group.zones.map((zone) => rows.get(zone))))}
-                teams={teams}
-                subtotal
-              />
-            </tbody>
-          ))}
-          {unlocated ? (
-            <tbody>
-              <tr>
-                <td>Location unknown</td>
-                {teams.flatMap(({ team, unlocated: count }) => [
-                  <td key={`${team?.clubCode}-count`} colSpan={2} className="text-right tabular-nums">
-                    {count === 0 ? DASH : count}
-                  </td>,
-                ])}
-              </tr>
-            </tbody>
-          ) : null}
-        </table>
-      </div>
-      <p className="muted mt-2 text-xs">
-        Share is the zone's part of the team's shots with a known location. Where both teams took at least {MIN_HIGHLIGHT_ATTEMPTS} shots, the
-        higher FG% is shaded in its team's colour. Zones neither team shot from are left out.
-      </p>
+    <Panel as="section" className="shot-panel">
+      <PanelHeader title="Zone comparison" />
+      <ZoneTable teams={teams} groups={groups} unlocated={unlocated} />
     </Panel>
   );
 }

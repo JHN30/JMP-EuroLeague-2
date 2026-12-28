@@ -59,16 +59,15 @@ test("cancelled fixtures get their own panel and never push the latest scores ou
   await mockGames(page, payload);
   await openTab(page, slug, team.clubCode, "Games");
 
-  const results = page.locator("section", { has: page.getByRole("heading", { name: "Latest results" }) });
-  await expect(results.getByRole("tab", { name: /^All 4$/ })).toBeVisible({ timeout: 30_000 });
+  const results = section(page, /^Results/);
+  await expect(results.getByRole("button", { name: /^All 4$/ })).toBeVisible({ timeout: 30_000 });
   await expect(results.locator("ul > li")).toHaveCount(4);
   await expect(results.getByText("Cancelled", { exact: true })).toHaveCount(0);
 
-  const next = page.locator("section", { has: page.getByRole("heading", { name: "Next games" }) });
-  await expect(next.locator("ul > li")).toHaveCount(1);
-  const cancelled = page.locator("section", { has: page.getByRole("heading", { name: "Cancelled games" }) });
+  await expect(section(page, /^Upcoming/).locator("ul > li")).toHaveCount(1);
+  const cancelled = section(page, /^Cancelled games/);
   await expect(cancelled.getByText("9", { exact: true })).toBeVisible();
-  await cancelled.getByRole("button", { name: "Show all 9" }).click();
+  await cancelled.getByRole("button", { name: "Show all 9 games" }).click();
   await expect(cancelled.getByText("Cancelled", { exact: true })).toHaveCount(9);
 });
 
@@ -89,20 +88,22 @@ test("the team page reads its games once and gives every game one place: results
   await page.goto(`/${slug}/teams/${team.clubCode}`);
   const upcoming = section(page, "Upcoming games");
   await expect(upcoming.locator("li")).toHaveCount(2, { timeout: 30_000 });
-  await expect(upcoming.getByText("Round 4")).toBeVisible();
-  await expect(upcoming.getByText("Round 6")).toBeVisible();
+  await expect(upcoming.getByText("R4", { exact: true })).toBeVisible();
+  await expect(upcoming.getByText("R6", { exact: true })).toBeVisible();
   // The header's next game is the first of them: round 4's date.
-  await expect(page.locator(".next-chip .sub")).toHaveText(await upcoming.locator("li").first().locator(".muted").last().innerText());
+  await expect(page.locator(".next-chip .sub")).toHaveText(await upcoming.locator("time .sr-only").first().textContent());
   await expect(remaining(page)).toHaveText("2");
 
   await page.getByRole("tab", { name: "Games", exact: true }).click();
-  await expect(section(page, "Latest results").getByRole("tab", { name: /^All 3$/ })).toBeVisible({ timeout: 30_000 });
-  const next = section(page, "Next games");
+  await expect(section(page, /^Results/).getByRole("button", { name: /^All 3$/ })).toBeVisible({ timeout: 30_000 });
+  // This tab opens on the next game itself, so the header does not repeat it.
+  await expect(page.locator(".next-chip")).toHaveCount(0);
+  const next = section(page, /^Upcoming/);
   await expect(next.locator("ul > li")).toHaveCount(2);
-  await expect(next.getByText("Round 5")).toHaveCount(0);
-  const cancelled = section(page, "Cancelled games");
+  await expect(next.getByText("R5", { exact: true })).toHaveCount(0);
+  const cancelled = section(page, /^Cancelled games/);
   await expect(cancelled.locator("ul > li")).toHaveCount(1);
-  await expect(cancelled.getByText("Round 5")).toBeVisible();
+  await expect(cancelled.getByText("R5", { exact: true })).toBeVisible();
   // One request for the whole season, never a separate scheduled-only one.
   expect(asked.length).toBeGreaterThan(0);
   expect(asked.every((status) => status === null)).toBe(true);
@@ -121,10 +122,17 @@ test("without the season's status the results and cancelled games stay, Remainin
   await expect(page.locator(".next-chip")).toHaveCount(0);
 
   await page.getByRole("tab", { name: "Games", exact: true }).click();
-  await expect(section(page, "Latest results").getByRole("tab", { name: /^All 3$/ })).toBeVisible({ timeout: 30_000 });
-  await expect(section(page, "Cancelled games").locator("ul > li")).toHaveCount(1);
-  await expect(page.getByText("Could not load the next games.")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Retry" }).first()).toBeVisible();
+  await expect(section(page, /^Results/).getByRole("button", { name: /^All 3$/ })).toBeVisible({ timeout: 30_000 });
+  await expect(section(page, /^Cancelled games/).locator("ul > li")).toHaveCount(1);
+  const upcoming = section(page, "Upcoming");
+  await expect(upcoming.getByText("Could not load the next games.")).toBeVisible();
+  // The latest result stands in for the unknown next game until the retry brings it.
+  const featured = page.getByRole("region", { name: "Featured game" });
+  await expect(featured.getByRole("heading", { name: "Final" })).toBeVisible();
+  await page.unroute(FORMAT_URL);
+  await upcoming.getByRole("button", { name: "Retry" }).click();
+  await expect(section(page, /^Upcoming/).locator("ul > li")).toHaveCount(2);
+  await expect(section(page, /^Results/).locator("ul > li")).toHaveCount(3);
 });
 
 test("a cancelled season owes no games: its unplayed rows are listed as not played, never as next games", async ({ page }) => {
@@ -139,9 +147,9 @@ test("a cancelled season owes no games: its unplayed rows are listed as not play
   await expect(page.getByRole("heading", { name: "Upcoming games" })).toHaveCount(0);
 
   await page.getByRole("tab", { name: "Games", exact: true }).click();
-  await expect(section(page, "Latest results").getByRole("tab", { name: /^All 3$/ })).toBeVisible({ timeout: 30_000 });
-  await expect(section(page, "Next games").getByText("No games left to play.")).toBeVisible();
-  const notPlayed = section(page, "Not played");
+  await expect(section(page, /^Results/).getByRole("button", { name: /^All 3$/ })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("heading", { name: /^Upcoming/ })).toHaveCount(0);
+  const notPlayed = section(page, /^Not played/);
   await expect(notPlayed.locator("ul > li")).toHaveCount(3);
   await expect(notPlayed.locator("ul > li").getByText("Not played", { exact: true })).toHaveCount(3);
 });
@@ -171,32 +179,30 @@ test("the Games tab follows the stage tabs, and every stage tab says so when the
   await mockGames(page, payload);
   await openTab(page, slug, team.clubCode, "Games");
 
-  const strip = page.locator("section", { has: page.getByRole("heading", { name: "How the games went" }) });
-  const chip = page.locator(".next-chip");
-  await expect(strip.locator("ul > li")).toHaveCount(3, { timeout: 30_000 });
-  await expect(strip.locator(".stat-badge:visible").first()).toHaveText("2-1");
-  await expect(page.getByRole("heading", { name: "Next games" })).toBeVisible();
-  const chipText = await chip.textContent();
+  const chart = section(page, "Scoring margin");
+  await expect(chart.locator("ul > li")).toHaveCount(3, { timeout: 30_000 });
+  await expect(chart.locator("dd").first()).toHaveText("2-1");
+  await expect(page.getByRole("heading", { name: /^Upcoming/ })).toBeVisible();
 
   await stageTab(page, "Playoffs").click();
-  await expect(strip.locator("ul > li")).toHaveCount(2);
-  await expect(strip.locator(".stat-badge:visible").first()).toHaveText("1-1");
-  await expect(page.getByText("No games left to play.")).toBeVisible();
+  await expect(chart.locator("ul > li")).toHaveCount(2);
+  await expect(chart.locator("dd").first()).toHaveText("1-1");
+  await expect(page.getByRole("heading", { name: /^Upcoming/ })).toHaveCount(0);
 
   await stageTab(page, "Final Four").click();
   const club = team.abbreviatedName ?? team.name ?? team.clubCode;
   const notYet = `${club} hasn't played in the Final Four yet. Only the clubs that qualify play in it.`;
   await expect(page.getByText(notYet)).toBeVisible();
-  await expect(page.getByRole("heading", { name: "How the games went" })).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: "Latest results" })).toHaveCount(0);
-  // The header's next game is the season's, whatever stage is chosen.
-  await expect(chip).toHaveText(chipText);
+  await expect(page.getByRole("heading", { name: "Scoring margin" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: /^Results/ })).toHaveCount(0);
 
   // The same sentence on every tab with the stage strip; the stage stays chosen in the address.
   for (const tab of ["Overview", "Statistics", "Shooting"]) {
     await page.getByRole("tab", { name: tab, exact: true }).click();
     await expect(page.getByText(notYet)).toBeVisible();
   }
+  // The header's next game is the season's, whatever stage is chosen.
+  await expect(page.locator(".next-chip")).toBeVisible();
 });
 
 test("a stage the club went past or missed in a finished season says which", async ({ page }) => {
@@ -258,61 +264,207 @@ function shotsFor(clubs, { located = true } = {}) {
 
 const mockShots = (page, payload) => page.route(SHOTS_URL, (route) => route.fulfill({ json: payload }));
 
+const SUMMARY_URL = (url) => /\/teams\/[^/]+\/team-stats$/.test(url.pathname);
+const summary = { gamesPlayed: 3, own: { freeThrowsMade: 30, freeThrowsAttempted: 40 }, opponent: { freeThrowsMade: 24, freeThrowsAttempted: 32 } };
+
 async function openShooting(page, { team, rival, slug, payload = shotsFor([team.clubCode, rival.clubCode]) }) {
   await mockGames(page, gamesFor(team, rival, { played: 3, upcoming: 2 }));
   await mockShots(page, payload);
   await openTab(page, slug, team.clubCode, "Shooting");
 }
 
-// The studio's two courts: the club's and the opponents', labelled by side.
+// A side's court with its numbers, by the club's full name, and the controls over both.
 const courtOf = (page, side) => page.getByRole("img", { name: new RegExp(`^(Shooting zones|Shot chart), ${side}`) });
-const courtPanels = (page) => page.locator("#shooting-presentation-panel .grid > .panel");
-const headerValue = (panel, label) => panel.locator("p.eyebrow", { hasText: new RegExp(`^${label}`) }).locator("xpath=following-sibling::p[1]");
+const side = (page, name) => page.getByRole("region", { name, exact: true });
+const statOf = (region, label) => region.locator("dl > div", { has: region.page().locator("dt", { hasText: new RegExp(`^${label}`) }) }).locator("dd");
+const period = (page, name) => page.getByRole("group", { name: "Period" }).getByRole("button", { name, exact: true });
+const mode = (page, name) => page.getByRole("tab", { name, exact: true });
+const markersOf = (page, name) => courtOf(page, name).locator(".court-marker");
+const zoneRow = (page, name) => page.getByRole("table").filter({ hasText: "Restricted area" }).first().getByRole("row", { name: new RegExp(`^${name}`) });
 
-test("the Shooting tab is the shooting studio: the club and its opponents side by side, opening on the zones", async ({ page }) => {
+test("the Shooting tab opens on the zones, compares the club with one Opponents side and lists only the club's players", async ({ page }) => {
   const { slug, team, rival } = await liveTeam(page);
   await openShooting(page, { team, rival, slug });
-  const name = team.abbreviatedName ?? team.name;
-  await expect(page.getByRole("heading", { name: `${name} and its opponents, Regular Season` })).toBeVisible({ timeout: 30_000 });
-  // Opens on the zones; the shot map is the other tab.
-  await expect(page.getByRole("tab", { name: "Shooting zones" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("heading", { name: `${team.abbreviatedName ?? team.name} vs opponents` })).toBeVisible({ timeout: 30_000 });
+  await expect(mode(page, "Shooting zones")).toHaveAttribute("aria-selected", "true");
   await expect(courtOf(page, team.name)).toBeVisible();
   await expect(courtOf(page, "Opponents")).toBeVisible();
-  // Every opponent is one side: the zone and quarter tables compare the club with "Opponents", never the rival by name.
-  await expect(page.locator("table", { hasText: "Restricted area" }).first()).toContainText("Opponents");
-  await expect(page.locator("table", { hasText: "Restricted area" }).first()).not.toContainText(rival.name);
-  // The player table is the club's only.
-  const playerSection = page.locator("section", { has: page.getByRole("heading", { name: "Each player's shooting" }) });
-  await expect(playerSection).toContainText(team.name);
-  await expect(playerSection).not.toContainText("Opponents");
+  const zones = page.getByRole("table").filter({ hasText: "Restricted area" }).first();
+  await expect(zones).toContainText("Opponents");
+  await expect(zones).not.toContainText(rival.name);
 
+  const players = section(page, "Each player's shooting");
+  await expect(players).toContainText(team.name);
+  await expect(players).not.toContainText("Opponents");
+  // Given name first, and plain text: the page has no player filter.
+  await expect(players.getByRole("rowheader", { name: /AL ONE/ })).toBeVisible();
+  await expect(players.getByRole("button")).toHaveCount(0);
+  // Made and attempted with the percentage beside them, for all shots and for threes.
+  await expect(players.getByRole("row", { name: /AL ONE/ }).locator("td").nth(1)).toHaveText(/^\d+-\d+\(\d+\.\d%\)$/);
 });
 
-test("the studio's filters narrow both courts, with no player filter, and free throws come from the stage's totals", async ({ page }) => {
+test("the result filter thins the markers and never the rates, free throws or tables, without another shot request", async ({ page }) => {
   const { slug, team, rival } = await liveTeam(page);
-  await page.setViewportSize({ width: 1440, height: HEIGHT });
+  await page.route(SUMMARY_URL, (route) => route.fulfill({ json: summary }));
+  let shotRequests = 0;
+  page.on("request", (request) => { if (SHOTS_URL(new URL(request.url()))) shotRequests += 1; });
   await openShooting(page, { team, rival, slug });
   await expect(courtOf(page, team.name)).toBeVisible({ timeout: 30_000 });
-  await page.getByRole("tab", { name: "Shot map" }).click();
-  const [clubPanel, opponentsPanel] = [courtPanels(page).first(), courtPanels(page).last()];
+  const loaded = shotRequests;
 
-  // Both courts are whole teams: no player list for either side, and the player table's names pick nothing.
-  await expect(page.getByLabel(/ player$/)).toHaveCount(0);
-  const playerSection = page.locator("section", { has: page.getByRole("heading", { name: "Each player's shooting" }) });
-  await expect(playerSection.getByText("ONE, AL")).toBeVisible();
-  await expect(playerSection.getByRole("button")).toHaveCount(0);
-  await expect(playerSection).not.toContainText("Choose a player");
+  await mode(page, "Shot map").click();
+  await period(page, "Q1").click();
+  const paint = await zoneRow(page, "Paint total").textContent();
+  const expectRates = async (twos, threes) => {
+    for (const name of [team.name, "Opponents"]) {
+      await expect(statOf(side(page, name), "2PT")).toContainText(twos);
+      await expect(statOf(side(page, name), "3PT")).toContainText(threes);
+    }
+    await expect(statOf(side(page, team.name), "FT")).toContainText("30-40");
+    await expect(statOf(side(page, "Opponents"), "FT")).toContainText("24-32");
+  };
+  await expectRates("2-4", "2-3");
+  await expect(markersOf(page, team.name)).toHaveCount(7);
 
-  // FT is the stage total for each side (or the missing mark when the live summary has none).
-  for (const panel of [clubPanel, opponentsPanel]) {
-    await expect(headerValue(panel, "FT")).toHaveText(/^(\d+-\d+ \(\d+\.\d%\)|—)$/);
+  for (const [result, count] of [["Made", 4], ["Missed", 3]]) {
+    await page.getByLabel(/^Result/).selectOption({ label: result });
+    for (const name of [team.name, "Opponents"]) {
+      await expect(markersOf(page, name)).toHaveCount(count);
+      await expect(courtOf(page, name)).toHaveAccessibleName(new RegExp(`: ${count} markers plotted$`));
+    }
+    await expectRates("2-4", "2-3");
+    expect(await zoneRow(page, "Paint total").textContent()).toBe(paint);
   }
 
-  // The period and play-context filters narrow both courts.
-  const opponentsBefore = await headerValue(opponentsPanel, "2PT").textContent();
-  await page.getByLabel("Period").selectOption({ label: "Q1" });
-  await expect.poll(() => headerValue(opponentsPanel, "2PT").textContent()).not.toBe(opponentsBefore);
+  // Every quarter stays in its table, which says so while a period is chosen.
+  const quarters = section(page, "Shooting by quarter");
+  await expect(quarters.getByRole("rowheader")).toHaveCount(5);
+  await expect(quarters).toContainText("not only Q1");
+
+  // Missed fast breaks: nothing to draw, and still the one made two.
   await page.getByLabel("Play context").selectOption({ label: "Fast breaks" });
-  // The mocked stage answer has one made fast-break two per side in the first quarter.
-  await expect(headerValue(opponentsPanel, "2PT")).toHaveText(/^1-1 /);
+  await expect(markersOf(page, team.name)).toHaveCount(0);
+  await expect(side(page, team.name).getByText("No markers match this result.")).toBeVisible();
+  await expectRates("1-1", "No attempts");
+
+  // The zones ignore the map's own choices, and the map has them again on the way back.
+  await mode(page, "Shooting zones").click();
+  await expect(page.getByLabel(/^Result/)).toHaveCount(0);
+  await mode(page, "Shot map").click();
+  await expect(page.getByLabel(/^Result/)).toHaveValue("missed");
+  expect(shotRequests).toBe(loaded);
+});
+
+test("with reduced motion every period can be chosen and left again, and Clear puts back every filter but the view", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const { slug, team, rival } = await liveTeam(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openShooting(page, { team, rival, slug });
+  await expect(courtOf(page, team.name)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("button", { name: /^Play the periods/ })).toHaveCount(0);
+
+  const twos = statOf(side(page, team.name), "2PT");
+  for (const [name, count] of [["OT1", "2-4"], ["Q1", "2-4"], ["All periods", "10-20"]]) {
+    await period(page, name).focus();
+    await page.keyboard.press("Enter");
+    await expect(period(page, name)).toHaveAttribute("aria-pressed", "true");
+    await expect(twos).toContainText(count);
+  }
+
+  // Closed, Filters names what it hides, without the period that is in plain sight.
+  await mode(page, "Shot map").click();
+  await period(page, "Q1").click();
+  await expect(page.getByRole("button", { name: "Filters", exact: false })).toHaveText(/^Filters\W*$/);
+  await page.getByRole("button", { name: /^Filters/ }).click();
+  await page.getByLabel("Shot type").selectOption({ label: "3-pointers" });
+  await page.getByLabel(/^Result/).selectOption({ label: "Made" });
+  await page.getByRole("button", { name: /^Filters · 2/ }).click();
+  await expect(page.getByText("3-pointers · Made markers")).toBeVisible();
+  await expect(twos).toContainText("No attempts");
+
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  await expect(period(page, "All periods")).toBeFocused();
+  await expect(period(page, "All periods")).toHaveAttribute("aria-pressed", "true");
+  await expect(twos).toContainText("10-20");
+  await expect(markersOf(page, team.name)).toHaveCount(35);
+  await expect(mode(page, "Shot map")).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("button", { name: "Clear filters" })).toHaveCount(0);
+});
+
+test("playback starts only when asked and a manual choice stops it", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const { slug, team, rival } = await liveTeam(page);
+  await openShooting(page, { team, rival, slug });
+  const play = page.getByRole("button", { name: /^Play the periods/ });
+  await expect(play).toBeVisible({ timeout: 30_000 });
+  await expect(period(page, "All periods")).toHaveAttribute("aria-pressed", "true");
+  await play.click();
+  await expect(period(page, "Q1")).toHaveAttribute("aria-pressed", "true");
+  await period(page, "Q3").click();
+  await expect(play).toBeVisible();
+  // Longer than one playback step.
+  await page.waitForTimeout(1500);
+  await expect(period(page, "Q3")).toHaveAttribute("aria-pressed", "true");
+});
+
+test("a side without locations, matching attempts or shots says which, and the other side stays", async ({ page }) => {
+  const { slug, team, rival } = await liveTeam(page);
+  const club = shotsFor([team.clubCode], { located: false }).shots;
+  // The opponents took two threes in the first quarter only.
+  const opponents = [shot(900, rival.clubCode, "3FGM", 100, 700), shot(901, rival.clubCode, "3FGA", -500, 480)];
+  await openShooting(page, { team, rival, slug, payload: { shots: [...club, ...opponents] } });
+  await expect(side(page, team.name).getByText("These attempts have no recorded location.")).toBeVisible({ timeout: 30_000 });
+  // Attempts without a location still count in the totals.
+  await expect(statOf(side(page, team.name), "2PT")).toContainText("10-20");
+  await expect(statOf(side(page, "Opponents"), "3PT")).toContainText("50.0%");
+  await expect(statOf(side(page, "Opponents"), "2PT")).toContainText("No attempts");
+  // One side's two attempts are under the minimum, so nothing is called higher.
+  await expect(section(page, "Shooting by quarter").getByText("(higher)")).toHaveCount(0);
+
+  await period(page, "Q2").click();
+  await expect(side(page, "Opponents").getByText("No attempts match these filters.")).toBeVisible();
+  await expect(statOf(side(page, team.name), "2PT")).toContainText("2-4");
+});
+
+test("level sides have no winner and a clear lead has one", async ({ page }) => {
+  const { slug, team, rival } = await liveTeam(page);
+  const payload = shotsFor([team.clubCode, rival.clubCode]);
+  await openShooting(page, { team, rival, slug, payload });
+  const quarters = section(page, "Shooting by quarter");
+  await expect(quarters).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(/\((higher|more)\)/)).toHaveCount(0);
+
+  for (const row of payload.shots.filter((item) => item.clubCode === team.clubCode && item.minute === 3)) row.actionCode = row.actionCode.replace("FGA", "FGM");
+  await page.reload();
+  await expect(quarters.getByRole("row", { name: /^Q1/ }).getByText("(higher)")).toHaveCount(1, { timeout: 30_000 });
+});
+
+test("a failed summary leaves both courts in place and free throws come back with Retry", async ({ page }) => {
+  const { slug, team, rival } = await liveTeam(page);
+  let broken = true;
+  await page.route(SUMMARY_URL, (route) => (broken ? failing(route) : route.fulfill({ json: summary })));
+  await openShooting(page, { team, rival, slug });
+  await expect(page.getByText("Could not load free throws.")).toBeVisible({ timeout: 30_000 });
+  await expect(statOf(side(page, team.name), "FT")).toContainText("Unavailable");
+  await expect(courtOf(page, "Opponents")).toBeVisible();
+  broken = false;
+  await page.getByRole("button", { name: "Retry" }).click();
+  await expect(statOf(side(page, team.name), "FT")).toContainText("30-40");
+  await expect(page.getByText("Could not load free throws.")).toHaveCount(0);
+});
+
+test("a new stage starts from the default filters", async ({ page }) => {
+  const { slug, code, team, rival } = await liveTeam(page);
+  await mockPhases(page, [{ code: "RS", name: "Regular Season" }, { code: "PO", name: "Playoffs" }]);
+  await mockStatus(page, code, "inProgress");
+  const games = gamesFor(team, rival, { played: 4, upcoming: 0 });
+  for (const game of games.games.slice(2)) Object.assign(game, { phaseCode: "PO", phaseName: "Playoffs" });
+  await mockGames(page, games);
+  await mockShots(page, shotsFor([team.clubCode, rival.clubCode]));
+  await openTab(page, slug, team.clubCode, "Shooting");
+  await stageTab(page, "Regular Season").click();
+  await period(page, "Q1").click({ timeout: 30_000 });
+  await stageTab(page, "Playoffs").click();
+  await expect(period(page, "All periods")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#team-panel").getByText("Playoffs", { exact: true })).toBeVisible();
 });

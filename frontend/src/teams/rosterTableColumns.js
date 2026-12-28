@@ -2,7 +2,7 @@
 // (its `traditional`, `advanced`, `scoring` and `misc` blocks, numbers written as strings, percentages already in percent)
 // and `advanced` the per-round figures from players-advanced (rates as fractions). `get` returns a number or null;
 // `format` turns it into the cell's text, given the table's mode ("perGame" or "accumulated"). `fewestFirst` columns sort
-// the fewest first on the first click. `bar` draws the column's value as a bar.
+// the fewest first on the first click.
 import { formatCount, formatDecimal, formatMissing, formatPerGame, formatSignedDecimal } from "../lib/format";
 
 function number(raw) {
@@ -48,7 +48,7 @@ const col = (key, label, title, get, format, extra = {}) => ({ key, label, title
 const GP = col("gp", "GP", "Games played", traditional("gamesPlayed"), whole);
 const GS = col("gs", "GS", "Games started", traditional("gamesStarted"), whole);
 const MIN = col("min", "MIN", "Minutes", traditional("minutesPlayed"), minutes);
-const PTS = col("pts", "PTS", "Points", traditional("pointsScored"), count, { bar: true });
+const PTS = col("pts", "PTS", "Points", traditional("pointsScored"), count);
 const REB = col("reb", "REB", "Rebounds", traditional("totalRebounds"), count);
 const AST = col("ast", "AST", "Assists", traditional("assists"), count);
 const STL = col("stl", "STL", "Steals", traditional("steals"), count);
@@ -64,7 +64,6 @@ export const ROSTER_TABLE_LEVELS = [
       {
         key: "overview",
         label: "Overview",
-        position: true,
         columns: [GP, GS, MIN, PTS, REB, AST, STL, BLK, TO, col("pir", "PIR", "Performance index rating", traditional("pir"), count)],
       },
       {
@@ -89,13 +88,13 @@ export const ROSTER_TABLE_LEVELS = [
         columns: [
           col("oreb", "OREB", "Offensive rebounds", traditional("offensiveRebounds"), count),
           col("dreb", "DREB", "Defensive rebounds", traditional("defensiveRebounds"), count),
-          { ...REB, bar: true },
+          REB,
         ],
       },
       {
         key: "playmaking",
         label: "Playmaking",
-        columns: [{ ...AST, bar: true }, TO, AST_TO, col("foulsDrawn", "FD", "Fouls drawn", traditional("foulsDrawn"), count)],
+        columns: [AST, TO, AST_TO, col("foulsDrawn", "FD", "Fouls drawn", traditional("foulsDrawn"), count)],
       },
       {
         key: "defense",
@@ -133,7 +132,7 @@ export const ROSTER_TABLE_LEVELS = [
           col("ts", "TS%", "True shooting percentage: points per shooting possession, counting free throws", advancedFeed("trueShootingPercentage"), percent),
           col("ftRate", "FTr", "Free throw rate: free throws per field goal attempt", advancedFeed("freeThrowsRate"), percent),
           col("usg", "USG%", "Usage: the share of the team's plays the player finished while on the floor", perRoundPercent("usgPct"), percent),
-          col("per", "PER", "Player efficiency rating (league average 15)", perRound("per"), oneDecimal, { bar: true }),
+          col("per", "PER", "Player efficiency rating (league average 15)", perRound("per"), oneDecimal),
           col("gameScore", "GmSc", "Game score per game", perRound("gameScoreAverage"), oneDecimal),
           col("pie", "PIE", "Player impact estimate: the share of game events the player took part in", perRoundPercent("pie"), percent),
         ],
@@ -163,14 +162,14 @@ export const ROSTER_TABLE_LEVELS = [
         columns: [
           col("orbPct", "OREB%", "The share of available offensive rebounds the player took while on the floor", advancedFeed("offensiveReboundsPercentage"), percent),
           col("drbPct", "DREB%", "The share of available defensive rebounds the player took while on the floor", advancedFeed("defensiveReboundsPercentage"), percent),
-          col("trbPct", "REB%", "The share of available rebounds the player took while on the floor", advancedFeed("reboundsPercentage"), percent, { bar: true }),
+          col("trbPct", "REB%", "The share of available rebounds the player took while on the floor", advancedFeed("reboundsPercentage"), percent),
         ],
       },
       {
         key: "playmakingRates",
         label: "Playmaking",
         columns: [
-          col("astPct", "AST%", "The share of teammates' baskets the player assisted while on the floor", perRoundPercent("astPct"), percent, { bar: true }),
+          col("astPct", "AST%", "The share of teammates' baskets the player assisted while on the floor", perRoundPercent("astPct"), percent),
           col("assistRatio", "AST ratio", "Assists per 100 plays the player finished", advancedFeed("assistsRatio"), oneDecimal),
           col("tovPct", "TOV%", "Turnovers per 100 plays the player finished (fewest first)", perRoundPercent("tovPct"), percent, { fewestFirst: true }),
           col("turnoverRatio", "TO ratio", "Turnover ratio, as the league publishes it (fewest first)", advancedFeed("turnoversRatio"), oneDecimal, { fewestFirst: true }),
@@ -192,7 +191,7 @@ export const ROSTER_TABLE_LEVELS = [
         key: "per100",
         label: "Per 100",
         columns: [
-          col("pointsPer100", "PTS", "Points per 100 possessions on the floor", perRound("pointsPer100"), oneDecimal, { bar: true }),
+          col("pointsPer100", "PTS", "Points per 100 possessions on the floor", perRound("pointsPer100"), oneDecimal),
           col("reboundsPer100", "REB", "Rebounds per 100 possessions on the floor", perRound("reboundsPer100"), oneDecimal),
           col("assistsPer100", "AST", "Assists per 100 possessions on the floor", perRound("assistsPer100"), oneDecimal),
           col("stealsPer100", "STL", "Steals per 100 possessions on the floor", perRound("stealsPer100"), oneDecimal),
@@ -205,7 +204,7 @@ export const ROSTER_TABLE_LEVELS = [
         key: "impact",
         label: "Impact",
         columns: [
-          col("winShares", "WS", "Win shares", perRound("winShares"), twoDecimals, { bar: true }),
+          col("winShares", "WS", "Win shares", perRound("winShares"), twoDecimals),
           col("offWinShares", "OWS", "Offensive win shares", perRound("offWinShares"), twoDecimals),
           col("defWinSharesImpact", "DWS", "Defensive win shares", perRound("defWinShares"), twoDecimals),
           col("winSharesPer40", "WS/40", "Win shares per 40 minutes", perRound("winSharesPer40"), threeDecimals),

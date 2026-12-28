@@ -54,7 +54,7 @@ test("keeps missing team-stat measures distinct from valid zeroes", async ({ pag
           phaseCode: "RS",
           gamesPlayed: 2,
           own: measures,
-          opponent: { ...measures, points: 150 },
+          opponent: { ...measures, points: 150, turnovers: 6, freeThrowsMade: 18 },
         },
       });
     }
@@ -73,6 +73,14 @@ test("keeps missing team-stat measures distinct from valid zeroes", async ({ pag
 
   const playmaking = page.getByRole("region", { name: "Playmaking" });
   await expect(playmaking.getByText("—", { exact: true }).first()).toBeVisible();
+
+  const cells = (region, stat) => region.getByRole("row", { name: new RegExp("^" + stat) }).getByRole("cell");
+  await expect(cells(scoring, "Points").nth(2)).toHaveText("+5.0");
+  await expect(cells(scoring, "FT %").nth(2)).toHaveText("+8.0 pp");
+  await expect(cells(scoring, "3PT %").nth(2)).toHaveText("0.0 pp");
+  await expect(cells(scoring, "2PT %").nth(2)).toHaveText("—");
+  await expect(cells(playmaking, "Turnovers").nth(2).locator("span")).toHaveClass(/text-success/);
+  await expect(cells(playmaking, "Turnovers").nth(2)).toHaveText("-3.0");
 
   // The Shooting tab maps real shots from played games; this club has no games, so it says so.
   await page.getByRole("tab", { name: "Shooting", exact: true }).click();

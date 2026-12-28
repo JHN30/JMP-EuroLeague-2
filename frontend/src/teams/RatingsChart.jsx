@@ -4,14 +4,28 @@ import { chartTheme, axis, tooltip } from "../lib/chartTheme";
 import { useActiveTheme } from "../lib/useActiveTheme";
 import { formatDecimal, formatSignedDecimal } from "../lib/format";
 
+// The chart's key. Chart.js's own legend hides a line when it is clicked but leaves that line's average and the shaded gap behind.
+function ChartKey() {
+  return (
+    <ul className="ratings-key">
+      <li><i className="bg-primary" /> Offensive rating</li>
+      <li><i className="bg-base-content/70" /> Defensive rating</li>
+      <li><i className="ratings-key-average" /> Average</li>
+      <li><i className="bg-success/30" /> Net ahead</li>
+      <li><i className="bg-error/30" /> Net behind</li>
+    </ul>
+  );
+}
+
 // What the club's offense and defense did in each round: offensive and defensive rating (points per 100 possessions) as two lines,
-// with the season averages as two dashed lines in the same colours. The space between the two round lines is that round's net
+// with the stage averages as two dashed lines in the same colours. The space between the two round lines is that round's net
 // rating: shaded green where the offense is above the defense (a positive net), red where it is below, so the gap reads at a glance.
-// `rounds`, `offense`, `defense` and `games` are parallel arrays; a round the club did not play has null ratings and the lines span it.
+// `rounds`, `offense`, `defense`, `net` and `games` are parallel arrays; a round the club did not play has null ratings and the lines
+// span it.
 //
 // The dots and the lines get thinner as the rounds get more (a season is 38), so the lines stay readable instead of running into one
 // band; hovering a round still shows its dot.
-export default function RatingsChart({ rounds, offense, defense, games, averages, ariaLabel }) {
+export default function RatingsChart({ rounds, offense, defense, net, games, averages }) {
   const canvasRef = useRef(null);
   const theme = useActiveTheme();
   const pointRadius = rounds.length <= 12 ? 4 : rounds.length <= 25 ? 2 : 0;
@@ -25,7 +39,7 @@ export default function RatingsChart({ rounds, offense, defense, games, averages
     const primary = colours.primary;
     const defenseColor = colours.mix(colours.text, 70);
     const flat = (value) => rounds.map(() => value);
-    // A dashed line at a season average: no dots, no tooltip entry, no legend entry (the caption names it).
+    // A dashed line at a stage average: no dots and no tooltip entry (the caption gives its value).
     const average = (data, color) => ({
       data,
       borderColor: color,
@@ -71,8 +85,8 @@ export default function RatingsChart({ rounds, offense, defense, games, averages
             spanGaps: true,
             fill: false,
           },
-          { label: "Offense season average", ...average(flat(averages.offense), primary) },
-          { label: "Defense season average", ...average(flat(averages.defense), defenseColor) },
+          { label: "Offense stage average", ...average(flat(averages.offense), primary) },
+          { label: "Defense stage average", ...average(flat(averages.defense), defenseColor) },
         ],
       },
       options: {
@@ -83,16 +97,7 @@ export default function RatingsChart({ rounds, offense, defense, games, averages
           y: axis(colours, { grace: "12%" }),
         },
         plugins: {
-          legend: {
-            labels: {
-              color: colours.text,
-              usePointStyle: true,
-              pointStyleWidth: 10,
-              boxHeight: 8,
-              padding: 12,
-              filter: (item, data) => !data.datasets[item.datasetIndex].isAverage,
-            },
-          },
+          legend: { display: false },
           tooltip: {
             ...tooltip(colours),
             mode: "index",
@@ -100,10 +105,9 @@ export default function RatingsChart({ rounds, offense, defense, games, averages
             filter: (item) => !item.dataset.isAverage,
             callbacks: {
               footer: (items) => {
-                const [first, second] = items;
-                if (!first || !second || first.parsed.y === null || second.parsed.y === null) return "";
-                const played = games[first.dataIndex];
-                return `Net rating ${formatSignedDecimal(first.parsed.y - second.parsed.y)}${played > 1 ? ` · ${played} games` : ""}`;
+                const index = items[0]?.dataIndex;
+                if (index === undefined || net[index] === null) return "";
+                return `Net rating ${formatSignedDecimal(net[index])}${games[index] > 1 ? ` · ${games[index]} games` : ""}`;
               },
             },
           },
@@ -113,23 +117,21 @@ export default function RatingsChart({ rounds, offense, defense, games, averages
     });
 
     return () => chart.destroy();
-  }, [rounds, offense, defense, games, averages, theme, pointRadius, lineWidth]);
+  }, [rounds, offense, defense, net, games, averages, theme, pointRadius, lineWidth]);
 
   const lastPlayed = offense.findLastIndex((value) => value !== null);
 
   return (
     <div className="rounded-field border border-base-300 bg-base-100/60 p-2 sm:p-3">
-      <div className="relative h-60 w-full sm:h-72">
+      <ChartKey />
+      <div className="relative h-56 w-full sm:h-72">
         <canvas
           ref={canvasRef}
           data-point-radius={pointRadius}
           data-average-offense={averages.offense}
           data-average-defense={averages.defense}
           role="img"
-          aria-label={
-            ariaLabel ??
-            `Offensive rating ${formatDecimal(offense[lastPlayed])} and defensive rating ${formatDecimal(defense[lastPlayed])} in ${rounds[lastPlayed]}; season averages ${formatDecimal(averages.offense)} and ${formatDecimal(averages.defense)}`
-          }
+          aria-label={`Offensive rating ${formatDecimal(offense[lastPlayed])} and defensive rating ${formatDecimal(defense[lastPlayed])} in ${rounds[lastPlayed]}; stage averages ${formatDecimal(averages.offense)} and ${formatDecimal(averages.defense)}`}
         />
       </div>
     </div>

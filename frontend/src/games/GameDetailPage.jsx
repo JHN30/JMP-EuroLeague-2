@@ -859,6 +859,9 @@ export default function GameDetailPage() {
               localTeam={game.localTeam}
               roadTeam={game.roadTeam}
               boxScore={boxScoreQuery.data}
+              title={`${shortTeamName(game.localTeam)} vs ${shortTeamName(game.roadTeam)}`}
+              playerFilters
+              freeThrowsNote="Full game"
             />
           )
         ) : null}

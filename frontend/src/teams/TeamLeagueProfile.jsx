@@ -40,6 +40,7 @@ function ProfileRow({ metric, own, standing }) {
 // good and bad at rather than only how it has been playing. `advancedQuery` is the league-wide advanced standings.
 export default function TeamLeagueProfile({ advancedQuery, clubCode, team, stageName }) {
   const name = team.abbreviatedName ?? team.name ?? clubCode;
+  const title = `Where ${name} ranks in the ${stageName === "Postseason" ? "postseason" : "league"}`;
 
   if (advancedQuery.isPending) return <AsyncState status="loading" label="Loading the league profile" skeleton={<LeagueProfileSkeleton />} />;
   if (advancedQuery.isError) {
@@ -50,8 +51,8 @@ export default function TeamLeagueProfile({ advancedQuery, clubCode, team, stage
   const own = rows.find((row) => row.clubCode === clubCode);
   if (!own) {
     return (
-      <Panel as="section" className="p-4">
-        <PanelHeader compact kicker="PROFILE" title={`Where ${name} ranks in the league`} />
+      <Panel as="section" className="profile-ranks min-w-0 p-4">
+        <PanelHeader compact title={title} />
         <EmptyText>{`No league rankings yet for the ${stageName}.`}</EmptyText>
       </Panel>
     );
@@ -79,11 +80,10 @@ export default function TeamLeagueProfile({ advancedQuery, clubCode, team, stage
   ) : null;
 
   return (
-    <Panel as="section" className="p-4">
+    <Panel as="section" className="profile-ranks min-w-0 p-4">
       <PanelHeader
         compact
-        kicker="PROFILE"
-        title={`Where ${name} ranks in the league`}
+        title={title}
         trailing={extremes ? <div className="flex flex-wrap justify-end gap-2 max-sm:hidden">{extremes}</div> : null}
       />
       {/* Below sm the badges sit under the title, where they have the panel's whole width; the other copy is hidden then. */}
@@ -101,8 +101,8 @@ export default function TeamLeagueProfile({ advancedQuery, clubCode, team, stage
         ))}
       </div>
       <p className="muted mt-3 text-sm">
-        Ranked among the {rows.length} clubs that have played. A full bar is the best in the league on that number;
-        green is the top third and red the bottom third.
+        Ranked among the {rows.length} clubs that have played. A full bar marks the top rank for that metric.
+        Green is the top third and red the bottom third.
         {rows.some((row) => row.connected === false) ? " These are raw numbers: the clubs played in separate groups, so they have not faced the same schedule and no opponent-adjusted rating is available." : ""}
       </p>
     </Panel>

@@ -85,5 +85,103 @@ test("in the quick comparison a missing value shows as unavailable without a win
   // The club's turnover rate of 0 beats the other club's (lower is better), so its side is highlighted.
   const turnovers = row("Turnover %");
   await expect(turnovers.locator(".bg-primary\\/10")).toHaveCount(1);
-  await expect(turnovers.locator(".bg-primary\\/10")).toHaveClass(/text-right/);
+  await expect(turnovers.locator(".tabular-nums").first()).toHaveClass(/comparison-highlight/);
+  await expect(turnovers.locator(".comparison-highlight")).toHaveText("0.0%");
+});
+
+test("two-digit fixture rounds, dates and three-digit results stay legible", async ({ page }) => {
+  const { slug, team, rival } = await liveTeam(page);
+  const payload = gamesFor(team, rival, { played: 19, upcoming: 8 });
+  Object.assign(payload.games[18], { localScore: 101, roadScore: 100 });
+  await mockGames(page, payload);
+  await page.goto(`/${slug}/teams/${team.clubCode}`);
+  for (const width of [1440, 1280, 1024, 390, 320]) {
+    await page.setViewportSize({ width, height: HEIGHT });
+    const rows = page.locator(".profile-fixture:visible");
+    await expect(rows).toHaveCount(width >= 1280 ? 16 : 10);
+    await expect(rows.first()).toHaveAccessibleName(/Round 19/);
+    await expect(rows.first().locator(".fixture-round [aria-hidden]")).toHaveText("R19");
+    await expect(rows.first().locator(".fixture-result")).toHaveText("101-100");
+    await expect(rows.locator("time").first()).toHaveAttribute("datetime", payload.games[19].scheduledAt);
+    await page.evaluate(() => document.fonts.ready);
+    expect(await rows.evaluateAll(links => links.every(link =>
+      link.scrollWidth <= link.clientWidth + 1 && [...link.querySelectorAll(".fixture-round,.fixture-result")]
+        .every(el => el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().height < 30)
+    ))).toBe(true);
+  }
+});
+
+test("failed stages never replace the schedule with zeros, and a retry keeps the selected tab", async ({ page }) => {
+  await page.route("**/seasons/2026/phases", route => route.fulfill({ status: 503, json: {} }));
+  await page.goto("/2026/teams/PAR?tab=games");
+  const panel = page.locator("#team-panel");
+  await expect(panel.getByText("Could not load competition stages.")).toBeVisible();
+  await expect(panel).not.toContainText("No games");
+  await page.getByRole("tab", { name: "Shooting", exact: true }).click();
+  await expect(panel).not.toContainText("undefined");
+  await page.getByRole("tab", { name: "Games", exact: true }).click();
+  await page.unroute("**/seasons/2026/phases");
+  await panel.getByRole("button", { name: "Retry" }).click();
+  await expect(panel.getByRole("button", { name: /^All [1-9]/ })).toBeVisible();
+});
+
+test("a failed scoring summary has a local retry", async ({ page }) => {
+  const url = "**/teams/PAR/team-stats*";
+  await page.route(url, route => route.fulfill({ status: 503, json: {} }));
+  await page.goto("/2026/teams/PAR");
+  const record = page.getByLabel("Phase snapshot");
+  await expect(record.getByText("Could not load scoring averages.")).toBeVisible();
+  await page.unroute(url);
+  await record.getByRole("button", { name: "Retry" }).click();
+  await expect(record.getByText("Scored")).toBeVisible();
+});
+
+test("a completed Final Four shows the club record without a fabricated league rank", async ({ page }) => {
+  await page.goto("/2025/teams/OLY?phase=FF");
+  const record = page.getByLabel("Phase snapshot");
+  await expect(record.getByText("2-0", { exact: true })).toBeVisible();
+  await expect(record).not.toContainText("Standing");
+  await expect(page.getByRole("heading", { name: /ranks in the postseason/i })).toBeVisible();
+  await expect(page.getByText("All stages").first()).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Quick comparison" })).toHaveCount(0);
+});
+
+test("a walkover counts, cancelled fixtures do not, and an incomplete result cannot supply a record", async ({ page }) => {
+  const { slug, team, rival } = await liveTeam(page);
+  const payload = gamesFor(team, rival, { played: 2, upcoming: 1 });
+  Object.assign(payload.games[0], { gameStatus: "Walkover", localScore: 20, roadScore: 0 });
+  payload.games[2].status = "cancelled";
+  await mockGames(page, payload);
+  await page.route("**/phases/RS/standings*", route => route.fulfill({ json: { standings: [] } }));
+  await page.goto(`/${slug}/teams/${team.clubCode}`);
+  await expect(page.getByLabel("Phase snapshot").getByText("2-0", { exact: true })).toBeVisible();
+  payload.games[1].localScore = null;
+  await page.reload();
+  await expect(page.getByText(/Record unavailable for the Regular Season/i)).toBeVisible();
+});
+
+test("Overview shows each qualified leader once, keeps ties and ignores missing values", async ({ page }) => {
+  const player = (personKey, pointsScored, totalRebounds, qualified = true) => ({
+    personKey, playerName: personKey, clubCode: "PAR", qualified,
+    traditional: { pointsScored, totalRebounds, assists: null, pir: pointsScored, gamesPlayed: "12.0" },
+  });
+  await page.route("**/season-stats?*", route => route.fulfill({ json: {
+    players: [player("FIRST", 17, null), player("SECOND", 17, 5), player("OTHER", 10, 2), player("SHORT", 30, 9, false)],
+    pagination: { hasMore: false },
+  } }));
+  await page.goto("/2026/teams/PAR");
+  const leaders = page.getByRole("group", { name: "Team leaders" });
+  const links = leaders.getByRole("link");
+  await expect(links).toHaveCount(2);
+  await expect(links.first()).toHaveAttribute("href", /SECOND/i);
+  await expect(links.first()).toContainText("12 games");
+  await expect(links.last()).toHaveAttribute("href", /FIRST/i);
+  await expect(links.first().getByText(/^1st/)).toHaveCount(3);
+  await expect(links.last().getByText(/^1st/)).toHaveCount(2);
+  for (const width of [320, 390, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: HEIGHT });
+    expect(await leaders.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  }
+  await page.getByRole("button", { name: "Roster", exact: true }).click();
+  await expect(page.getByRole("tab", { name: "Roster", exact: true })).toHaveAttribute("aria-selected", "true");
 });

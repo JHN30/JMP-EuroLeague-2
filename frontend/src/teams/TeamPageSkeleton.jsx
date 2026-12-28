@@ -1,4 +1,4 @@
-import { SkeletonChip, SkeletonPanelHead } from "../lib/Skeleton";
+import { SkeletonPanelHead } from "../lib/Skeleton";
 
 // The team page's skeletons: the whole page (while its code or the team loads) and each tab and Overview panel (while its data
 // loads), so the two always match. Each mirrors the loaded markup's grid, gaps and paddings. This file imports none of the
@@ -16,96 +16,44 @@ function FactSkeleton({ value = "h-5 w-12" }) {
   );
 }
 
-// The page top, as `TeamPage` lays it out: the way back, the header with the crest, the club's name, codes and facts and the
-// next game, then the section tabs and the phase tabs.
 function TeamTopSkeleton() {
   return (
     <>
       <div className="mb-1 flex h-8 items-center max-sm:hidden">
         <div className="skeleton h-4 w-16" />
       </div>
-      <div className="panel relative mb-6 overflow-hidden p-4 sm:p-5">
-        <div className="absolute inset-x-0 top-0 h-0.5 bg-primary" />
-        <div className="flex flex-wrap items-center gap-4 max-sm:flex-col">
-          <div className="skeleton size-16 flex-none rounded-box max-sm:size-24" />
-          <div className="flex min-w-0 flex-1 flex-col gap-2 max-sm:w-full max-sm:flex-none max-sm:items-center">
-            <div className="skeleton h-3 w-12" />
-            <div className="skeleton h-7 w-56 max-w-full" />
-            <div className="skeleton h-4 w-24" />
-            <div className="skeleton h-4 w-80 max-w-full" />
-            <div className="skeleton h-4 w-48 sm:hidden" />
-          </div>
-          <div className="ml-auto flex flex-col items-end gap-1.5 max-sm:ml-0 max-sm:w-full max-sm:items-center max-sm:border-t max-sm:border-base-300 max-sm:pt-3">
-            <div className="skeleton h-3 w-20" />
-            <div className="skeleton h-5 w-28" />
-            <div className="skeleton h-4 w-36" />
-          </div>
+      <div className="mb-4 flex flex-wrap items-center gap-4">
+        <div className="skeleton size-14 flex-none rounded-full sm:size-18" />
+        <div className="flex min-w-0 flex-1 flex-col gap-2">
+          <div className="skeleton h-4 w-48 max-w-full" />
+          <div className="skeleton h-8 w-96 max-w-full" />
+          <div className="skeleton h-4 w-80 max-w-full" />
         </div>
+        <div className="skeleton h-12 w-40 max-md:w-full" />
       </div>
       <div className="skeleton mb-4 h-11 w-[34rem] max-w-full" />
-      <div className="skeleton mb-6 h-10 w-56 max-w-full" />
     </>
   );
 }
 
-// The phase snapshot: the record over its win bar and the last results, points scored and allowed as paired bars, then the
-// facts row.
 export function SnapshotSkeleton() {
   return (
-    <div aria-hidden="true" className="panel p-4 sm:p-5">
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-2 lg:gap-10">
-        <div>
-          <div className="mb-2 flex items-end justify-between gap-3">
-            <div className="flex items-baseline gap-3">
-              <div className="skeleton h-10 w-28" />
-              <div className="skeleton h-4 w-16" />
-            </div>
-            <div className="skeleton h-6 w-24 rounded-full" />
-          </div>
-          <div className="skeleton h-2.5 w-full rounded-full" />
-          <div className="mt-3 flex items-center gap-3">
-            <div className="skeleton h-3 w-12" />
-            <div className="flex gap-1">
-              {range(5).map((index) => (
-                <div key={index} className="skeleton size-6 rounded-full" />
-              ))}
-            </div>
-          </div>
-        </div>
-        <div>
-          <div className="mb-2 flex items-center justify-between gap-3">
-            <div className="skeleton h-3 w-28" />
-            <div className="skeleton h-6 w-24 rounded-full" />
-          </div>
-          <div className="flex flex-col gap-2">
-            {range(2).map((index) => (
-              <div key={index} className="grid h-5 grid-cols-[4.5rem_1fr_3rem] items-center gap-3">
-                <div className="skeleton h-4 w-14" />
-                <div className="skeleton h-2.5 w-full rounded-full" />
-                <div className="skeleton ml-auto h-4 w-10" />
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-      <div className="mt-5 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-base-300 pt-4 sm:flex sm:flex-wrap sm:gap-x-8">
-        <div className="max-sm:col-span-2">
-          <FactSkeleton value="h-5 w-24" />
-        </div>
-        {range(4).map((index) => (
-          <FactSkeleton key={index} />
-        ))}
-      </div>
+    <div aria-hidden="true" className="grid grid-cols-4 gap-y-4 pb-6 md:grid-cols-8">
+      {range(8).map((index) => <FactSkeleton key={index} value="h-7 w-12" />)}
     </div>
   );
 }
 
-// The four leader cards, in the loaded grid (a swipe row below sm).
 export function TeamLeadersSkeleton() {
   return (
-    <div aria-hidden="true" className="team-leaders-grid grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-      {range(4).map((index) => (
-        <SkeletonChip key={index} image="person" />
+    <div aria-hidden="true" className="panel flex flex-col gap-4 p-4">
+      <div className="skeleton h-6 w-28" />
+      {range(2).map((index) => (
+        <div key={index} className="flex flex-1 flex-wrap items-center gap-4 py-4">
+          <div className="skeleton size-14 rounded-full" />
+          <div className="skeleton h-9 w-36 max-w-full" />
+          <div className="skeleton h-14 w-full sm:ml-auto sm:w-1/2" />
+        </div>
       ))}
     </div>
   );
@@ -166,8 +114,8 @@ export function QuickCompareSkeleton() {
         <div className="skeleton h-6 w-24" />
       </div>
       {range(5).map((index) => (
-        <div key={index} className="grid h-[5.75rem] grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-4 border-b border-base-300">
-          <div className="skeleton h-11 w-full" />
+        <div key={index} className="grid h-11 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-4 border-b border-base-300">
+          <div className="skeleton h-5 w-full" />
           <div className="skeleton h-3 w-20" />
           <div className="flex flex-col gap-2">
             <div className="skeleton h-4 w-12" />
@@ -185,61 +133,48 @@ export function TeamOverviewSkeleton() {
   return (
     <div aria-hidden="true" className="flex flex-col gap-6 lg:gap-4">
       <SnapshotSkeleton />
-      <TeamLeadersSkeleton />
-      <LeagueProfileSkeleton />
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-2 lg:items-start lg:gap-4 xl:grid-cols-3">
-        <div className="flex flex-col gap-6 lg:gap-4 xl:contents">
-          <GameLinesSkeleton />
-          <GameLinesSkeleton />
-        </div>
+      <div className="grid gap-4 md:grid-cols-2">
+        <div className="skeleton h-24" />
+        <div className="skeleton h-24" />
+      </div>
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(22rem,1fr)]">
+        <TeamLeadersSkeleton />
         <QuickCompareSkeleton />
       </div>
-    </div>
-  );
-}
-
-// One stat group of the Statistics tab: the group's heading row, then its rows (label, rank, the two numbers and their bars).
-function StatGroupSkeleton({ rows }) {
-  return (
-    <div>
-      <div className="flex h-6 items-center border-b border-base-300 pb-1">
-        <div className="skeleton h-4 w-24" />
+      <div className="grid gap-4 md:grid-cols-2">
+        <GameLinesSkeleton />
+        <GameLinesSkeleton />
       </div>
-      {range(rows).map((index) => (
-        <div key={index} className="flex h-9 items-center gap-3 border-b border-base-300 last:border-0 max-sm:h-14">
-          <div className="skeleton h-3.5 w-28 max-sm:hidden" />
-          <div className="skeleton h-2 flex-1 rounded-full" />
-          <div className="skeleton h-4 w-10" />
-          <div className="skeleton h-4 w-10" />
-          <div className="skeleton h-2 flex-1 rounded-full" />
-        </div>
-      ))}
+      <LeagueProfileSkeleton />
     </div>
   );
 }
 
-// The Statistics tab: one panel, the traditional numbers beside the shooting and advanced ones from xl.
+// League highlights followed by the six comparison tables.
 export function TeamStatisticsSkeleton() {
   return (
-    <div aria-hidden="true" className="panel p-4">
-      <SkeletonPanelHead title="w-72" />
-      <div className="grid gap-x-10 gap-y-6 xl:grid-cols-2">
-        <div className="flex flex-col gap-6">
-          <StatGroupSkeleton rows={13} />
-          <StatGroupSkeleton rows={7} />
-        </div>
-        <div className="flex flex-col gap-6">
-          <StatGroupSkeleton rows={5} />
-          <StatGroupSkeleton rows={5} />
-          <StatGroupSkeleton rows={5} />
-          <StatGroupSkeleton rows={4} />
-        </div>
+    <div aria-hidden="true" className="grid gap-4">
+      <div className="skeleton h-7 w-44 max-w-full" />
+      <div className="grid gap-4 md:grid-cols-2">
+        <div className="skeleton h-36" />
+        <div className="skeleton h-36" />
       </div>
-      <div className="mt-4 flex flex-col gap-2">
-        <div className="skeleton h-4 w-full" />
-        <div className="skeleton h-4 w-full sm:hidden" />
-        <div className="skeleton h-4 w-full sm:hidden" />
-        <div className="skeleton h-4 w-2/3 sm:hidden" />
+      <div className="grid gap-4 xl:grid-cols-2">
+        {[[13, 7], [5, 5, 5, 4]].map((column) => (
+          <div key={column[0]} className="grid content-start gap-4">
+            {column.map((rows, group) => (
+              <div key={group} className="panel p-4">
+                <div className="skeleton mb-3 h-6 w-24" />
+                {range(rows).map((index) => (
+                  <div key={index} className="flex h-11 items-center gap-3 border-t border-base-300">
+                    <div className="skeleton h-4 w-1/3" />
+                    {range(4).map((cell) => <div key={cell} className="skeleton h-4 flex-1" />)}
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        ))}
       </div>
     </div>
   );
@@ -249,77 +184,86 @@ export function TeamStatisticsSkeleton() {
 export function TeamRosterSkeleton() {
   return (
     <div aria-hidden="true">
-      <div className="panel mb-4 grid grid-cols-2 gap-x-4 gap-y-3 p-4 sm:flex sm:flex-wrap sm:gap-x-10">
-        {range(4).map((index) => (
-          <FactSkeleton key={index} value="h-6 w-14" />
-        ))}
+      <div className="roster-toolbar mb-5 flex flex-wrap items-center justify-between gap-4">
+        <div className="roster-facts">
+          {range(4).map((index) => <FactSkeleton key={index} value="h-6 w-12 max-w-full" />)}
+        </div>
+        <div className="skeleton h-11 w-36" />
       </div>
-      <div className="skeleton mb-4 h-9 w-36" />
-      <div className="flex flex-col gap-8">
-        {[8, 7, 3, 6].map((cards, section) => (
-          <div key={section}>
-            <div className="skeleton mb-3 h-6 w-28" />
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              {range(cards).map((index) => (
-                <div key={index} className="flex min-h-28 overflow-hidden rounded-box border border-base-300 bg-base-100 sm:min-h-34">
-                  <div className="skeleton w-20 flex-none rounded-none sm:w-28" />
-                  <div className="flex min-w-0 flex-1 flex-col justify-center gap-2 px-3 py-2 sm:px-4 sm:py-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex min-w-0 flex-col gap-1.5">
-                        <div className="skeleton h-2.5 w-14" />
-                        <div className="skeleton h-5 w-24 max-w-full" />
-                      </div>
-                      <div className="skeleton h-7 w-9" />
-                    </div>
-                    <div className="skeleton h-3 w-28 max-w-full" />
-                    <div className="skeleton h-3 w-32 max-w-full" />
-                    <div className="skeleton h-1.5 w-full rounded-full" />
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-// A column of the Games tab: its heading, the filter tabs on the results side, then game rows with the opponent's crest.
-export function GameColumnSkeleton({ tabs = false }) {
-  return (
-    <div className="panel p-4">
-      <SkeletonPanelHead title="w-32" />
-      {tabs ? <div className="skeleton mb-3 h-9 w-48" /> : null}
-      <div className="flex flex-col gap-2">
+      <div className="skeleton mb-3 h-6 w-28" />
+      <div className="roster-grid">
         {range(8).map((index) => (
-          <div key={index} className="flex items-center gap-3 rounded-field border border-base-300 bg-base-200 p-3">
-            <div className="skeleton size-10 flex-none rounded-full" />
-            <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-              <div className="skeleton h-4 w-32 max-w-full" />
-              <div className="skeleton h-3 w-20" />
+          <div key={index} className="roster-card min-h-42 overflow-hidden rounded-box border border-base-300 bg-base-100">
+            <div className="skeleton rounded-none" />
+            <div className="roster-bio flex min-w-0 flex-col justify-center gap-2">
+              <div className="skeleton h-3 w-14 max-w-full" />
+              <div className="skeleton h-5 w-24 max-w-full" />
+              <div className="skeleton h-3 w-full" />
+              <div className="skeleton h-10 w-full" />
+              <div className="skeleton h-1.5 w-full rounded-full" />
             </div>
-            <div className="skeleton h-6 w-16" />
           </div>
         ))}
       </div>
-      <div className="skeleton mt-3 h-8 w-full" />
     </div>
   );
 }
 
-// The Games tab: the margin strip over the next games beside the latest results.
+// Rows of a list on the Games tab.
+export function GameRowsSkeleton() {
+  return (
+    <div aria-hidden="true">
+      {range(8).map((index) => (
+        <div key={index} className="flex min-h-17 items-center gap-3 border-t border-base-300 first:border-0">
+          <div className="skeleton h-8 w-12" />
+          <div className="skeleton size-8 flex-none rounded-full" />
+          <div className="skeleton h-4 w-28 max-w-full" />
+          <div className="skeleton ml-auto h-6 w-16" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// The Games tab's featured game: two crests around the time or score.
+export function FeaturedGameSkeleton() {
+  return (
+    <div aria-hidden="true" className="panel p-4">
+      <SkeletonPanelHead title="w-32" />
+      <div className="flex min-h-48 items-center justify-around">
+        <div className="skeleton size-20 rounded-full" />
+        <div className="skeleton h-14 w-28" />
+        <div className="skeleton size-20 rounded-full" />
+      </div>
+    </div>
+  );
+}
+
+// The Games tab: the featured game beside the last five, the margins, then the two lists.
 export function TeamGamesSkeleton() {
   return (
-    <div aria-hidden="true" className="flex flex-col gap-6">
-      <div className="panel p-4">
-        <SkeletonPanelHead title="w-44" />
-        <div className="skeleton h-48 w-full max-sm:h-56" />
-        <div className="skeleton mt-2 h-4 w-60 max-w-full" />
+    <div aria-hidden="true" className="team-games">
+      <div className="skeleton h-10 w-56 max-w-full" />
+      <div className="games-opening has-results">
+        <FeaturedGameSkeleton />
+        <div className="panel p-4">
+          <SkeletonPanelHead title="w-28" />
+          <div className="skeleton h-40 w-full" />
+        </div>
       </div>
-      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-2">
-        <GameColumnSkeleton />
-        <GameColumnSkeleton tabs />
+      <div className="panel p-4">
+        <SkeletonPanelHead title="w-40" />
+        <div className="skeleton h-44 w-full" />
+      </div>
+      <div className="games-columns is-paired">
+        <div className="panel p-4">
+          <SkeletonPanelHead title="w-32" />
+          <GameRowsSkeleton />
+        </div>
+        <div className="panel is-off p-4">
+          <SkeletonPanelHead title="w-28" />
+          <GameRowsSkeleton />
+        </div>
       </div>
     </div>
   );
@@ -353,52 +297,31 @@ export function LineupRowsSkeleton({ rows = 5 }) {
   );
 }
 
-// The Advanced tab: the scope tabs, then the ratings chart, the four split cards, how games unfold and the best lineups.
-export function TeamAdvancedSkeleton() {
+// The Advanced tab: the jumps, the four headline ratings, the ratings chart beside the league ranks, then the form table and the
+// league benchmarks. `withStages` adds the stage tabs over it, for a first load that has no selector yet.
+export function TeamAdvancedSkeleton({ withStages = false }) {
   return (
-    <div aria-hidden="true" className="flex flex-col gap-6">
-      <div className="skeleton h-10 w-56 max-w-full" />
-      <div className="flex flex-col gap-8">
-        <div className="panel p-4">
-          <SkeletonPanelHead title="w-72" />
-          <div className="skeleton h-[16.5rem] w-full sm:h-[20.5rem]" />
-          <div className="skeleton mt-3 h-4 w-96 max-w-full" />
-          <div className="mt-2 flex flex-col gap-2">
-            <div className="skeleton h-4 w-full" />
-            <div className="skeleton h-4 w-full sm:hidden" />
-            <div className="skeleton h-4 w-full sm:hidden" />
-            <div className="skeleton h-4 w-2/3" />
-          </div>
-        </div>
-        <div>
-          <SkeletonPanelHead title="w-60" />
-          <div className="grid grid-cols-2 gap-2 sm:gap-3 xl:grid-cols-4">
-            {range(4).map((index) => (
-              <div key={index} className="skeleton h-44 rounded-box" />
-            ))}
-          </div>
+    <div aria-hidden="true" className="flex flex-col gap-4">
+      {withStages ? <div className="skeleton h-8 w-56 max-w-full" /> : null}
+      <div className="skeleton h-8 w-96 max-w-full" />
+      <div className="panel grid grid-cols-2 gap-4 p-4 lg:grid-cols-4">
+        {range(4).map((index) => <FactSkeleton key={index} value="h-9 w-32 max-w-full" />)}
+      </div>
+      <div className="grid gap-4 lg:grid-cols-3">
+        <div className="panel p-4 lg:col-span-2">
+          <SkeletonPanelHead title="w-44" />
+          <div className="skeleton h-80 w-full" />
         </div>
         <div className="panel p-4">
-          <SkeletonPanelHead title="w-40" />
-          <div className="grid gap-6 lg:grid-cols-2 lg:gap-10">
-            <div className="skeleton h-28" />
-            <div className="skeleton h-28" />
-          </div>
-          <div className="mt-6 grid grid-cols-2 gap-x-6 gap-y-3 border-t border-base-300 pt-4 sm:grid-cols-4">
-            {range(8).map((index) => (
-              <FactSkeleton key={index} />
-            ))}
-          </div>
-        </div>
-        <div>
           <SkeletonPanelHead title="w-32" />
-          <div className="mb-3 flex flex-wrap items-center gap-x-6 gap-y-3">
-            <div className="skeleton h-9 w-40" />
-            <div className="skeleton h-8 w-64 max-w-full" />
-          </div>
-          <LineupRowsSkeleton />
+          <div className="skeleton h-72 w-full" />
         </div>
       </div>
+      <div className="mt-3">
+        <SkeletonPanelHead title="w-64" />
+        <div className="skeleton h-64 w-full" />
+      </div>
+      <LeagueProfileSkeleton />
     </div>
   );
 }

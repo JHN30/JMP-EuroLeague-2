@@ -309,7 +309,7 @@ function FormList({ views, player, label, side, seasonCode }) {
                 <Link
                   to={gamePath(seasonCode, view.game)}
                   aria-label={`${view.won ? "Won" : view.won === false ? "Lost" : "Played"} ${view.home ? "vs" : "at"} ${shortTeamName(view.opponent)}: ${Math.round(view.pts)} points, ${Math.round(view.reb)} rebounds, ${Math.round(view.ast)} assists, ${Math.round(view.stl)} steals, ${Math.round(view.blk)} blocks, PIR ${Math.round(view.pir)}`}
-                  className={`${GAME_GRID} rounded-field hover:bg-base-200 px-1 py-0.5 text-sm max-sm:min-h-11`}
+                  className={`${GAME_GRID} rounded-field hover:bg-base-200 -mx-1 px-2 py-0.5 text-sm max-sm:min-h-11`}
                 >
                   <ResultBadge won={view.won ?? null} className="w-6" />
                   <span className="muted text-xs max-sm:hidden">{view.home ? "vs" : "at"}</span>
@@ -398,7 +398,7 @@ function UpcomingMeetings({ seasonCode, playerA, playerB, title }) {
             <li key={game.gameCode}>
               <Link
                 to={gamePath(seasonCode, game)}
-                className="rounded-field hover:bg-base-200 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-1 py-1.5 text-sm max-sm:min-h-11"
+                className="rounded-field hover:bg-base-200 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 -mx-1 px-2 py-1.5 text-sm max-sm:min-h-11"
               >
                 <span className="min-w-0">
                   <span className="block font-semibold">
@@ -457,7 +457,7 @@ function MeetingsPanel({ games, entityA, entityB, playerA, playerB, seasonCode }
                 const pir = (view, side) => <span className={`font-bold tabular-nums ${higher === side ? SIDE_TEXT[side] : ""}`}>{Math.round(view.pir)}</span>;
                 return (
                   <li key={a.game.gameCode}>
-                    <Link to={gamePath(seasonCode, a.game)} className="rounded-field hover:bg-base-200 block px-1 py-1.5">
+                    <Link to={gamePath(seasonCode, a.game)} className="rounded-field hover:bg-base-200 -mx-1 block px-2 py-1.5">
                       <span className="muted block text-center text-xs">
                         {formatDate(a.game.scheduledAt)} &middot; {roundOf(a.game)}
                       </span>
@@ -505,7 +505,7 @@ function HighValue({ view, stat, seasonCode, side }) {
       to={gamePath(seasonCode, view.game)}
       title={label}
       aria-label={label}
-      className={`rounded-field hover:bg-base-200 flex items-baseline gap-1.5 px-1 py-0.5 max-sm:min-h-11 max-sm:items-center ${side === "a" ? "justify-end" : ""}`}
+      className={`rounded-field hover:bg-base-200 flex -mx-1 items-baseline gap-1.5 px-2 py-0.5 max-sm:min-h-11 max-sm:items-center ${side === "a" ? "justify-end" : ""}`}
     >
       {side === "b" ? <span className={`text-lg font-bold tabular-nums ${SIDE_TEXT.b}`}>{Math.round(view[stat.key])}</span> : null}
       <span className="muted text-xs">

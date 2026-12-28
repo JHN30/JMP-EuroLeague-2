@@ -1,97 +1,89 @@
 import { useQuery } from "@tanstack/react-query";
-import { m } from "motion/react";
-import { teamCode } from "../games/gameUtils";
 import { getLeagueTeamStats } from "../lib/api";
 import AsyncState from "../lib/AsyncState";
 import { TeamStatisticsSkeleton } from "./TeamPageSkeleton";
 import EmptyText from "../lib/EmptyText";
 import ForfeitStatsNote from "../lib/ForfeitStatsNote";
 import HeaderTip from "../lib/HeaderTip";
-import { barFill, listContainer, listItem } from "../lib/motion";
+import { formatPercentage } from "../lib/format";
 import Panel from "../lib/Panel";
-import PanelHeader from "../lib/PanelHeader";
-import ShortLabel from "../lib/ShortLabel";
 import { ordinal, rankTier } from "./teamLeague";
 import { hasScoringContext, leagueRank, STAT_GROUPS } from "./teamStatDefs";
 
-// Every row and every group header share this grid, so the columns line up down the whole tab. On a phone a row is two lines:
-// the stat name centred over the row with the club's rank at its left, then the two numbers with a bar each between them.
-const ROW_GRID =
-  "grid items-center gap-x-2 grid-cols-[3.25rem_1fr_1fr_3.25rem] sm:grid-cols-[8rem_3rem_3.5rem_1fr_1fr_3.5rem] lg:grid-cols-[10.5rem_3rem_3.5rem_1fr_1fr_3.5rem]";
-const LABEL_CELL = "col-span-4 sm:col-span-1";
-
-// One half of the butterfly: grows outwards from the middle.
-function HalfBar({ share, side, fillClass }) {
+// Subtract the displayed tenths so the difference always agrees with the two columns.
+function Difference({ stat, value, against }) {
+  if (value == null || against == null) return "—";
+  const diff = Math.round((Number(value.toFixed(1)) - Number(against.toFixed(1))) * 10) / 10;
+  const favourable = (diff > 0) === stat.higherIsBetter;
+  const tone = stat.style || !diff ? "muted" : favourable ? "text-success" : "text-error";
   return (
-    <div aria-hidden="true" className="h-2 min-w-0 overflow-hidden rounded-full bg-base-300">
-      <m.div
-        className={`h-full rounded-full ${fillClass} ${side === "team" ? "ml-auto" : ""}`}
-        style={{ width: `${Math.min(100, Math.max(0, share))}%`, originX: side === "team" ? 1 : 0 }}
-        {...barFill}
-      />
-    </div>
+    <span className={tone}>
+      {diff > 0 ? "+" : ""}{diff.toFixed(1)}{stat.format === formatPercentage ? " pp" : ""}
+    </span>
   );
 }
 
-function StatRow({ stat, own, opponent, gamesPlayed, standing }) {
-  const teamValue = stat.compute(own, opponent, gamesPlayed);
-  const opponentValue = stat.compute(opponent, own, gamesPlayed);
-  const biggest = Math.max(teamValue ?? 0, opponentValue ?? 0) || 1;
-
+function Rank({ row }) {
+  const { standing, stat } = row;
+  if (!standing) return "—";
   return (
-    <m.li variants={listItem} className={`${ROW_GRID} gap-y-0.5 border-b border-base-300 py-2 text-sm last:border-0`}>
-      <span className={`${LABEL_CELL} col-start-1 row-start-1 text-center text-xs font-bold tracking-wide uppercase sm:col-auto sm:row-auto sm:text-left sm:text-sm sm:normal-case sm:tracking-normal sm:font-medium`}>
-        {stat.tip ? <HeaderTip tip={stat.tip}>{stat.label}</HeaderTip> : stat.label}
-      </span>
-      <span
-        className={`col-start-1 row-start-1 text-xs font-bold tabular-nums sm:col-auto sm:row-auto ${standing ? (stat.style ? "muted" : rankTier(standing).text) : ""}`}
-        title={standing ? `${ordinal(standing.rank)} of ${standing.of} clubs` : undefined}
-      >
-        {standing ? ordinal(standing.rank) : ""}
-      </span>
-      <span className="text-right font-semibold tabular-nums">{stat.format(teamValue)}</span>
-      <HalfBar share={((teamValue ?? 0) / biggest) * 100} side="team" fillClass="bg-primary" />
-      <HalfBar share={((opponentValue ?? 0) / biggest) * 100} side="opponent" fillClass="bg-base-content/45" />
-      <span className="text-left font-semibold tabular-nums">{stat.format(opponentValue)}</span>
-    </m.li>
+    <span className={stat.style ? "muted" : rankTier(standing).text} title={`${ordinal(standing.rank)} of ${standing.of} clubs`}>
+      {ordinal(standing.rank)}
+    </span>
   );
 }
 
-function StatGroup({ group, teamName, teamTag, own, opponent, gamesPlayed, leagueTeams, clubCode }) {
+function RankHighlights({ title, rows }) {
   return (
-    <section aria-label={group.title}>
-      <div aria-hidden="true" className={`${ROW_GRID} micro-label border-b border-base-300 pb-1`}>
-        <h3 className={`${LABEL_CELL} text-base-content text-sm normal-case tracking-normal`}>{group.title}</h3>
-        {/* The rank column has no heading: "15th" says what it is. */}
-        <span />
-        <span className="max-sm:hidden" />
-        <span className="truncate text-center sm:tracking-normal">
-          <ShortLabel short={teamTag} full={teamName} />
-        </span>
-        <span className="truncate text-center sm:tracking-normal">
-          <span className="sm:hidden">Opp.</span>
-          <span className="hidden sm:inline">Opponents</span>
-        </span>
-        <span className="max-sm:hidden" />
-      </div>
-      <m.ul variants={listContainer} initial="hidden" animate="show">
-        {group.stats.map((stat) => (
-          <StatRow
-            key={stat.key}
-            stat={stat}
-            own={own}
-            opponent={opponent}
-            gamesPlayed={gamesPlayed}
-            standing={leagueTeams.length > 0 ? leagueRank(stat, leagueTeams, clubCode) : null}
-          />
+    <Panel as="section" className="stat-highlights p-4">
+      <h3 className="panel-title">{title}</h3>
+      <dl>
+        {rows.map((row) => (
+          <div key={row.stat.key}>
+            <dt className="muted text-sm">{row.stat.label}</dt>
+            <dd className="flex items-baseline gap-2 text-sm font-bold">
+              <span className="stat-value text-3xl">{row.stat.format(row.value)}</span>
+              <Rank row={row} />
+            </dd>
+          </div>
         ))}
-      </m.ul>
-    </section>
+      </dl>
+    </Panel>
   );
 }
 
-// Per-game averages with the club on the left and what its opponents did against it on the right, plus the club's own
-// rank among all clubs on each stat. Ranks load separately: without them the numbers and bars still show.
+function StatGroup({ group, teamTag, teamName }) {
+  return (
+    <Panel as="section" aria-label={group.title} className="team-stat-group">
+      <table aria-label={group.title} className="w-full text-right tabular-nums">
+        <thead>
+          <tr>
+            <th scope="col"><h3 className="panel-title">{group.title}</h3></th>
+            <th scope="col" title={teamName}>{teamTag}</th>
+            <th scope="col"><HeaderTip tip="What opponents averaged against this club">Opp.</HeaderTip></th>
+            <th scope="col"><HeaderTip tip="Club minus opponents, in percentage points (pp) for rates">Diff.</HeaderTip></th>
+            <th scope="col"><HeaderTip tip="Club rank in the selected stage">Rank</HeaderTip></th>
+          </tr>
+        </thead>
+        <tbody>
+          {group.rows.map((row) => {
+            const { stat, value, against } = row;
+            return (
+              <tr key={stat.key}>
+                <th scope="row">{stat.tip ? <HeaderTip tip={stat.tip}>{stat.label}</HeaderTip> : stat.label}</th>
+                <td className="font-bold">{stat.format(value)}</td>
+                <td className="muted">{stat.format(against)}</td>
+                <td className="font-semibold"><Difference stat={stat} value={value} against={against} /></td>
+                <td className="font-bold"><Rank row={row} /></td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </Panel>
+  );
+}
+
 export default function TeamStatisticsSection({ seasonCode, phaseCode, stageName, clubCode, team, teamStatsSummaryQuery }) {
   const leagueQuery = useQuery({
     queryKey: ["league-team-stats", seasonCode, phaseCode],
@@ -115,37 +107,62 @@ export default function TeamStatisticsSection({ seasonCode, phaseCode, stageName
   }
 
   const teamName = team.abbreviatedName ?? team.name ?? clubCode;
-  const leagueTeams = leagueQuery.data?.teams ?? [];
-  // Rows from the per-game shot splits are left out when the club has none (older seasons), rather than shown as dashes.
+  const leagueTeams = (leagueQuery.data?.teams ?? []).filter((entry) => entry.gamesPlayed > 0);
   const groups = STAT_GROUPS.map((group) => ({
     ...group,
-    stats: group.stats.filter((stat) => !stat.needsSplits || stat.compute(own, opponent, gamesPlayed) !== null),
-  })).filter((group) => group.stats.length > 0);
-  const column = (side) => groups.filter((group) => group.column === side);
-  // Over the club's numbers, below sm: its TV code, which fits a column of about 55px.
-  const shared = { teamName, teamTag: teamCode(team), own, opponent, gamesPlayed, leagueTeams, clubCode };
+    rows: group.stats.map((stat) => {
+      const value = stat.compute(own, opponent, gamesPlayed);
+      return {
+        stat,
+        value,
+        against: stat.compute(opponent, own, gamesPlayed),
+        standing: value == null ? null : leagueRank(stat, leagueTeams, clubCode),
+      };
+    }).filter(({ stat, value }) => !stat.needsSplits || value != null),
+  })).filter((group) => group.rows.length);
   const partialContext = hasScoringContext(own) && own.contextGames < own.splitGames;
 
+  // Style measures describe shot selection. Neither end of that ranking is a strength or weakness.
+  const ranked = groups.flatMap((group) => group.rows)
+    .filter(({ stat, standing }) => !stat.style && standing?.of > 1)
+    .sort((a, b) => a.standing.rank - b.standing.rank);
+  const highest = ranked.slice(0, 3);
+  const lowest = ranked.slice(-3).reverse();
+  const showHighlights = ranked.length >= 6 && highest[2].standing.rank < lowest[2].standing.rank;
+
   return (
-    <Panel as="section" className="p-4">
-      <PanelHeader compact kicker="STATISTICS" title={`Per game: ${teamName} against its opponents`} />
-      <ForfeitStatsNote seasonCode={seasonCode} phaseCode={phaseCode} clubCodes={[clubCode]} className="muted mb-3 text-sm" />
-      {/* Two columns of about equal height from xl (scoring and efficiency on the left); one column in the same order below. */}
-      <div className="grid gap-x-10 gap-y-6 xl:grid-cols-2">
+    <div className="team-statistics grid min-w-0 gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+        <h2 className="panel-title">Team statistics</h2>
+        <span className="muted text-sm">
+          Per game · {gamesPlayed} {gamesPlayed === 1 ? "game" : "games"}
+          {leagueTeams.length > 0 && ` · ${leagueTeams.length} clubs`}
+        </span>
+      </div>
+      <ForfeitStatsNote seasonCode={seasonCode} phaseCode={phaseCode} clubCodes={[clubCode]} className="muted text-sm" />
+      {leagueQuery.isError && (
+        <AsyncState status="error" compact message="Could not load league ranks." onRetry={() => leagueQuery.refetch()} />
+      )}
+      {showHighlights && (
+        <div className="grid gap-4 md:grid-cols-2">
+          <RankHighlights title="Highest league ranks" rows={highest} />
+          <RankHighlights title="Lowest league ranks" rows={lowest} />
+        </div>
+      )}
+      <div className="grid gap-4 xl:grid-cols-2">
         {["left", "right"].map((side) => (
-          <div key={side} className="flex flex-col gap-6">
-            {column(side).map((group) => (
-              <StatGroup key={`${phaseCode}-${group.title}`} group={group} {...shared} />
+          <div key={side} className="flex min-w-0 flex-col gap-4">
+            {groups.filter((group) => group.column === side).map((group) => (
+              <StatGroup key={group.title} group={group} teamTag={team.tvCode || clubCode} teamName={teamName} />
             ))}
           </div>
         ))}
       </div>
-      <p className="muted mt-4 text-sm">
-        {leagueTeams.length > 0
-          ? `${teamName}'s rank among the ${leagueTeams.length} clubs that have played, on each number (green top third, red bottom third). 1st is best, so for turnovers, fouls and shots blocked the fewest ranks first; style numbers (attempt rate and where the points come from) rank the most first, without a colour. The grey bar is what opponents did against ${teamName}.`
-          : `Left is ${teamName}'s own number, right is what its opponents put up against it.`}
-        {partialContext ? ` Fast-break, second-chance and off-turnover points are averaged over the ${own.contextGames} games that recorded them.` : ""}
+      <p className="muted text-sm">
+        Opp. shows what opponents averaged against {teamName}. Diff. is the club’s figure minus its opponents’ figure.
+        Rate differences are in percentage points (pp). Fewer turnovers, fouls committed and shots blocked by opponents rank higher.
+        {partialContext && ` Fast-break, second-chance and off-turnover points are averaged over the ${own.contextGames} games that recorded them.`}
       </p>
-    </Panel>
+    </div>
   );
 }

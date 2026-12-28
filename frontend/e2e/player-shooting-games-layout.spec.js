@@ -276,9 +276,8 @@ const title = (page, against = /\S/) => page.getByRole("heading", { name: new Re
 const picker = (page) => page.getByRole("combobox", { name: /^Compare with a/ });
 // The picker's choices (the page's season and phase selects have options of their own).
 const choices = (page) => page.getByRole("listbox", { name: /^Compare with a/ }).getByRole("option");
-// A side's "made-attempted (percent)" line over its court: the count and the percentage are separate spans.
-const line = (page, made, attempted, percent) =>
-  page.locator("p.tabular-nums").filter({ hasText: new RegExp(`^${made}-${attempted}\\s*\\(${percent.replace(".", "\\.")}%\\)$`) });
+// One figure over a side's court: 0 is the player, 1 whoever he is set against.
+const figure = (page, side, label) => page.locator(".team-court").nth(side).locator("dl > div").filter({ hasText: new RegExp(`^${label}`) });
 
 test("the Shooting tab is the studio, the player against the closest player of his position", async ({ page }) => {
   test.setTimeout(120_000);
@@ -293,11 +292,13 @@ test("the Shooting tab is the studio, the player against the closest player of h
   await expect(title(page, /Two/)).toBeVisible({ timeout: 60_000 });
   expect(positionRequests.at(-1).searchParams.get("phase")).toBeTruthy();
   await expect(picker(page)).toHaveValue("Pat Two");
-  await expect(line(page, 10, 20, "50.0").first()).toBeVisible();
-  await expect(line(page, 10, 15, "66.7").first()).toBeVisible();
-  await expect(line(page, 6, 12, "50.0").first()).toBeVisible();
-  await expect(line(page, 6, 9, "66.7").first()).toBeVisible();
-  await expect(page.locator("p.tabular-nums").filter({ hasText: /^3\.0$/ }).first()).toBeVisible();
+  await expect(figure(page, 0, "2PT")).toContainText("50.0%10-20");
+  await expect(figure(page, 0, "3PT")).toContainText("66.7%10-15");
+  await expect(figure(page, 1, "2PT")).toContainText("50.0%6-12");
+  await expect(figure(page, 1, "3PT")).toContainText("66.7%6-9");
+  await expect(figure(page, 1, "Paint pts/game")).toContainText("3.0");
+  // The shots come without free throws, so there is no figure for them.
+  await expect(figure(page, 0, "FT")).toHaveCount(0);
   await expect(page.getByText(/per game: \S+ 3 games, Two 2 games\./)).toBeVisible();
 
   // The list: the whole position first, then the players by attempts, the suggested one tagged, his own name left out.
@@ -321,13 +322,13 @@ test("the Shooting tab is the studio, the player against the closest player of h
   await picker(page).press("Enter");
   await expect(title(page, /Three/)).toBeVisible();
   await expect(picker(page)).toHaveValue("Sam Three");
-  await expect(line(page, 0, 15, "0.0").first()).toBeVisible();
+  await expect(figure(page, 1, "3PT")).toContainText("0.0%0-15");
 
   // The whole position, pooled, without his own shot.
   await picker(page).click();
   await options.nth(0).click();
   await expect(title(page, /every/)).toBeVisible();
-  await expect(line(page, 6, 24, "25.0").first()).toBeVisible();
+  await expect(figure(page, 1, "3PT")).toContainText("25.0%6-24");
   await expect(page.getByText(/pooled \(2 players\)/)).toBeVisible();
   await expect(page.getByText(/6 player games\./)).toBeVisible();
 

@@ -27,12 +27,12 @@ export default function NextGamesPanel({ seasonCode, round, games, standings, te
   return (
     <Panel className="p-4">
       <PanelHeader compact kicker={"NEXT ROUND · ROUND " + round} title="Games that move the bracket" />
-      <ul ref={observe} className="flex flex-col" aria-label="Games that move the bracket">
+      <ul ref={observe} className="-mx-1 flex flex-col" aria-label="Games that move the bracket">
         {games.map((game) => (
           <li key={game.gameCode} className="border-b border-base-300 last:border-0">
             <Link
               to={"/" + seasonCode + "/compare?view=teams&teamA=" + encodeURIComponent(game.localClubCode) + "&teamB=" + encodeURIComponent(game.roadClubCode) + "&game=" + game.gameCode}
-              className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 rounded-field px-1 py-2 hover:bg-base-200 sm:grid-cols-[4.5rem_minmax(0,1fr)_minmax(0,1fr)_auto]"
+              className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 rounded-field px-2 py-2 hover:bg-base-200 sm:grid-cols-[4.5rem_minmax(0,1fr)_minmax(0,1fr)_auto]"
             >
               <span className="muted text-xs max-sm:col-span-2">{formatShortDate(game.scheduledAt)}</span>
               <Club entry={place.get(game.localClubCode)} team={info.get(game.localClubCode)} />

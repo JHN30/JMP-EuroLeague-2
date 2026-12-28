@@ -2,17 +2,17 @@ import { formatCount, formatDecimal, formatMissing, formatPercentage, formatPeri
 import Panel from "../lib/Panel";
 import PanelHeader from "../lib/PanelHeader";
 import { shotZone } from "../lib/shotZones";
-import { periodNumberForMinute } from "./gameUtils";
-import { MIN_HIGHLIGHT_ATTEMPTS, TeamHeading } from "./ZoneComparison";
+import { displayName } from "../lib/playerName";
+import { periodNumberForMinute, teamName } from "./gameUtils";
+import { sideStart } from "./shootingControls";
+import { Better, Pair, RateCell, ScrollRegion, SideName } from "./TeamShotTable";
+import { MIN_HIGHLIGHT_ATTEMPTS } from "./ZoneComparison";
 
 // The Shooting tab's tables under the zone comparison: by quarter, by play context and by player. Each is given the shots
 // the tab's filters leave, except the filter that is its own dimension (the quarter table ignores the period, and so on).
 
 const isMade = (shot) => shot.actionCode.endsWith("M");
 const isThree = (shot) => shot.actionCode.startsWith("3");
-
-// The two teams' own colours, as on the shot map and the zone comparison.
-const TEAM_SHADES = ["bg-primary/15 text-primary", "bg-secondary/15 text-secondary"];
 
 function shotCounts(shots) {
   const made = shots.filter(isMade);
@@ -29,100 +29,87 @@ function betterShooter(sides) {
   return first > second ? 0 : 1;
 }
 
-// "52.9%" over "9-17" on a phone, and beside it from sm, where the count has a fixed slot so every percentage lines up (a
-// missing one too). The percentage is shaded in the team's colour when it is the better one.
-const COUNT_SLOT = "muted ml-2 text-xs max-sm:ml-0 max-sm:block sm:inline-block sm:min-w-[2.75rem] sm:text-right";
-
-function FgCell({ counts, better, teamIndex }) {
-  if (counts.attempts === 0) {
-    return (
-      <td className="text-right tabular-nums">
-        <span className="inline-block px-1">{formatMissing(null)}</span>
-        <span className={COUNT_SLOT} />
-      </td>
-    );
-  }
+// A two-sided table: one heading, a cue when a filter doesn't reach the table (it is the
+// table's own dimension), and row headers. `columns` are the two columns under each side and `rows` hold their cells.
+function TeamComparisonTable({ title, first, teams, columns, rows, cue, note }) {
   return (
-    <td className="text-right tabular-nums">
-      <span className={`inline-block rounded px-1${better ? ` font-bold ${TEAM_SHADES[teamIndex]}` : ""}`}>
-        {formatPercentage(fgPct(counts))}
-        {better ? <span className="sr-only"> (higher)</span> : null}
-      </span>
-      <span className={COUNT_SLOT}>
-        {counts.made}-{counts.attempts}
-      </span>
-    </td>
+    <Panel as="section" className="shot-panel">
+      <PanelHeader title={title} />
+      {cue ? <p className="muted mb-3 text-xs">{cue}</p> : null}
+      {rows.length === 0 ? (
+        <p className="muted text-sm">No attempts match these filters.</p>
+      ) : (
+        <ScrollRegion label={title}>
+          <table className="shot-table">
+            <thead>
+              <tr>
+                <th rowSpan={2} scope="col">{first}</th>
+                {teams.map((team, teamIndex) => (
+                  <th key={team?.clubCode ?? "tbd"} colSpan={columns.length} scope="colgroup" className={`side-heading${sideStart(teamIndex)}`}>
+                    <SideName team={team} />
+                  </th>
+                ))}
+              </tr>
+              <tr>
+                {teams.flatMap((team, teamIndex) =>
+                  columns.map(({ key, label }, index) => (
+                    <th key={`${team?.clubCode}-${key}`} scope="col" className={`text-right${index === 0 ? sideStart(teamIndex) : ""}`}>
+                      {label}
+                    </th>
+                  )),
+                )}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(({ key, label, cells }) => (
+                <tr key={key}>
+                  <th scope="row">{label}</th>
+                  {cells}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </ScrollRegion>
+      )}
+      {note ? <p className="muted mt-3 text-xs">{note}</p> : null}
+    </Panel>
   );
 }
 
-const TABLE = "table table-sm w-full max-sm:[&_td]:px-1 max-sm:[&_th]:px-1 max-sm:[&_td]:text-xs [&_td]:py-1.5 [&_th]:py-1.5";
-
-function TeamHeaderRow({ teams, columns }) {
-  return (
-    <>
-      <tr>
-        <th rowSpan={2}>{columns.first}</th>
-        {teams.map((team) => (
-          <th key={team?.clubCode ?? "tbd"} colSpan={columns.each.length} className="text-center">
-            <TeamHeading team={team} />
-          </th>
-        ))}
-      </tr>
-      <tr>
-        {teams.flatMap((team) =>
-          columns.each.map((label) => (
-            <th key={`${team?.clubCode}-${label}`} className="text-right">
-              {label}
-            </th>
-          )),
-        )}
-      </tr>
-    </>
-  );
-}
-
-// FG% and 3PT per period for each team, over the shots the other filters leave.
-export function ShootingByQuarter({ shots, localTeam, roadTeam }) {
+// FG% and 3PT per period for each team, over the shots the other filters leave. `ignoredFilter` names
+// the chosen period this table doesn't follow.
+export function ShootingByQuarter({ shots, localTeam, roadTeam, ignoredFilter = null }) {
   const teams = [localTeam, roadTeam];
   const periods = [...new Set(shots.map((shot) => periodNumberForMinute(shot.minute)))].sort((a, b) => a - b);
   const countsFor = (team, period, test = () => true) =>
     shotCounts(shots.filter((shot) => shot.clubCode === team?.clubCode && periodNumberForMinute(shot.minute) === period && test(shot)));
 
+  const rows = periods.map((period) => {
+    const fg = teams.map((team) => countsFor(team, period));
+    const better = betterShooter(fg);
+    return {
+      key: period,
+      label: period === 0 ? "Not recorded" : formatPeriod(period),
+      cells: teams.flatMap((team, teamIndex) => {
+        const threes = countsFor(team, period, isThree);
+        return [
+          <RateCell key={`${team?.clubCode}-fg`} {...fg[teamIndex]} better={better === teamIndex} teamIndex={teamIndex} className={sideStart(teamIndex)} />,
+          <td key={`${team?.clubCode}-3`} className="text-right tabular-nums">
+            {threes.attempts === 0 ? formatMissing(null) : `${threes.made}-${threes.attempts}`}
+          </td>,
+        ];
+      }),
+    };
+  });
   return (
-    <Panel className="p-3 sm:p-4">
-      <PanelHeader kicker="BY QUARTER" title="Shooting by quarter" compact />
-      {periods.length === 0 ? (
-        <p className="muted text-sm">No shots match these filters.</p>
-      ) : (
-        <div className="overflow-x-auto">
-          <table className={TABLE}>
-            <thead>
-              <TeamHeaderRow teams={teams} columns={{ first: "Period", each: ["FG%", "3PT"] }} />
-            </thead>
-            <tbody>
-              {periods.map((period) => {
-                const fg = teams.map((team) => countsFor(team, period));
-                const better = betterShooter(fg);
-                return (
-                  <tr key={period}>
-                    <td>{formatPeriod(period)}</td>
-                    {teams.flatMap((team, teamIndex) => {
-                      const threes = countsFor(team, period, isThree);
-                      return [
-                        <FgCell key={`${team?.clubCode}-fg`} counts={fg[teamIndex]} better={better === teamIndex} teamIndex={teamIndex} />,
-                        <td key={`${team?.clubCode}-3`} className="text-right tabular-nums">
-                          {threes.attempts === 0 ? formatMissing(null) : `${threes.made}-${threes.attempts}`}
-                        </td>,
-                      ];
-                    })}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </Panel>
+    <TeamComparisonTable
+      title="Shooting by quarter"
+      first="Period"
+      teams={teams}
+      columns={[{ key: "fg", label: <Pair value="FG%" detail="FG" /> }, { key: "3", label: "3PT" }]}
+      rows={rows}
+      cue={ignoredFilter ? `Shows every period, not only ${ignoredFilter}.` : null}
+    />
   );
 }
 
@@ -135,51 +122,46 @@ const PLAY_CONTEXTS = [
 // How each team scored on fast breaks, second chances and after the opponent's turnovers: the baskets and the points they
 // were worth, over the shots the other filters leave. The feed marks only made baskets with their context, so a miss is
 // never in one and an FG% here would always be 100%.
-// `countScale` multiplies each side's baskets and points (the player Shooting tab shows them per game).
-export function PlayContextComparison({ shots, localTeam, roadTeam, countScale = [1, 1] }) {
+// `countScale` multiplies each side's baskets and points (the player page shows them per game).
+export function PlayContextComparison({ shots, localTeam, roadTeam, countScale = [1, 1], ignoredFilter = null }) {
   const teams = [localTeam, roadTeam];
+  const perGame = countScale.some((scale) => scale !== 1);
+  const format = (value) => (perGame ? formatDecimal(value, 1) : formatCount(value));
+  const rows = PLAY_CONTEXTS.map((context) => {
+    const counts = teams.map((team, teamIndex) => {
+      const { made, points } = shotCounts(shots.filter((shot) => shot.clubCode === team?.clubCode && context.test(shot) && isMade(shot)));
+      return { made: made * countScale[teamIndex], points: points * countScale[teamIndex] };
+    });
+    return {
+      key: context.key,
+      label: context.label,
+      cells: teams.flatMap((team, teamIndex) => [
+        <td key={`${team?.clubCode}-made`} className={`text-right tabular-nums${sideStart(teamIndex)}`}>
+          {format(counts[teamIndex].made)}
+        </td>,
+        <td key={`${team?.clubCode}-pts`} className="text-right tabular-nums">
+          <Better better={counts[teamIndex].points > counts[1 - teamIndex].points} teamIndex={teamIndex} word="more">
+            {format(counts[teamIndex].points)}
+          </Better>
+        </td>,
+      ]),
+    };
+  });
   return (
-    <Panel className="p-3 sm:p-4">
-      <PanelHeader kicker="PLAY CONTEXT" title="Fast breaks, second chances and turnovers" compact />
-      <div className="overflow-x-auto">
-        <table className={TABLE}>
-          <thead>
-            <TeamHeaderRow teams={teams} columns={{ first: "Context", each: ["Baskets", "Pts"] }} />
-          </thead>
-          <tbody>
-            {PLAY_CONTEXTS.map((context) => {
-              const counts = teams.map((team, teamIndex) => {
-                const raw = shotCounts(shots.filter((shot) => shot.clubCode === team?.clubCode && context.test(shot) && isMade(shot)));
-                return { made: raw.made * countScale[teamIndex], points: raw.points * countScale[teamIndex] };
-              });
-              const morePoints = counts[0].points === counts[1].points ? -1 : counts[0].points > counts[1].points ? 0 : 1;
-              return (
-                <tr key={context.key}>
-                  <td>{context.label}</td>
-                  {teams.flatMap((team, teamIndex) => [
-                    <td key={`${team?.clubCode}-made`} className="text-right tabular-nums">
-                      {countScale[teamIndex] === 1 ? formatCount(counts[teamIndex].made) : formatDecimal(counts[teamIndex].made, 1)}
-                    </td>,
-                    <td key={`${team?.clubCode}-pts`} className="text-right tabular-nums">
-                      <span className={`inline-block rounded px-1${morePoints === teamIndex ? ` font-bold ${TEAM_SHADES[teamIndex]}` : ""}`}>
-                        {countScale[teamIndex] === 1 ? formatCount(counts[teamIndex].points) : formatDecimal(counts[teamIndex].points, 1)}
-                        {morePoints === teamIndex ? <span className="sr-only"> (more)</span> : null}
-                      </span>
-                    </td>,
-                  ])}
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-      <p className="muted mt-2 text-xs">Made field goals only: free throws aren't counted. The more points in each context are shaded in the team's colour.</p>
-    </Panel>
+    <TeamComparisonTable
+      title="Scoring by play context"
+      first="Context"
+      teams={teams}
+      columns={[{ key: "made", label: "Baskets" }, { key: "pts", label: "Pts" }]}
+      rows={shots.length === 0 ? [] : rows}
+      cue={ignoredFilter ? `Shows every context, not only ${ignoredFilter.toLowerCase()}.` : null}
+      note={`${perGame ? "Per game. " : ""}Made field goals only, without free throws. The side with more points is shaded.`}
+    />
   );
 }
 
 // The zone a player made the most shots from; a tie goes to the better FG% there, then to the zone list's order.
-function mostMadeZone(shots) {
+function bestZone(shots) {
   const byZone = new Map();
   for (const shot of shots) {
     const zone = shotZone(shot);
@@ -189,103 +171,109 @@ function mostMadeZone(shots) {
     if (isMade(shot)) entry.made += 1;
     byZone.set(zone, entry);
   }
-  const best = [...byZone.values()].filter((entry) => entry.made > 0).sort((a, b) => b.made - a.made || b.made / b.attempts - a.made / a.attempts)[0];
-  return best ? `${best.zone} (${best.made}-${best.attempts})` : formatMissing(null);
+  return [...byZone.values()].filter((entry) => entry.made > 0).sort((a, b) => b.made - a.made || b.made / b.attempts - a.made / a.attempts)[0] ?? null;
 }
 
-function TeamPlayers({ team, shots, activePlayer, onSelectPlayer }) {
+// "104-232 (44.8%)": the count over its percentage where the table is narrow.
+function MadeOf({ counts }) {
+  return (
+    <td className="text-right tabular-nums">
+      {counts.attempts === 0 ? (
+        <Pair value={formatMissing(null)} detail="" />
+      ) : (
+        <Pair value={`${counts.made}-${counts.attempts}`} detail={`(${formatPercentage(fgPct(counts))})`} />
+      )}
+    </td>
+  );
+}
+
+function TeamPlayers({ label, shots, activePlayer, onSelectPlayer }) {
   const players = [...new Map(shots.map((shot) => [shot.personCode, shot.playerName])).entries()]
     .filter(([code]) => code)
     .map(([code, name]) => {
       const own = shots.filter((shot) => shot.personCode === code);
       const all = shotCounts(own);
       const threes = shotCounts(own.filter(isThree));
-      const efg = all.attempts > 0 ? ((all.made + 0.5 * threes.made) / all.attempts) * 100 : null;
-      return { code, name, own, all, threes, efg };
+      return { code, name: displayName(name), own, all, threes, efg: all.attempts > 0 ? ((all.made + 0.5 * threes.made) / all.attempts) * 100 : null };
     })
-    .sort((a, b) => b.all.attempts - a.all.attempts || b.all.made - a.all.made || (a.name ?? "").localeCompare(b.name ?? ""));
+    .sort((a, b) => b.all.attempts - a.all.attempts || b.all.made - a.all.made || a.name.localeCompare(b.name));
 
+  if (players.length === 0) return <p className="muted text-sm">No attempts match these filters.</p>;
   return (
-    <Panel className="p-3 sm:p-4">
-      <div className="mb-2 font-semibold">
-        <TeamHeading team={team} />
-      </div>
-      {players.length === 0 ? (
-        <p className="muted text-sm">No shots match these filters.</p>
-      ) : (
-        <div className="overflow-x-auto">
-          <table className={TABLE}>
-            <thead>
-              <tr>
-                <th>Player</th>
-                <th className="text-right">FG</th>
-                <th className="text-right">FG%</th>
-                <th className="text-right">3PT</th>
-                <th className="text-right">eFG%</th>
-                <th className="max-sm:hidden">Most made from</th>
+    <ScrollRegion label={label}>
+      <table className="shot-table player-table">
+        <thead>
+          <tr>
+            <th scope="col">Player</th>
+            <th scope="col" className="text-right"><Pair value="FG" detail="" /></th>
+            <th scope="col" className="text-right"><Pair value="3PT" detail="" /></th>
+            <th scope="col" className="text-right">eFG%</th>
+            <th scope="col" className="most-made">Most made from</th>
+          </tr>
+        </thead>
+        <tbody>
+          {players.map((player) => {
+            const active = player.code === activePlayer;
+            const best = bestZone(player.own);
+            // The count never breaks at its hyphen.
+            const zone = best ? <>{best.zone} <span className="whitespace-nowrap">({best.made}-{best.attempts})</span></> : formatMissing(null);
+            return (
+              <tr key={player.code} className={active ? "is-active" : undefined}>
+                <th scope="row">
+                  {onSelectPlayer ? (
+                    <button
+                      type="button"
+                      aria-pressed={active}
+                      className={`link link-hover text-left ${active ? "font-bold" : ""}`}
+                      onClick={() => onSelectPlayer(active ? "all" : player.code)}
+                    >
+                      {player.name}
+                    </button>
+                  ) : (
+                    player.name
+                  )}
+                  <span className="most-made-tucked">
+                    <span className="sr-only">Most made from </span>
+                    {zone}
+                  </span>
+                </th>
+                <MadeOf counts={player.all} />
+                <MadeOf counts={player.threes} />
+                <td className="text-right tabular-nums">{formatPercentage(player.efg)}</td>
+                <td className="most-made">{zone}</td>
               </tr>
-            </thead>
-            <tbody>
-              {players.map((player) => {
-                const active = player.code === activePlayer;
-                return (
-                  <tr key={player.code} className={active ? "bg-primary/10" : undefined}>
-                    <td>
-                      {onSelectPlayer ? (
-                        <button
-                          type="button"
-                          aria-pressed={active}
-                          className={`link text-left link-hover ${active ? "font-bold text-primary" : ""}`}
-                          onClick={() => onSelectPlayer(active ? "all" : player.code)}
-                        >
-                          {player.name}
-                        </button>
-                      ) : (
-                        player.name
-                      )}
-                    </td>
-                    <td className="text-right tabular-nums">
-                      {player.all.made}-{player.all.attempts}
-                    </td>
-                    <td className="text-right tabular-nums">{formatPercentage(fgPct(player.all))}</td>
-                    <td className="text-right tabular-nums">{player.threes.attempts === 0 ? formatMissing(null) : `${player.threes.made}-${player.threes.attempts}`}</td>
-                    <td className="text-right tabular-nums">{formatPercentage(player.efg)}</td>
-                    <td className="text-xs max-sm:hidden">{mostMadeZone(player.own)}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </Panel>
+            );
+          })}
+        </tbody>
+      </table>
+    </ScrollRegion>
   );
 }
 
-// Every player who took a shot, by team, most attempts first. A name picks that player in their team's player filter
-// (again: the whole team); `activePlayers` and `onSelectPlayer(teamIndex, code)` are per team, home first. `teamIndexes`
-// (the team page's opponents side has no table) lists the sides that get one, and `selectableTeams` the sides whose names
-// pick a player (the team page has no player filter, so its names are plain text).
-export function PlayerShooting({ shots, localTeam, roadTeam, activePlayers, onSelectPlayer, teamIndexes = [0, 1], selectableTeams = [0, 1] }) {
+// Every player who took a shot, by team, most attempts first, for the sides in `teamIndexes` (the team page's opponents have
+// no table). With `onSelectPlayer(teamIndex, code)` a name picks that player on their team's court, and again the whole team;
+// `activePlayers` holds each side's choice. The team page has no player filter, so its names are plain text.
+export function PlayerShooting({ shots, localTeam, roadTeam, activePlayers = [], onSelectPlayer = null, teamIndexes = [0, 1] }) {
   const teams = [localTeam, roadTeam];
-  const selectable = teamIndexes.some((index) => selectableTeams.includes(index));
   return (
-    <section>
-      <PanelHeader kicker="PLAYERS" title="Each player's shooting" compact />
-      <div className={`grid grid-cols-[minmax(0,1fr)] gap-4 ${teamIndexes.length > 1 ? "lg:grid-cols-2" : ""}`}>
-        {teamIndexes.map((index) => (
-          <TeamPlayers
-            key={teams[index]?.clubCode ?? index}
-            team={teams[index]}
-            shots={shots.filter((shot) => shot.clubCode === teams[index]?.clubCode)}
-            activePlayer={activePlayers[index]}
-            onSelectPlayer={selectableTeams.includes(index) ? (code) => onSelectPlayer(index, code) : null}
-          />
-        ))}
+    <div>
+      <div className={teamIndexes.length > 1 ? "team-shooting-pair" : undefined}>
+        {teamIndexes.map((index) => {
+          const team = teams[index];
+          return (
+            <Panel as="section" key={team?.clubCode ?? index} className="shot-panel">
+              <PanelHeader title="Each player's shooting" trailing={<span className="text-sm font-semibold"><SideName team={team} /></span>} />
+              <TeamPlayers
+                label={`Each player's shooting, ${teamName(team)}`}
+                shots={shots.filter((shot) => shot.clubCode === team?.clubCode)}
+                activePlayer={activePlayers[index]}
+                onSelectPlayer={onSelectPlayer ? (code) => onSelectPlayer(index, code) : null}
+              />
+            </Panel>
+          );
+        })}
       </div>
-      {selectable ? (
-        <p className="muted mt-2 text-xs">Choose a player to show only their shots on their team's court above; choose them again for the whole team.</p>
-      ) : null}
-    </section>
+      {onSelectPlayer ? <p className="muted mt-2 text-xs">Choose a name to show only that player on their team's court.</p> : null}
+    </div>
   );
 }

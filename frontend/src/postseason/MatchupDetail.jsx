@@ -86,7 +86,7 @@ export default function MatchupDetail({ slot, seasonCode, returnContext }) {
         <p className="muted mb-3 text-sm">Projected from the current standings: it changes as the regular season goes on.</p>
       ) : null}
       {games.length > 0 ? (
-        <ul ref={observe} className="flex flex-col">
+        <ul ref={observe} className="-mx-1 flex flex-col">
           {games.map((game, index) => {
             const fixture = fixtures.find(row => row.gameCode === game.gameCode);
             const local = byCode.get(game.localClubCode);
@@ -98,7 +98,7 @@ export default function MatchupDetail({ slot, seasonCode, returnContext }) {
               : "/" + seasonCode + "/compare?view=teams&teamA=" + encodeURIComponent(game.localClubCode) + "&teamB=" + encodeURIComponent(game.roadClubCode) + "&game=" + game.gameCode;
             return (
               <li key={game.gameCode} className="border-b border-base-300 last:border-0">
-                <Link to={to} className="grid grid-cols-[4.5rem_minmax(0,1fr)_auto] items-center gap-3 rounded-field px-1 py-2 hover:bg-base-200">
+                <Link to={to} className="grid grid-cols-[4.5rem_minmax(0,1fr)_auto] items-center gap-3 rounded-field px-2 py-2 hover:bg-base-200">
                   <span className="muted text-xs">
                     Game {index + 1}
                     <br />

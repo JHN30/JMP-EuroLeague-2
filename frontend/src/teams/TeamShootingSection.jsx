@@ -14,8 +14,7 @@ const FREE_THROWS_TIP =
   "Free throws come from the box scores: every game of the stage, for the team or its opponents. The period, shot and play-context filters don't apply to them";
 
 // The game page's shooting studio over a whole stage: the club's shots on the left and every opponent's shots against it on
-// the right, as one side. Both courts are always whole teams (no player filter), so they compare like with like; the
-// shared filters, the zone, quarter and play-context comparisons and the club's player table work as on the game page.
+// the right, as one side. Both courts are always whole teams (no player filter), so they compare like with like.
 export default function TeamShootingSection({ seasonCode, phaseCode, stageName, team, games, teamStatsSummaryQuery }) {
   const playedGames = games.filter(
     (game) => game.phaseCode === phaseCode && game.played && game.localScore != null && game.roadScore != null,
@@ -51,6 +50,12 @@ export default function TeamShootingSection({ seasonCode, phaseCode, stageName, 
       : { made: side.freeThrowsMade, attempted: side.freeThrowsAttempted };
   };
 
+  const freeThrowsState = {
+    status: summary ? "ready" : teamStatsSummaryQuery.isError ? "error" : "loading",
+    retrying: teamStatsSummaryQuery.isFetching,
+    retry: () => teamStatsSummaryQuery.refetch(),
+  };
+
   return (
     <ShootingStudio
       shots={sideShots}
@@ -58,10 +63,12 @@ export default function TeamShootingSection({ seasonCode, phaseCode, stageName, 
       roadTeam={OPPONENTS}
       freeThrows={freeThrows}
       freeThrowsTip={FREE_THROWS_TIP}
-      playerFilterTeams={[]}
       playerTableTeams={[0]}
       initialPresentation="zones"
-      title={`${team.abbreviatedName ?? team.name ?? team.clubCode} and its opponents, ${stageName}`}
+      title={`${team.abbreviatedName ?? team.name ?? team.clubCode} vs opponents`}
+      subtitle={stageName}
+      freeThrowsNote="Full stage"
+      freeThrowsState={freeThrowsState}
       emptyText={`No shot locations recorded in the ${stageName} yet.`}
     />
   );

@@ -206,24 +206,18 @@ export function GameShootingSkeleton() {
     <div aria-hidden="true" className="flex flex-col gap-6">
       <div>
         <SkeletonPanelHead title="w-36" />
-        <div className="skeleton mb-4 h-9 w-56" />
-        <div className="panel mb-4 grid grid-cols-2 gap-3 p-3 max-sm:hidden lg:grid-cols-3 xl:grid-cols-6">
-          {range(6).map((index) => (
-            <div key={index} className="flex flex-col gap-1.5">
-              <div className="skeleton h-3.5 w-20" />
-              <div className="skeleton h-8 w-full" />
-            </div>
-          ))}
+        <div className="flex flex-wrap gap-2">
+          <div className="skeleton h-11 w-56" />
+          <div className="skeleton h-11 w-64" />
         </div>
-        <div className="skeleton h-8 w-full sm:hidden" />
       </div>
       <div className="panel p-4">
-        <div className="skeleton mb-4 h-7 w-80 max-w-full" />
-        <div className="grid gap-4 lg:grid-cols-2">
-          <PanelBlockSkeleton className="h-[41.5rem] max-sm:h-[28rem]" />
-          <PanelBlockSkeleton className="h-[41.5rem] max-sm:h-[28rem]" />
+        <div className="skeleton mx-auto mb-4 h-4 w-64" />
+        <div className="grid gap-6 md:grid-cols-2 md:gap-8">
+          {range(2).map((index) => (
+            <div key={index} className="skeleton mx-auto h-[calc(100svh-10rem)] max-h-[44rem] w-full max-w-xl max-md:h-[30rem]" />
+          ))}
         </div>
-        <div className="skeleton mx-auto mt-4 h-4 w-64" />
       </div>
       <div className="panel p-4">
         <SkeletonPanelHead title="w-36" />

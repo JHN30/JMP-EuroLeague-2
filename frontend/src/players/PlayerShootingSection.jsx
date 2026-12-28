@@ -143,12 +143,12 @@ export default function PlayerShootingSection({ seasonCode, phaseCode, phaseName
         shots={sideShots}
         localTeam={playerSide}
         roadTeam={otherSide}
-        playerFilterTeams={[]}
-        playerTableTeams={[]}
         countScale={[1 / playedGames.length, 1 / Math.max(1, otherGames)]}
         initialPresentation="zones"
-        sideHeadings={[null, <ShotRivalPicker key="picker" label={`Compare with a ${label}`} options={options} value={selectedKey} onChange={setChoice} />]}
-        title={`${name} against ${rival ? otherName : `every ${label}`}${phaseName ? `, ${phaseName}` : ""}`}
+        playerTableTeams={[]}
+        sidePickers={[null, <ShotRivalPicker key="picker" label={`Compare with a ${label}`} options={options} value={selectedKey} onChange={setChoice} />]}
+        title={`${name} against ${rival ? otherName : `every ${label}`}`}
+        subtitle={phaseName}
         emptyText="No shot locations recorded in this phase yet."
       />
       <p className="muted mt-3 text-xs">

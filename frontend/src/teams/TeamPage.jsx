@@ -1,3 +1,5 @@
+import "./teamProfile.css";
+import { FixtureRound, FixtureTime } from "./FixtureMeta";
 import { useProfileSection } from "../lib/useProfileTabs";
 import { useQuery } from "@tanstack/react-query";
 import { m } from "motion/react";
@@ -21,17 +23,15 @@ import EmptyText from "../lib/EmptyText";
 import CompetitionContext from "../lib/CompetitionContext";
 import { formatDateTime, formatPerGame, formatSeasonLabel } from "../lib/format";
 import HomeAwayIcon from "../lib/HomeAwayIcon";
-import { barFill, cardHover, listContainer, listItem } from "../lib/motion";
+import { listContainer, listItem } from "../lib/motion";
 import Panel from "../lib/Panel";
-import PageHeader from "../lib/PageHeader";
+import PlayerPortrait from "../lib/PlayerPortrait";
 import { displayName, readableName } from "../lib/playerName";
-import { codeFromSegment, teamPath, useCanonicalPath, playerPath } from "../lib/pagePaths";
+import { codeFromSegment, teamPath, useCanonicalPath, playerPath, gamePath } from "../lib/pagePaths";
 import PanelHeader from "../lib/PanelHeader";
-import RevealImage from "../lib/RevealImage";
 import ShortLabel from "../lib/ShortLabel";
 import { TabPanel, TabStrip } from "../lib/TabStrip";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
-import { useMediaQuery } from "../lib/useMediaQuery";
 import { usePhaseParam } from "../lib/usePhaseParam";
 import { useSeasonFormat } from "../lib/useSeasonFormat";
 import { cityName } from "./cityName";
@@ -48,7 +48,6 @@ import { fetchTeamRosterStats } from "./teamRosterStats";
 import TeamPageSkeleton, { SnapshotSkeleton, TeamLeadersSkeleton, TeamOverviewSkeleton } from "./TeamPageSkeleton";
 import { groupLabel, isGroupedTable } from "../standings/standingsGroups";
 import { advancedScopeForPhase, ordinal } from "./teamLeague";
-import { PORTRAIT_WIDTH, sizedImageUrl } from "../lib/imageSize";
 import ResultBadge from "../lib/ResultBadge";
 import Crest from "../lib/Crest";
 import { toNumber } from "../lib/number";
@@ -115,65 +114,46 @@ function ClubFacts({ club, countryCode }) {
   );
 }
 
-function NextGameChip({ seasonCode, nextGame, clubCode, active }) {
-  const { observe, ...list } = useFixtureList(seasonCode, active ? [nextGame] : [], "team-chip");
-  const fixture = useCompactScore(nextGame, seasonCode, list, clubCode);
-  const Control = fixture.eligible || fixture.official ? Link : "div";
+function NextGameChip({ seasonCode, nextGame, clubCode }) {
   const { team, home } = opponent(nextGame, clubCode);
   return (
-    <div ref={observe} className="next-chip ml-auto text-right max-sm:ml-0 max-sm:w-full max-sm:border-t max-sm:border-base-300 max-sm:pt-3 max-sm:text-center">
-      <Control {...(Control === Link ? fixture.link : {})} className="block rounded-field">
-        <span className="tag eyebrow block">{fixture.status ? "Game" : "Next game"}</span>
+    <div className="next-chip ml-auto text-right max-sm:ml-0 max-sm:w-full max-sm:border-t max-sm:border-base-300 max-sm:pt-3 max-sm:text-center">
+      <Link to={gamePath(seasonCode, nextGame)} className="block rounded-field">
+        <span className="tag eyebrow block">Next game</span>
         <span className="val flex items-center justify-end gap-1.5 font-semibold max-sm:justify-center">
           <HomeAwayIcon home={home} className="h-4 w-4 text-base-content/60" />
           <span>
             {home ? "vs" : "@"} <OpponentName team={team} />
           </span>
         </span>
-        <FixtureScore fixture={fixture} club={clubCode}>
-          <span className="sub muted block text-sm">{formatDateTime(fixture.tip)}</span>
-        </FixtureScore>
-      </Control>
+        <span className="sub muted block text-sm">{formatDateTime(nextGame.scheduledAt)}</span>
+      </Link>
     </div>
   );
 }
 
-const FORM_LIST_LIMIT = 5;
-const UPCOMING_LIMIT = 5;
-// From xl form, fixtures and the comparison share one row, so the two lists show a few more games to match its height.
+const LIST_LIMIT = 5;
+// Wider screens show more of the schedule.
 const WIDE_LIST_LIMIT = 8;
 const WIDE_ONLY_CLASS = "max-xl:hidden";
 
-function gameRoundLabel(game) {
-  return game.roundName ?? (game.roundNumber ? `Round ${game.roundNumber}` : game.phaseName);
-}
-
-// One compact line that opens the game: round, opponent, then whatever ends the line (a result or a tip-off time). Below sm the
-// opponent has the first line with the round under it, and the result or date takes the right-hand end of both.
 function GameLinkRow({ seasonCode, game, clubCode, className = "", children, scores }) {
   const fixture = useCompactScore(game, seasonCode, scores, clubCode);
   const { team, home } = opponent(game, clubCode);
   return (
-    // Rows grow a little to fill a stretched panel, never past 3.5rem.
-    <li className={`flex flex-1 lg:max-h-14 ${className}`}>
-      <Link
-        {...fixture.link}
-        className="flex w-full items-center gap-3 rounded-field border border-base-300 bg-base-200 px-3 py-2 text-sm transition-colors lg:py-1.5 hover:border-primary max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:gap-y-0.5"
-      >
-        <span className="micro-label w-16 flex-none truncate max-sm:col-start-1 max-sm:row-start-2 max-sm:w-auto">
-          {gameRoundLabel(game)}
-        </span>
-        <span className="flex min-w-0 flex-1 items-center gap-1.5 font-semibold max-sm:col-start-1 max-sm:row-start-1">
-          <HomeAwayIcon home={home} className="h-4 w-4 text-base-content/60" />
-          <span className="truncate">
-            {home ? "vs" : "@"} <OpponentName team={team} />
-          </span>
+    <li className={className}>
+      <Link {...fixture.link} className="profile-fixture flex items-center rounded-field text-sm transition-colors hover:bg-base-200">
+        <FixtureRound game={game} />
+        {game.played && game.scheduledAt && <span className="sr-only">{formatDateTime(game.scheduledAt)}</span>}
+        <span className="fixture-opponent flex min-w-0 flex-1 items-center gap-1.5 font-semibold">
+          <HomeAwayIcon home={home} className="h-4 w-4 shrink-0 text-base-content/60" />
+          <span className="wrap-anywhere">{home ? "vs" : "@"} <OpponentName team={team} /></span>
         </span>
         {children || scores ? (
-          <span className="contents max-sm:col-start-2 max-sm:row-span-2 max-sm:row-start-1 max-sm:flex max-sm:items-center max-sm:gap-3">
+          <span className="contents">
             {scores ? (
               <FixtureScore fixture={fixture} club={clubCode}>
-                <span className="muted flex-none text-xs tabular-nums sm:text-sm">{formatDateTime(fixture.tip)}</span>
+                <FixtureTime tip={fixture.tip} />
               </FixtureScore>
             ) : children}
           </span>
@@ -185,18 +165,18 @@ function GameLinkRow({ seasonCode, game, clubCode, className = "", children, sco
 
 function RecentFormList({ seasonCode, games, clubCode }) {
   const recent = games
-    .filter((game) => game.played)
+    .filter((game) => game.played && game.status !== "cancelled")
     .slice()
     .reverse()
     .slice(0, WIDE_LIST_LIMIT);
 
   return (
     <Panel as="section" className="flex flex-col p-4">
-      <PanelHeader compact kicker="FORM" title="Recent form" />
+      <PanelHeader compact title="Recent form" trailing={<span className="muted text-xs">All stages</span>} />
       {recent.length === 0 ? (
         <EmptyText>No played games yet.</EmptyText>
       ) : (
-        <ul className="flex flex-1 flex-col gap-2">
+        <ul className="profile-list flex flex-1 flex-col divide-y divide-base-300">
           {recent.map((game, index) => {
             const { home } = opponent(game, clubCode);
             const hasScores = game.localScore != null && game.roadScore != null;
@@ -209,14 +189,14 @@ function RecentFormList({ seasonCode, games, clubCode }) {
                 seasonCode={seasonCode}
                 game={game}
                 clubCode={clubCode}
-                className={index >= FORM_LIST_LIMIT ? WIDE_ONLY_CLASS : ""}
+                className={index >= LIST_LIMIT ? WIDE_ONLY_CLASS : ""}
               >
                 {hasScores ? (
                   <>
-                    <span className={`micro-label w-8 flex-none ${won ? "text-success" : "text-error"}`}>
+                    <span className={`micro-label flex-none ${won ? "text-success" : "text-error"}`}>
                       {won ? "Win" : "Loss"}
                     </span>
-                    <span className="w-14 flex-none text-right font-semibold tabular-nums">
+                    <span className="fixture-result">
                       {clubScore}-{opponentScore}
                     </span>
                   </>
@@ -238,7 +218,7 @@ function UpcomingGamesList({ seasonCode, schedule, clubCode }) {
     if (!schedule.failed) return null;
     return (
       <Panel as="section" className="flex flex-col p-4">
-        <PanelHeader compact kicker="FIXTURES" title="Upcoming games" />
+        <PanelHeader compact title="Upcoming games" />
         <AsyncState status="error" message="Could not load the upcoming games." onRetry={schedule.retry} />
       </Panel>
     );
@@ -247,15 +227,15 @@ function UpcomingGamesList({ seasonCode, schedule, clubCode }) {
 
   return (
     <Panel as="section" className="flex flex-col p-4">
-      <PanelHeader compact kicker="FIXTURES" title="Upcoming games" />
-      <ul ref={observe} className="flex flex-1 flex-col gap-2">
+      <PanelHeader compact title="Upcoming games" trailing={<span className="muted text-xs">All stages</span>} />
+      <ul ref={observe} className="profile-list flex flex-1 flex-col divide-y divide-base-300">
         {upcoming.map((game, index) => (
           <GameLinkRow
             key={game.gameCode}
             seasonCode={seasonCode}
             game={game}
             clubCode={clubCode}
-            className={index >= UPCOMING_LIMIT ? WIDE_ONLY_CLASS : ""}
+            className={index >= LIST_LIMIT ? WIDE_ONLY_CLASS : ""}
             scores={scores}
           />
         ))}
@@ -264,74 +244,69 @@ function UpcomingGamesList({ seasonCode, schedule, clubCode }) {
   );
 }
 
-function currentStreak(phaseGames, clubCode) {
-  const played = phaseGames
-    .filter((game) => game.played && game.localScore != null && game.roadScore != null)
-    .slice()
-    .sort((a, b) => new Date(b.scheduledAt) - new Date(a.scheduledAt));
-  if (played.length === 0) return null;
+function StageForm({ games, clubCode, openGames }) {
+  const results = games.map((game) => gameResult(game, clubCode)).filter(Boolean).reverse();
+  if (!results.length) return null;
+  const last = results[0];
+  const end = results.findIndex((result) => result !== last);
+  const form = results.slice(0, 5).reverse();
 
-  const wonGame = (game) => {
-    const { home } = opponent(game, clubCode);
-    return home ? game.localScore > game.roadScore : game.roadScore > game.localScore;
-  };
-
-  const first = wonGame(played[0]);
-  let count = 0;
-  for (const game of played) {
-    if (wonGame(game) !== first) break;
-    count += 1;
-  }
-  return { won: first, count };
-}
-
-const FORM_PILL_COUNT = 5;
-
-// A horizontal bar filled to `share` (0-1) from the left, drawn with the shared bar-fill motion.
-function ShareBar({ share, fillClass, trackClass }) {
   return (
-    <div aria-hidden="true" className={`h-2.5 w-full overflow-hidden rounded-full ${trackClass}`}>
-      <m.div
-        className={`h-full origin-left rounded-full ${fillClass}`}
-        style={{ width: `${Math.min(100, Math.max(0, share * 100))}%` }}
-        {...barFill}
-      />
+    <div className="flex flex-wrap items-center justify-between gap-2 max-md:w-full md:flex-col md:items-end">
+      <div className="flex items-center gap-2">
+        <span className="muted text-sm">Last {form.length}</span>
+        <ResultBadge won={last === "win"} count={end < 0 ? results.length : end}> streak</ResultBadge>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="form-track" role="img" aria-label={`Last results, oldest first: ${form.join(", ")}`}>
+          {form.map((result, index) => <ResultBadge key={index} won={result === "win"} className="w-6" />)}
+        </span>
+        <button type="button" className="panel-link min-h-11 sm:hidden" onClick={openGames}>Games <span aria-hidden="true">→</span></button>
+      </div>
     </div>
   );
 }
 
 function SnapshotFact({ label, value, className = "" }) {
   return (
-    <div className={`flex flex-col ${className}`}>
-      <span className="micro-label">{label}</span>
-      <span className="font-semibold tabular-nums">{value}</span>
+    <div className="min-w-0">
+      <span className="muted block text-sm font-semibold">{label}</span>
+      <span className={`stat-value text-2xl lg:text-3xl ${className}`}>{value}</span>
     </div>
   );
 }
 
-// The phase at a glance in one panel: the record as a win/loss bar with the last results and streak, points for and
-// against as paired bars, and the remaining facts in a single row.
+// A knockout stage can have published results without a standings table.
+// Walkovers count for the record. Never use awarded scores for scoring averages.
+function recordFromGames(games, clubCode) {
+  const played = games.filter((game) => game.played && game.status !== "cancelled");
+  if (!played.length) return null;
+  let gamesWon = 0;
+  for (const game of played) {
+    const home = game.localTeam?.clubCode;
+    const away = game.roadTeam?.clubCode;
+    if (!home || !away || home === away || (home !== clubCode && away !== clubCode)) return null;
+    if (!Number.isFinite(game.localScore) || !Number.isFinite(game.roadScore) || game.localScore === game.roadScore) return null;
+    if (gameResult(game, clubCode) === "win") gamesWon++;
+  }
+  return { gamesPlayed: played.length, gamesWon, gamesLost: played.length - gamesWon };
+}
+
 function TeamSnapshot({ standingsQuery, teamStatsQuery, clubCode, phaseGames, phaseUpcoming, stageName }) {
   if (standingsQuery.isPending) return <AsyncState status="loading" label="Loading the record" skeleton={<SnapshotSkeleton />} />;
   if (standingsQuery.isError) {
     return <AsyncState status="error" message="Could not load the record." onRetry={() => standingsQuery.refetch()} />;
   }
   const entry = standingsQuery.data.standings.find((row) => row.clubCode === clubCode);
-  const basic = entry?.basic;
+  const basic = entry?.basic?.gamesPlayed ? entry.basic : recordFromGames(phaseGames, clubCode);
   // Grouped tables repeat positions, so the club's place is stated within its own group.
   const grouped = isGroupedTable(standingsQuery.data.standings);
   if (!basic || !basic.gamesPlayed) {
-    return <EmptyText>{`No record yet for the ${stageName}.`}</EmptyText>;
+    return <EmptyText>{phaseGames.some((game) => game.played)
+      ? `Record unavailable for the ${stageName}.`
+      : `No record yet for the ${stageName}.`}</EmptyText>;
   }
 
-  const gp = basic.gamesPlayed;
-  const winShare = (basic.gamesWon ?? 0) / gp;
-  const streak = currentStreak(phaseGames, clubCode);
-  const form = phaseGames
-    .filter((game) => game.played && game.localScore != null && game.roadScore != null)
-    .sort((a, b) => new Date(a.scheduledAt) - new Date(b.scheduledAt))
-    .slice(-FORM_PILL_COUNT)
-    .map((game) => gameResult(game, clubCode));
   // Only games still to be played count; while that is unknown the figure is too, not zero.
   const gamesRemaining = phaseUpcoming ? phaseUpcoming.length : "-";
 
@@ -342,182 +317,205 @@ function TeamSnapshot({ standingsQuery, teamStatsQuery, clubCode, phaseGames, ph
   const pointsFor = totalsGames && totals.own?.points != null ? Number(totals.own.points) / totalsGames : null;
   const pointsAgainst = totalsGames && totals.opponent?.points != null ? Number(totals.opponent.points) / totalsGames : null;
   const diff = pointsFor != null && pointsAgainst != null ? pointsFor - pointsAgainst : null;
-  const scale = Math.max(pointsFor ?? 0, pointsAgainst ?? 0) || 1;
-  const diffText = diff == null ? "-" : `${diff > 0 ? "+" : ""}${formatPerGame(diff)}`;
+  const diffText = diff == null ? null : `${diff > 0 ? "+" : ""}${formatPerGame(diff)}`;
 
   return (
-    <Panel as="section" aria-label="Phase snapshot" className="p-4 sm:p-5 lg:grid lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center lg:gap-8">
-      <div className="grid gap-6 lg:grid-cols-2 lg:gap-8">
-        <div>
-          <div className="mb-2 flex items-end justify-between gap-3">
-            <div className="flex items-baseline gap-3">
-              <span className="stat-value text-3xl sm:text-4xl">
-                {basic.gamesWon ?? "-"}-{basic.gamesLost ?? "-"}
-              </span>
-              <span className="muted text-sm">{basic.winPercentage != null ? `${basic.winPercentage}% wins` : "Record"}</span>
-            </div>
-            {streak ? (
-              <ResultBadge won={streak.won} count={streak.count}>
-                {" streak"}
-              </ResultBadge>
-            ) : null}
-          </div>
-          <ShareBar share={winShare} fillClass="bg-success" trackClass="bg-error/25" />
-          <div className="mt-3 flex items-center gap-3">
-            <span className="micro-label">Last {form.length}</span>
-            <span className="form-track" role="img" aria-label={`Last results, oldest first: ${form.map((r) => (r === "win" ? "win" : "loss")).join(", ")}`}>
-              {form.map((result, index) => (
-                <ResultBadge key={index} won={result === "win"} className="w-6" />
-              ))}
-            </span>
-          </div>
-        </div>
-
-        <div>
-          <div className="mb-2 flex items-baseline justify-between gap-3">
-            <span className="micro-label">Points per game</span>
-            <span className={`stat-badge ${diff == null ? "stat-badge-neutral" : diff >= 0 ? "stat-badge-positive" : "stat-badge-negative"}`}>
-              {diffText} diff
-            </span>
-          </div>
-          <div className="flex flex-col gap-2">
-            <div className="grid grid-cols-[4.5rem_1fr_3rem] items-center gap-3 text-sm">
-              <span className="muted">Scored</span>
-              <ShareBar share={(pointsFor ?? 0) / scale} fillClass="bg-primary" trackClass="bg-base-300" />
-              <span className="text-right font-semibold tabular-nums">{formatPerGame(pointsFor)}</span>
-            </div>
-            <div className="grid grid-cols-[4.5rem_1fr_3rem] items-center gap-3 text-sm">
-              <span className="muted">Allowed</span>
-              <ShareBar share={(pointsAgainst ?? 0) / scale} fillClass="bg-base-content/50" trackClass="bg-base-300" />
-              <span className="text-right font-semibold tabular-nums">{formatPerGame(pointsAgainst)}</span>
-            </div>
-          </div>
-        </div>
+    <section aria-label="Phase snapshot">
+      <div className="profile-facts">
+        {basic.position != null && (
+          <SnapshotFact
+            label={grouped ? "Group" : "Standing"}
+            value={grouped ? `${ordinal(basic.position)} in ${groupLabel(entry.groupName)}` : ordinal(basic.position)}
+          />
+        )}
+        <SnapshotFact label="Record" value={`${basic.gamesWon ?? "-"}-${basic.gamesLost ?? "-"}`} />
+        {basic.homeRecord != null && <SnapshotFact label="Home" value={basic.homeRecord} />}
+        {basic.awayRecord != null && <SnapshotFact label="Away" value={basic.awayRecord} />}
+        {teamStatsQuery.isPending ? (
+          <div className="col-span-full"><AsyncState status="loading" label="Loading points per game" inline /></div>
+        ) : teamStatsQuery.isError ? (
+          <div className="col-span-full"><AsyncState status="error" compact message="Could not load scoring averages." onRetry={() => teamStatsQuery.refetch()} /></div>
+        ) : pointsFor == null && pointsAgainst == null ? (
+          <div className="col-span-full"><EmptyText>Scoring averages unavailable.</EmptyText></div>
+        ) : (
+          <>
+            <SnapshotFact label="Scored" value={formatPerGame(pointsFor)} />
+            <SnapshotFact label="Allowed" value={formatPerGame(pointsAgainst)} />
+            {diff != null && <SnapshotFact label="Margin" value={diffText} className={diff > 0 ? "text-success" : diff < 0 ? "text-error" : ""} />}
+          </>
+        )}
+        {basic.winPercentage != null && <SnapshotFact label="Win %" value={`${basic.winPercentage}%`} />}
       </div>
-
-      <div className="mt-5 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-base-300 pt-4 sm:flex sm:flex-wrap sm:gap-x-8 lg:mt-0 lg:grid lg:grid-cols-3 lg:content-center lg:gap-x-6 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-6">
-        <SnapshotFact
-          className="max-sm:col-span-2"
-          label={grouped ? "Group position" : "League position"}
-          value={basic.position != null ? (grouped ? `${ordinal(basic.position)} in ${groupLabel(entry.groupName)}` : `${ordinal(basic.position)} of ${standingsQuery.data.standings.length}`) : "-"}
-        />
-        <SnapshotFact label="Home" value={basic.homeRecord ?? "-"} />
-        <SnapshotFact label="Away" value={basic.awayRecord ?? "-"} />
-        <SnapshotFact label="Played" value={gp} />
-        <SnapshotFact label="Remaining" value={gamesRemaining} />
+      <div className="muted mt-3 flex flex-wrap items-center gap-x-4 text-sm">
+        <span><span>Played</span> <span>{basic.gamesPlayed}</span></span>
+        <span><span>Remaining</span> <span>{gamesRemaining}</span></span>
+        <span className="sm:ml-auto">Scoring per game</span>
       </div>
-    </Panel>
+    </section>
   );
 }
 
 const LEADER_CATEGORIES = [
-  { key: "pointsScored", label: "Points per game" },
-  { key: "totalRebounds", label: "Rebounds per game" },
-  { key: "assists", label: "Assists per game" },
-  { key: "pir", label: "PIR per game" },
+  { key: "pointsScored", short: "PTS", label: "Points" },
+  { key: "totalRebounds", short: "REB", label: "Rebounds" },
+  { key: "assists", short: "AST", label: "Assists" },
+  { key: "pir", short: "PIR", label: "Performance index rating" },
 ];
 
-function TeamLeaders({ seasonCode, rosterStatsQuery, stageName }) {
-  // Below sm the four cards are one swipe row, so the row is a stop for keyboard users like Home's leader row.
-  const isSwipeRow = useMediaQuery("not (min-width: 40rem)");
+function TeamLeaders({ seasonCode, rosterStatsQuery, stageName, openRoster }) {
   if (rosterStatsQuery.isPending) return <AsyncState status="loading" label="Loading team leaders" skeleton={<TeamLeadersSkeleton />} />;
   if (rosterStatsQuery.isError) {
     return <AsyncState status="error" message="Could not load team leaders." onRetry={() => rosterStatsQuery.refetch()} />;
   }
-  // A team's leaders are among players who meet the league's minimum games, not someone with two big games.
-  const players = [...(rosterStatsQuery.data?.values() ?? [])].filter((player) => player.qualified !== false);
-  if (players.length === 0) {
-    return <EmptyText>{`No statistics recorded yet for the ${stageName}.`}</EmptyText>;
-  }
+
+  // Compute highs before grouping so shared first places survive and missing values never win.
+  const players = [...rosterStatsQuery.data.values()]
+    .filter((player) => player.qualified !== false)
+    .map((player) => ({
+      player,
+      values: LEADER_CATEGORIES.map(({ key }) => toNumber(player.traditional?.[key])),
+    }));
+  const highs = LEADER_CATEGORIES.map((_, i) => Math.max(...players.map(({ values }) => values[i] ?? -Infinity)));
+  const leaders = players
+    .map(({ player, values }) => ({ player, values, wins: values.filter((value, i) => value === highs[i]).length }))
+    .filter(({ wins }) => wins > 0)
+    .sort((a, b) => b.wins - a.wins);
 
   return (
-    <m.div
-      className="team-leaders-grid grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4"
-      role="group"
-      aria-label="Team leaders"
-      tabIndex={isSwipeRow ? 0 : undefined}
-      variants={listContainer}
-      initial="hidden"
-      animate="show"
-    >
-      {LEADER_CATEGORIES.map((category) => {
-        const ranked = players
-          .map((player) => ({ player, value: toNumber(player.traditional?.[category.key]) }))
-          .filter((row) => row.value != null)
-          .sort((a, b) => b.value - a.value);
-        const leader = ranked[0];
-        if (!leader) {
-          return (
-            <div key={category.key} className="kpi-chip">
-              <div className="kpi-chip-body">
-                <span className="label">{category.label}</span>
-                <span className="muted">-</span>
-              </div>
-            </div>
-          );
-        }
-        return (
-          <MotionLink
-            key={category.key}
-            to={playerPath(seasonCode, leader.player.personKey, leader.player.playerName)}
-            className="kpi-chip kpi-chip-link"
-            variants={listItem}
-            {...cardHover}
-          >
-            <div className="kpi-chip-body">
-              <span className="label">{category.label}</span>
-              <span className="name">{displayName(leader.player.playerName ?? leader.player.personKey)}</span>
-              <span className="value">{formatPerGame(leader.value)}</span>
-            </div>
-            {leader.player.playerImageUrl ? (
-              <RevealImage src={sizedImageUrl(leader.player.playerImageUrl, PORTRAIT_WIDTH)} effect="wipe" className="kpi-chip-image" />
-            ) : null}
-          </MotionLink>
-        );
-      })}
-    </m.div>
+    <Panel as="section" className="flex min-w-0 flex-col p-4">
+      <PanelHeader compact title="Team leaders" trailing={
+        <button type="button" className="panel-link min-h-8 text-primary" onClick={openRoster}>Roster <span aria-hidden="true">→</span></button>
+      } />
+      {!leaders.length ? (
+        <EmptyText>{`No qualified leaders yet for the ${stageName}.`}</EmptyText>
+      ) : (
+        <>
+          <m.div role="group" aria-label="Team leaders" className="flex flex-1 flex-col divide-y divide-base-300"
+            variants={listContainer} initial="hidden" animate="show">
+            {leaders.map(({ player, values }) => {
+              const games = toNumber(player.traditional.gamesPlayed);
+              return (
+                <MotionLink
+                  key={player.personKey}
+                  to={playerPath(seasonCode, player.personKey, player.playerName)}
+                  variants={listItem}
+                  className="profile-leader group flex-1 rounded-field transition-colors hover:bg-base-200"
+                >
+                  <div className="flex items-center gap-3">
+                    <PlayerPortrait imageUrl={player.playerImageUrl} className="size-14 rounded-full lg:size-18" sizes="72px" />
+                    <div className="min-w-0 wrap-anywhere">
+                      <strong className="block text-lg leading-tight">{displayName(player.playerName ?? player.personKey)}</strong>
+                      <span className="muted text-sm">
+                        {[player.positionName, games != null && `${games} ${games === 1 ? "game" : "games"}`].filter(Boolean).join(" · ")}
+                      </span>
+                    </div>
+                    <span aria-hidden="true" className="muted ml-auto text-xl group-hover:text-primary">›</span>
+                  </div>
+                  <div className="grid grid-cols-4 text-center">
+                    {LEADER_CATEGORIES.map(({ key, short, label }, i) => (
+                      <span key={key} className={values[i] === highs[i] ? "text-primary" : ""}>
+                        <span className="muted block text-xs font-bold" title={label}>{short}</span>
+                        <span className="stat-value block text-2xl lg:text-3xl">{values[i] == null ? "—" : formatPerGame(values[i])}</span>
+                        {values[i] === highs[i] && <span className="block text-xs font-bold">1st<span className="sr-only"> on team</span></span>}
+                      </span>
+                    ))}
+                  </div>
+                </MotionLink>
+              );
+            })}
+          </m.div>
+          <p className="muted border-t border-base-300 pt-3 text-sm">Per game · Qualified players · {stageName}</p>
+        </>
+      )}
+    </Panel>
   );
 }
 
-function OverviewSection({ seasonCode, clubCode, team, phaseCode, stageName, standingsQuery, teamStatsQuery, rosterStatsQuery, games, schedule }) {
+function FeaturedGame({ game, clubCode, seasonCode, next = false }) {
+  const { observe, ...list } = useFixtureList(seasonCode, next ? [game] : [], "team-chip");
+  const fixture = useCompactScore(game, seasonCode, next ? list : null, clubCode);
+  const { team, home } = opponent(game, clubCode);
+  const result = gameResult(game, clubCode);
+  return (
+    <div ref={observe} className={next ? "next-chip" : undefined}>
+      <Link {...fixture.link} className="profile-highlight flex h-full items-center gap-3 rounded-box border border-base-300 bg-base-100 p-3 transition-colors hover:border-primary sm:p-4">
+        <div className="min-w-0 flex-1">
+          <div className="muted mb-1 text-sm font-semibold">
+            {next ? (fixture.status ? "Game" : "Next game") : "Last result"} · <FixtureRound game={game} />
+          </div>
+          <div className="flex items-center gap-2 font-bold sm:text-lg">
+            <Crest url={team?.crestUrl} className="size-8 flex-none sm:size-10" animate={false} />
+            <span className="wrap-anywhere">{home ? "vs" : "@"} {teamLabel(team)}</span>
+          </div>
+        </div>
+        {next ? (
+          <FixtureScore fixture={fixture} club={clubCode}>
+            <FixtureTime tip={fixture.tip} />
+          </FixtureScore>
+        ) : (
+          <div className="text-right">
+            {game.scheduledAt && <time className="muted text-sm" dateTime={game.scheduledAt}>{new Date(game.scheduledAt).toLocaleDateString(undefined, { day: "numeric", month: "short" })}</time>}
+            {result && (
+              <div className="flex items-center justify-end gap-2">
+                <ResultBadge won={result === "win"} />
+                <strong className="stat-value whitespace-nowrap text-2xl sm:text-3xl">
+                  {home ? game.localScore : game.roadScore}–{home ? game.roadScore : game.localScore}
+                </strong>
+              </div>
+            )}
+          </div>
+        )}
+        <span className="muted hidden text-xl sm:block" aria-hidden="true">›</span>
+      </Link>
+    </div>
+  );
+}
+
+function OverviewSection({ setSection, phaseGames, seasonCode, clubCode, team, phaseCode, stageName, standingsQuery, teamStatsQuery, rosterStatsQuery, games, schedule }) {
   const nextGame = schedule.upcoming?.[0] ?? null;
   const nextOpponent = nextGame ? opponent(nextGame, clubCode).team : null;
-  const phaseGames = games.filter((game) => game.phaseCode === phaseCode);
   const phaseUpcoming = schedule.upcoming?.filter((game) => game.phaseCode === phaseCode);
 
   // One league-wide fetch feeds both the league profile and the quick comparison.
   const scope = advancedScopeForPhase(phaseCode);
+  const rankingScope = scope === "PS" ? "Postseason" : stageName;
   const advancedQuery = useQuery({
     queryKey: ["advanced-standings-team-overview", seasonCode, scope],
     queryFn: () => getAdvancedStandings(seasonCode, { scope }),
     enabled: scope !== null,
   });
 
+  const lastGame = games.findLast((game) => game.played && game.status !== "cancelled");
   return (
-    <div className="flex flex-col gap-6 lg:gap-4">
+    <div className="flex flex-col gap-4">
       <TeamSnapshot standingsQuery={standingsQuery} teamStatsQuery={teamStatsQuery} clubCode={clubCode} phaseGames={phaseGames} phaseUpcoming={phaseUpcoming} stageName={stageName} />
       <ForfeitStatsNote seasonCode={seasonCode} phaseCode={phaseCode} clubCodes={[clubCode]} />
-      <TeamLeaders seasonCode={seasonCode} rosterStatsQuery={rosterStatsQuery} stageName={stageName} />
-      <TeamLeagueProfile advancedQuery={advancedQuery} clubCode={clubCode} team={team} stageName={stageName} />
-      {/* Form and fixtures stacked beside the comparison from lg, and the three side by side from xl; the panels in the row share
-          one height. */}
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-2 lg:gap-4 xl:grid-cols-3">
-        {/* At lg the two stacked panels grow evenly when the comparison beside them is the taller. */}
-        <div className="flex flex-col gap-6 lg:gap-4 lg:*:flex-1 xl:contents">
-          <RecentFormList seasonCode={seasonCode} games={games} clubCode={clubCode} />
-          <UpcomingGamesList seasonCode={seasonCode} schedule={schedule} clubCode={clubCode} />
+      {(lastGame || nextGame) && (
+        <div className="profile-panels grid gap-3 md:grid-cols-2 lg:gap-4">
+          {lastGame && <FeaturedGame game={lastGame} seasonCode={seasonCode} clubCode={clubCode} />}
+          {nextGame && <FeaturedGame next game={nextGame} seasonCode={seasonCode} clubCode={clubCode} />}
         </div>
-        <TeamQuickCompare
-          seasonCode={seasonCode}
-          clubCode={clubCode}
-          team={team}
-          nextOpponent={nextOpponent}
-          nextOpponentPending={!schedule.upcoming && !schedule.failed}
-          standingsQuery={standingsQuery}
-          advancedQuery={advancedQuery}
-          stageName={stageName}
-        />
+      )}
+      <div className="profile-panels grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(22rem,1fr)]">
+        <TeamLeaders seasonCode={seasonCode} rosterStatsQuery={rosterStatsQuery} stageName={stageName} openRoster={() => setSection("roster")} />
+        {scope && (
+          <TeamQuickCompare
+            seasonCode={seasonCode}
+            clubCode={clubCode}
+            team={team}
+            nextOpponent={nextOpponent}
+            nextOpponentPending={!schedule.upcoming && !schedule.failed}
+            standingsQuery={standingsQuery}
+            advancedQuery={advancedQuery}
+            stageName={rankingScope}
+          />
+        )}
       </div>
+      <div className="profile-panels grid gap-4 md:grid-cols-2">
+        <RecentFormList seasonCode={seasonCode} games={games} clubCode={clubCode} />
+        <UpcomingGamesList seasonCode={seasonCode} schedule={schedule} clubCode={clubCode} />
+      </div>
+      {scope && <TeamLeagueProfile advancedQuery={advancedQuery} clubCode={clubCode} team={team} stageName={rankingScope} />}
     </div>
   );
 }
@@ -570,6 +568,7 @@ export default function TeamPage() {
   const phasesQuery = useQuery({
     queryKey: ["phases", seasonCode],
     queryFn: () => getPhases(seasonCode),
+    retry: false,
     enabled: teamQuery.isSuccess,
   });
   const phases = phasesQuery.data?.phases ?? [];
@@ -584,7 +583,7 @@ export default function TeamPage() {
   const rosterQuery = useQuery({
     queryKey: ["team-roster", seasonCode, clubCode],
     queryFn: () => getTeamRoster(seasonCode, clubCode, { limit: ROSTER_LIMIT }),
-    enabled: teamQuery.isSuccess,
+    enabled: teamQuery.isSuccess && section === "roster",
   });
 
   const coachesQuery = useQuery({
@@ -598,7 +597,7 @@ export default function TeamPage() {
   const rosterStatsQuery = useQuery({
     queryKey: ["team-roster-stats", seasonCode, rosterStatsPhase, clubCode],
     queryFn: () => fetchTeamRosterStats(seasonCode, rosterStatsPhase, clubCode),
-    enabled: teamQuery.isSuccess && Boolean(phaseCode) && (section === "roster" || section === "overview"),
+    enabled: teamQuery.isSuccess && (section === "roster" || (section === "overview" && Boolean(phaseCode))),
   });
 
   const gamesQuery = useQuery({
@@ -610,6 +609,7 @@ export default function TeamPage() {
   const teamStatsSummaryQuery = useQuery({
     queryKey: ["team-stats-summary", seasonCode, clubCode, phaseCode],
     queryFn: () => getTeamStatsSummary(seasonCode, clubCode, phaseCode),
+    retry: false,
     enabled: teamQuery.isSuccess && Boolean(phaseCode) && (section === "statistics" || section === "overview" || section === "shooting"),
   });
 
@@ -642,6 +642,8 @@ export default function TeamPage() {
   };
   const clubName = team.abbreviatedName ?? team.name ?? team.clubCode;
   const fullName = team.name ?? team.abbreviatedName ?? team.clubCode;
+  const phaseGames = games.filter((game) => game.phaseCode === phaseCode && game.status !== "cancelled");
+  const crestSize = "size-14 flex-none sm:size-18";
   const stageName = phases.find((phase) => phase.code === phaseCode)?.name ?? phaseCode;
   // A stage the club has no games in: every stage-driven tab says so in one sentence instead of showing empty panels.
   const absentText =
@@ -650,26 +652,32 @@ export default function TeamPage() {
       : null;
 
   return (
-    <div>
+    <div className="team-profile">
       <BackLink to={`/${seasonCode}/teams`} label="Teams" />
-      <PageHeader
-        kicker="CLUB"
-        centred
-        compact
-        title={fullName}
-        media=<Crest url={team?.crestUrl} header eager className="h-16 w-16 flex-none max-sm:h-24 max-sm:w-24 lg:h-12 lg:w-12" />
-        description={
-          <>
-            {/* The short name only when it says something the title does not ("Crvena Zvezda" under its sponsor name). */}
-            {team.abbreviatedName && team.abbreviatedName !== fullName ? <p className="muted">{team.abbreviatedName}</p> : null}
-            <ClubFacts club={teamQuery.data?.club} countryCode={team.countryCode} />
-          </>
-        }
-      >
-        {schedule.upcoming?.[0] && (
-          <NextGameChip seasonCode={seasonCode} nextGame={schedule.upcoming[0]} clubCode={clubCode} active={section === "overview"} />
+      <section className="profile-heading mb-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+        <Crest
+          url={team.crestUrl}
+          header
+          eager
+          className={crestSize}
+          fallback={<span aria-hidden="true" className={`${crestSize} grid place-items-center rounded-full bg-base-300 font-bold`}>{team.tvCode || clubCode}</span>}
+        />
+        <div className="min-w-0 flex-1">
+          <div className="muted text-sm font-semibold">
+            {formatSeasonLabel(seasonCode)}
+            {!SEASON_WIDE_SECTIONS.includes(section) && stageName && ` · ${stageName}`}
+            {section === "overview" && phaseCode === "RS" && standingsQuery.data?.round != null && ` · Round ${standingsQuery.data.round}`}
+          </div>
+          <h1 className="page-title wrap-anywhere lg:text-5xl">{fullName}</h1>
+          {team.abbreviatedName && team.abbreviatedName !== fullName && <p className="muted">{team.abbreviatedName}</p>}
+          <ClubFacts club={teamQuery.data?.club} countryCode={team.countryCode} />
+        </div>
+        {section === "overview" ? (
+          <StageForm games={phaseGames} clubCode={clubCode} openGames={() => setSection("games")} />
+        ) : section !== "games" && schedule.upcoming?.[0] && (
+          <NextGameChip seasonCode={seasonCode} nextGame={schedule.upcoming[0]} clubCode={clubCode} />
         )}
-      </PageHeader>
+      </section>
       <CompetitionContext seasonCode={seasonCode} phaseCode={phaseCode} roundNumber={standingsQuery.data?.round} clubCode={clubCode} />
 
       {/* From lg the stage choice sits at the end of the section tabs' row instead of on a row of its own. */}
@@ -684,7 +692,7 @@ export default function TeamPage() {
           className={`w-fit ${SEASON_WIDE_SECTIONS.includes(section) ? "mb-6" : "mb-4"} lg:mb-0`}
           tabs={SECTIONS}
         />
-        {SEASON_WIDE_SECTIONS.includes(section) ? null : (
+        {SEASON_WIDE_SECTIONS.includes(section) || phases.length < 2 ? null : (
           <TabStrip
             ariaLabel="Phase"
             level={2}
@@ -699,7 +707,13 @@ export default function TeamPage() {
       </div>
 
       <TabPanel id="team-panel" focusKey={`${phaseCode}-${section}`} scroll={false}>
-        {absentText && !SEASON_WIDE_SECTIONS.includes(section) ? (
+        {!phaseCode && !SEASON_WIDE_SECTIONS.includes(section) ? (
+          phasesQuery.isPending ? (
+            <AsyncState status="loading" label="Loading competition stages" compact />
+          ) : (
+            <AsyncState status="error" message="Could not load competition stages." onRetry={() => phasesQuery.refetch()} />
+          )
+        ) : absentText && !SEASON_WIDE_SECTIONS.includes(section) ? (
           <EmptyText>{absentText}</EmptyText>
         ) : section === "overview" ? (
           gamesQuery.isPending ? (
@@ -708,6 +722,8 @@ export default function TeamPage() {
             <AsyncState status="error" message="Could not load this team's games." onRetry={() => gamesQuery.refetch()} />
           ) : (
             <OverviewSection
+              setSection={setSection}
+              phaseGames={phaseGames}
               seasonCode={seasonCode}
               clubCode={clubCode}
               team={team}
@@ -729,6 +745,10 @@ export default function TeamPage() {
             team={team}
             teamStatsSummaryQuery={teamStatsSummaryQuery}
           />
+        ) : section === "shooting" && gamesQuery.isPending ? (
+          <AsyncState status="loading" label="Loading this team's games" compact />
+        ) : section === "shooting" && gamesQuery.isError ? (
+          <AsyncState status="error" message="Could not load this team's games." onRetry={() => gamesQuery.refetch()} />
         ) : section === "shooting" ? (
           <TeamShootingSection
             key={`${seasonCode}-${clubCode}-${phaseCode}`}
@@ -759,8 +779,9 @@ export default function TeamPage() {
             gamesQuery={gamesQuery}
             schedule={schedule}
             seasonCode={seasonCode}
-            clubCode={clubCode}
+            team={team}
             phaseCode={phaseCode}
+            stageName={stageName}
           />
         )}
       </TabPanel>

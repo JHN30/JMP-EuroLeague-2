@@ -41,19 +41,19 @@ test("in each zone the team with the higher FG% is shaded in its own colour, fro
     shot(8, "A", "3FGA", -500, 480), shot(9, "B", "3FGA", -500, 480), // Right wing 3: both 0/1, too few to shade
   ];
   await openShooting(page, { shots });
-  const zones = page.locator(".panel").filter({ has: page.getByRole("heading", { name: "Zone comparison" }) });
-  const row = (zone) => zones.locator("tbody tr").filter({ has: page.getByRole("cell", { name: zone, exact: true }) });
-  const shaded = (zone) => row(zone).locator("span.font-bold");
+  const zones = page.locator("section").filter({ has: page.getByRole("heading", { name: "Zone comparison" }) });
+  const row = (zone) => zones.locator("tbody tr").filter({ has: page.getByRole("rowheader", { name: zone, exact: true }) });
+  const shaded = (zone) => row(zone).locator(".shade-primary, .shade-secondary");
 
   await expect(shaded("Restricted area")).toHaveCount(1);
-  await expect(shaded("Restricted area")).toHaveClass(/text-primary/);
+  await expect(shaded("Restricted area")).toHaveClass(/shade-primary/);
   await expect(shaded("Restricted area")).toContainText("(higher)");
-  await expect(row("Restricted area").locator("td").nth(2)).toContainText("100.0%");
-  await expect(shaded("In the paint")).toHaveClass(/text-secondary/);
+  await expect(row("Restricted area").locator("td").nth(1)).toContainText("100.0%");
+  await expect(shaded("In the paint")).toHaveClass(/shade-secondary/);
   await expect(shaded("Left wing 3")).toHaveCount(0);
   await expect(shaded("Right wing 3")).toHaveCount(0);
   // The paint total (A 4/6, B 5/6) is shaded too; the threes total (A 1/2, B 0/1) is too small.
-  await expect(row("Paint total").locator("span.font-bold")).toHaveClass(/text-secondary/);
-  await expect(row("Threes total").locator("span.font-bold")).toHaveCount(0);
-  await expect(zones.locator("span.font-bold")).toHaveCount(3);
+  await expect(shaded("Paint total")).toHaveClass(/shade-secondary/);
+  await expect(shaded("Threes total")).toHaveCount(0);
+  await expect(zones.locator(".shade-primary, .shade-secondary")).toHaveCount(3);
 });

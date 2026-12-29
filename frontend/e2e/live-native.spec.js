@@ -1602,6 +1602,106 @@ test("untimed scoring waits for the clock in game flow and rotations only", asyn
   await expect(page.getByTestId("flow-strip")).toContainText("3-0");
 });
 
+function scoringSequence() {
+  const data = analysisData();
+  const [basket] = data.playbyplay.plays;
+  const plays = [];
+  data.playbyplay.plays = plays;
+  function add(home, away, clock, type = "2FGM", team = "RMB") {
+    const order = plays.length + 1;
+    const score = [home, away];
+    plays.push({ ...basket, order, id: String(order), team, score, clock, type, period: data.header.period });
+    data.header.score = score;
+  }
+  return { data, add };
+}
+
+test("a scoring run crosses quarters and clears from live feeds when answered", async ({ page }) => {
+  const { data, add } = scoringSequence();
+  add(0, 2, "09:40", "2FGM", "OLY");
+  for (let i = 1; i <= 5; i++) {
+    add(3 * i, 3 * i - 1, `0${9 - i}:40`, "3FGM");
+    add(3 * i, 3 * i + 2, `0${9 - i}:20`, "3FGM", "OLY");
+  }
+  add(17, 17, "03:40");
+  add(19, 17, "03:00");
+  add(21, 17, "02:19");
+  const year = await openAnalysis(page, "dashboard", data);
+  const home = page.getByTestId("key-plays").first();
+  const latest = home.getByTestId("event-row").first();
+  const update = revision => send(page, year, view(1, {
+    revision, data, score: data.header.score, period: data.header.period,
+  }), revision - 1);
+  await expect(latest).toContainText("6–0 run");
+  add(23, 17, "00:55");
+  add(25, 17, "00:42");
+  add(27, 17, "00:03");
+  await update(2);
+  await expect(latest).toContainText("12–0 run");
+  data.header.period = "Q2";
+  data.playbyplay.actualPeriod = 2;
+  add(28, 17, "08:52", "FTM");
+  add(29, 17, "08:52", "FTM");
+  add(31, 17, "08:05");
+  add(32, 17, "07:46", "FTM");
+  add(33, 17, "07:46", "FTM");
+  await update(3);
+  await expect(latest).toContainText("Free throws 2/2");
+  await expect(latest.getByTestId("event-tag")).toHaveText(["18–0 run"]);
+  add(35, 17, "07:21");
+  await update(4);
+  await expect(latest).toContainText("20–0 run");
+  await expect(home).not.toContainText("18–0 run");
+  await expect(board(page)).toContainText("RMB 20–0 run");
+  await openTab(page, "Play-by-play");
+  const end = page.getByTestId("pbp-row").filter({ hasText: "35–17" });
+  await expect(end).toContainText("20–0 run");
+  await page.getByTestId("pbp-shows").getByRole("button", { name: "Scoring" }).click();
+  await expect(end).toContainText("20–0 run");
+  await expect(page.getByTestId("pbp-tag").filter({ visible: true, hasText: "run" })).toHaveText(["20–0 run"]);
+  add(35, 19, "07:00", "2FGM", "OLY");
+  await update(5);
+  await expect(page.getByTestId("pbp-row").first()).toContainText("35–19");
+  await expect(page.getByTestId("pbp-tag").filter({ hasText: "run" })).toHaveCount(0);
+  await openTab(page, "Dashboard");
+  await expect(board(page)).toContainText("35–19");
+  await expect(board(page)).not.toContainText("20–0 run");
+  await expect(latest).toContainText("35–17");
+  await expect(home).not.toContainText("20–0 run");
+  await openTab(page, "Game flow");
+  await expect(page.getByTestId("flow-strip")).toContainText("20-0");
+  await openTab(page, "Team comparison");
+  const rows = page.getByTestId("compare-row");
+  await expect(rows.filter({ hasText: "Biggest run" }).locator("strong").first()).toHaveText("20");
+  await expect(rows.filter({ hasText: "Runs of 6+" }).locator("strong").first()).toHaveText("1");
+});
+
+test("a free throw can both take the lead and extend an away run on mobile", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 830 });
+  const { data, add } = scoringSequence();
+  add(2, 0, "09:22");
+  add(4, 0, "09:03");
+  add(4, 2, "08:50", "2FGM", "OLY");
+  add(4, 4, "08:30", "2FGM", "OLY");
+  add(4, 5, "08:20", "FTM", "OLY");
+  const year = await openAnalysis(page, "dashboard", data);
+  const latest = page.getByTestId("key-plays").getByTestId("event-row").first();
+  await expect(latest).toContainText("Lead change");
+  await expect(latest).toContainText("5–0 run");
+  add(4, 6, "08:20", "FTM", "OLY");
+  await send(page, year, view(1, { revision: 2, data, score: [4, 6], period: "Q1" }), 1);
+  await expect(latest).toContainText("Free throws 2/2");
+  await expect(latest).toContainText("Lead change");
+  await expect(latest).toContainText("6–0 run");
+  await expect(latest).not.toContainText("5–0 run");
+  await openTab(page, "Play-by-play");
+  await expect(page.getByTestId("pbp-row").first()).toContainText("6–0 run");
+  add(5, 6, "08:02", "FTM");
+  await send(page, year, view(1, { revision: 3, data, score: [5, 6], period: "Q1" }), 2);
+  await expect(board(page)).toContainText("5–6");
+  await expect(page.getByTestId("pbp-tag").filter({ hasText: "run" })).toHaveCount(0);
+});
+
 test("a missing basket cannot give three points to a later free throw", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 830 });
   const data = analysisData();

@@ -201,16 +201,26 @@ export function extendRun(run, prev, next) {
   return { side, points: (run?.side === side ? run.points : 0) + next[side] - prev[side] };
 }
 
-/** The run the game is in after `plays`; null before the first basket. */
-export function currentRun(plays) {
-  let run = null,
-    score = [0, 0];
-  for (const p of plays) {
-    if (!p.score) continue;
-    run = extendRun(run, score, p.score);
-    score = p.score;
+/** Only the latest uninterrupted stretch of scoring can have a live run badge. */
+export function currentRun(plays, gaps = historyGaps(plays)) {
+  let score = [0, 0], run = null;
+  for (const play of plays) {
+    if (gaps.has(play)) {
+      run = null;
+      score = play.score;
+      continue;
+    }
+    if (!play.score) continue;
+    const next = score && extendRun(run, score, play.score);
+    score = play.score;
+    if (next && next !== run) run = { ...next, playId: play.id };
   }
   return run;
+}
+
+export function currentRunTag(plays, gaps) {
+  const run = currentRun(plays, gaps);
+  return run?.points >= RUN_POINTS ? { id: run.playId, text: `${run.points}–0 run` } : null;
 }
 
 /**

@@ -1,7 +1,7 @@
 import { gameCounts, ordinal, playerName } from "./events.js";
 
 import { periodNumber } from "./quarters.js";
-import { extendRun, historyGaps, RUN_POINTS } from "./scoring.js";
+import { currentRunTag, historyGaps } from "./scoring.js";
 
 /** A sentence piece: plain text, or a player's name (shown bold). */
 
@@ -186,8 +186,8 @@ const tagFor = {
 /**
  * Plays as readable rows in play order: plays recorded for one action share a row (a basket and its assist, a foul and
  * the foul drawn, a turnover and the steal, a missed shot and its block, a substitution's ins and outs). Every play is
- * in exactly one row. `moments` (from `keyMoments` over the same game) tag their rows; a team's unanswered points
- * reaching `RUN_POINTS` add a run tag. Timeouts and challenges are numbered by their team's game total.
+ * in exactly one row. Run tags follow the revealed plays, which can trail the full list of moments during a burst.
+ * Timeouts and challenges are numbered by their team's game total.
  */
 export function pbpRows(plays, moments) {
   const tags = new Map();
@@ -199,8 +199,9 @@ export function pbpRows(plays, moments) {
   const used = new Set();
   const gaps = historyGaps(plays);
   const counts = gameCounts(plays, gaps);
+  const run = currentRunTag(plays, gaps);
+  if (run) tags.set(run.id, [...(tags.get(run.id) ?? []), run.text]);
   let score = [0, 0];
-  let run = null;
   for (let i = 0; i < plays.length; i++) {
     if (used.has(i)) continue;
     used.add(i);
@@ -209,19 +210,8 @@ export function pbpRows(plays, moments) {
     const actor = b.actor ?? main;
     const rowTags = b.plays.flatMap((p) => tags.get(p.id) ?? []);
     const scored = [...b.plays].reverse().find((p) => p.score)?.score ?? null;
-    let gained = 0;
-    if (b.plays.some(p => gaps.has(p))) {
-      score = null;
-      run = null;
-    }
-    if (scored && score) {
-      const next = extendRun(run, score, scored);
-      if (next && next !== run) {
-        gained = scored[next.side] - score[next.side];
-        if (next.points - gained < RUN_POINTS && next.points >= RUN_POINTS) rowTags.push(`${next.points}–0 run`);
-        run = next;
-      }
-    }
+    if (b.plays.some(p => gaps.has(p))) score = null;
+    const gained = scored && score ? scored[0] - score[0] + scored[1] - score[1] : 0;
     if (scored) score = scored;
     const basket = gained > 0 || b.plays.some(p => madeFieldGoal.has(p.type) || p.type === "FTM");
     const game = !main.team && ["BP", "EP", "EG"].includes(main.type);
@@ -250,12 +240,12 @@ export function momentPbpRow(m) {
     period: m.play.period,
     clock: m.play.clock,
     team: m.kind === "lead" ? "" : m.play.team,
-    level: m.kind === "period" ? "game" : m.kind === "score" ? "score" : "moment",
+    level: m.kind === "period" ? "game" : m.kind === "score" || m.kind === "freethrow" ? "score" : "moment",
     parts: [m.title],
     detail: m.detail,
     score: m.score,
     gained: 0,
-    tags: [],
+    tags: m.tags ?? [],
   };
 }
 

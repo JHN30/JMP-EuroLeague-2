@@ -1,6 +1,6 @@
 import { describe, gameCounts, playerName } from "./events.js";
 import { breakPeriod, periodNumber } from "./quarters.js";
-import { extendRun, historyGaps, RUN_POINTS } from "./scoring.js";
+import { currentRunTag, historyGaps } from "./scoring.js";
 import { tvCode } from "./teams.js";
 
 /** The latest play that is not a substitution; substitutions are logged during stoppages and say nothing about play. */
@@ -92,12 +92,13 @@ const freeThrows = { FTM: "freethrow", FTA: "freethrow" };
 
 /**
  * Key moments in play order. Recomputed from the whole list, so corrected or reordered plays stay consistent. With
- * `withFreeThrows` made and missed free throws are moments too (a team's Key plays panel); the game-wide lists leave them out.
+ * `withFreeThrows` made and missed free throws are moments too. Otherwise only free throws carrying a run label appear.
  * With `header`, teams in the texts are shown by their TV codes; the moments' plays keep the club codes.
  */
 export function keyMoments(plays, withFreeThrows = false, header) {
   const moments = [];
   const gaps = historyGaps(plays);
+  const runTag = currentRunTag(plays, gaps);
   const counts = gameCounts(plays, gaps);
   let score = null; // latest scoring play's score
   let leader = 0; // sign of the last nonzero margin (home minus away)
@@ -106,7 +107,8 @@ export function keyMoments(plays, withFreeThrows = false, header) {
       score = null;
       leader = 0;
     }
-    const kind = kinds[play.type] ?? (withFreeThrows ? freeThrows[play.type] : undefined);
+    const run = runTag && runTag.id === play.id ? runTag.text : null;
+    const kind = kinds[play.type] ?? (withFreeThrows || run ? freeThrows[play.type] : undefined);
     if (kind) {
       const { title, detail } = describe(play, counts);
       const stoppage = kind === "timeout" || kind === "challenge";
@@ -117,6 +119,7 @@ export function keyMoments(plays, withFreeThrows = false, header) {
         title: play.type === "EP" && play.period === "Q2" ? `${title} · Halftime` : title,
         detail: stoppage ? [tvCode(header, play.team), detail].filter(Boolean).join(" · ") : detail,
         score: play.score ?? score,
+        ...(run ? { tags: [run] } : {}),
       });
     } else if (personalFouls.has(play.type) && foulCount(play) === 5) {
       moments.push({
@@ -156,31 +159,6 @@ export const momentRow = (m) => ({
   ...(m.tags ? { tags: m.tags } : {}),
 });
 
-/** Labels by scoring play: "Lead change" or "Tied" from the lead moments, and "N–0 run" where a run reaches `RUN_POINTS`. */
-function scoringTags(plays, moments) {
-  const tags = new Map();
-  const add = (id, tag) => tags.set(id, [...(tags.get(id) ?? []), tag]);
-  for (const m of moments) if (m.kind === "lead") add(m.play.id, m.title);
-  const gaps = historyGaps(plays);
-  let run = null,
-    score = [0, 0];
-  for (const p of plays) {
-    // Points from missing plays belong to no run.
-    if (gaps.has(p)) {
-      run = null;
-      score = p.score;
-      continue;
-    }
-    if (!p.score) continue;
-    const next = score && extendRun(run, score, p.score);
-    if (next && next !== run && (run?.side === next.side ? run.points : 0) < RUN_POINTS && next.points >= RUN_POINTS)
-      add(p.id, `${next.points}–0 run`);
-    run = next;
-    score = p.score;
-  }
-  return tags;
-}
-
 const sameTrip = (a, b) =>
   a.kind === "freethrow" &&
   b.kind === "freethrow" &&
@@ -193,13 +171,13 @@ const sameTrip = (a, b) =>
  * column) or both teams' in one feed (the phone dashboard). Free throws by one player at one clock are one row ("Free
  * throws 1/2") that keeps the first throw's id while the trip grows, and carries the last throw's detail and score; a
  * trip joins its own team's latest row, so the other team's plays in the same feed never split it. A row whose play
- * changed the lead, tied the game, or completed a run says so in `tags`. Plays with another or no team never match.
+ * changed the lead, tied the game, or last extended the active run says so in `tags`. Plays with another or no team never match.
  */
 export function teamKeyPlays(plays, teamCodes, limit, header) {
   const teams = teamCodes.filter(Boolean);
   if (!teams.length) return [];
   const all = keyMoments(plays, true, header);
-  const tags = scoringTags(plays, all);
+  const leads = new Map(all.filter(m => m.kind === "lead").map(m => [m.play.id, m.title]));
   const rows = [];
   for (const m of all) {
     const mine =
@@ -207,7 +185,7 @@ export function teamKeyPlays(plays, teamCodes, limit, header) {
       (m.kind === "score" || m.kind === "freethrow" || m.kind === "technical" || (m.kind === "timeout" && m.play.type === "TOUT"));
     if (!mine) continue;
     const made = m.play.type === "FTM" ? 1 : 0;
-    const own = tags.get(m.play.id) ?? [];
+    const own = [...(m.tags ?? []), leads.get(m.play.id)].filter(Boolean);
     let at = rows.length - 1;
     while (at >= 0 && rows[at].last.play.team !== m.play.team) at--;
     const trip = rows[at];

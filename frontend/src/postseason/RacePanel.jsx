@@ -1,3 +1,6 @@
+import { teamPath } from "../lib/pagePaths";
+import { Link } from "react-router";
+import IconChevronRight from "@tabler/icons-react/dist/esm/icons/IconChevronRight.mjs";
 import Panel from "../lib/Panel";
 import { ordinal } from "../teams/teamLeague";
 import { raceMargin } from "./bracketModel";
@@ -134,5 +137,71 @@ export default function RacePanel({ standings, teams, race, directSeeds, playInL
         </p>
       ) : null}
     </Panel>
+  );
+}
+
+function RaceRow({ entry, zone, reference, race, season, full, start }) {
+  const { team, basic, clubCode } = entry;
+  const status = race.get(clubCode)?.status;
+  const chip = status === "out" ? "Eliminated" : CHIPS[status]?.label;
+  const margin = reference && raceMargin(entry, reference);
+  const gap = !margin ? "—" : margin.wins === 0 ? "Level" : (margin.wins > 0 ? "+" : "") + margin.wins;
+  return (
+    <div className={full ? "race-entry" : undefined}>
+      {start && <div className={"cut " + zone.tone}><b>{zone.label}</b>{reference && <span>to #{zone.reference}</span>}</div>}
+      <Link to={teamPath(season, team ?? { clubCode, name: entry.clubName })} className={full ? "mini-rank " + zone.tone : "ps-rank"}>
+        <span className="team">
+          <small>{basic.position}</small>
+          <Crest url={team?.crestUrl ?? entry.crestUrl} animate={false} keepSlot className="logo" />
+          <b>{team?.abbreviatedName ?? entry.clubName}{chip && <span className="block text-xs">{chip}</span>}</b>
+        </span>
+        <b>{basic.gamesWon}–{basic.gamesLost}</b>
+        <span>{basic.lastTenRecord?.replace("-", "–") ?? "—"}</span>
+        <strong className={zone.tone}>
+          <span className="sr-only">Win gap to #{zone.reference} </span>{gap}
+          {margin?.inHand > 0 && <span className="block text-xs font-normal">{margin.inHand} in hand</span>}
+        </strong>
+      </Link>
+    </div>
+  );
+}
+
+export function QualificationRace({ season, clubs, race, directSeeds, playInLast, all, toggle }) {
+  const entries = [...clubs.values()];
+  const zones = [
+    { tone: "direct", label: "Direct playoffs · 1–" + directSeeds, to: directSeeds, reference: directSeeds + 1 },
+    { tone: "playin", label: `Play-in · ${directSeeds + 1}–${playInLast}`, to: playInLast, reference: playInLast + 1 },
+    { tone: "out", label: `Outside · ${playInLast + 1}–${entries.length}`, to: Infinity, reference: playInLast },
+  ];
+  const near = entries.filter(({ basic }) => basic.position >= directSeeds - 2 && basic.position <= playInLast + 2);
+  const split = Math.ceil(entries.length / 2);
+  const lists = all ? [entries.slice(0, split), entries.slice(split)] : [near];
+  const zoneOf = entry => zones.find(zone => entry.basic.position <= zone.to);
+  return (
+    <section className={"paper race" + (all ? " expanded" : "")}>
+      <div className="heading">
+        <h2>Qualification race</h2>
+        <button className="action" aria-expanded={all} onClick={toggle}>
+          {all ? "Near cutoffs" : "All " + entries.length + " clubs"} <IconChevronRight size={16} />
+        </button>
+      </div>
+      {all && <div className="zones">{zones.map(zone => <span key={zone.tone} className={zone.tone}>{zone.label}</span>)}</div>}
+      <div className={all ? "race-halves" : "rank-list"}>
+        {lists.map((list, i) => (
+          <div className={all ? "half" : "near-list"} key={i}>
+            <div className={all ? "mini-rank column-titles" : "ps-rank labels"}>
+              <span>Rank &amp; club</span><span>W–L</span><span>Last 10</span><span>{all ? "Gap" : "Win gap"}</span>
+            </div>
+            {list.map((entry, index) => {
+              const zone = zoneOf(entry);
+              return <RaceRow key={entry.clubCode} entry={entry} zone={zone} season={season} race={race} full={all}
+                reference={entries.find(row => row.basic.position === zone.reference)}
+                start={index === 0 ? !i || zoneOf(entries[split - 1]) !== zone : zoneOf(list[index - 1]) !== zone} />;
+            })}
+          </div>
+        ))}
+      </div>
+      <p>Win gap compares wins to #{directSeeds + 1} for direct playoffs, #{playInLast + 1} for the play-in and #{playInLast} for clubs outside. Level means tied on wins.</p>
+    </section>
   );
 }

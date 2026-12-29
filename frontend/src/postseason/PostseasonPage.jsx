@@ -1,7 +1,7 @@
-import { useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { m, useReducedMotion } from "motion/react";
-import { Link, useParams } from "react-router";
+import { Link, useParams, useLocation, useNavigate } from "react-router";
 import { getPostseasonSeries, getRounds, getSeasonGames, getSeasonStandings, getSeasonTeams } from "../lib/api";
 import AsyncState from "../lib/AsyncState";
 import PostseasonSkeleton from "./PostseasonSkeleton";
@@ -25,6 +25,11 @@ import NextGamesPanel from "./NextGamesPanel";
 import { isChampionshipLabel } from "../lib/phaseSummary";
 import { buildGroupedBracket, GROUPED_POSTSEASON_FAMILIES } from "./groupedBracket";
 import { buildEliminationBracket } from "./eliminationBracket";
+
+import RoundRace from "./RoundRace";
+import PlayoffLead from "./PlayoffLead";
+import IconX from "@tabler/icons-react/dist/esm/icons/IconX.mjs";
+import "./postseason.css";
 
 const PAGE_LIMIT = 100;
 const MAX_PAGES = 6;
@@ -149,10 +154,10 @@ function defaultMatchup(slots) {
 const FORMAT_COLUMNS = { 2: "lg:grid-cols-2", 3: "lg:grid-cols-3", 4: "lg:grid-cols-4" };
 
 // "How the postseason works": one numbered card per stage, in the order the season plays them.
-function FormatCards({ cards }) {
+function FormatCards({ cards, compact = false }) {
   return (
     <Panel className="p-4">
-      <PanelHeader compact kicker="FORMAT" title="How the postseason works" />
+      {!compact && <PanelHeader compact kicker="FORMAT" title="How the postseason works" />}
       <ol className={"grid gap-3 sm:grid-cols-2 " + (FORMAT_COLUMNS[cards.length] ?? "lg:grid-cols-4")} aria-label="How the postseason works">
         {cards.map((card, index) => (
           <li key={card.title} className="rounded-field border border-base-300 bg-base-100/60 p-3">
@@ -187,10 +192,30 @@ function top16Summary(stage) {
   return `${groups} groups; top ${{ 2: "two", 3: "three", 4: "four" }[places] ?? places} per group reach ${destination}`;
 }
 
+function MatchupDialog({ slot, seasonCode, returnContext, close }) {
+  const ref = useRef(null);
+  useLayoutEffect(() => {
+    const dialog = ref.current;
+    dialog.showModal();
+    return () => dialog.close();
+  }, []);
+  return (
+    <dialog ref={ref} aria-label={"Matchup details · " + slot.label} onCancel={close}
+      onClick={event => { if (event.target === ref.current) close(); }}>
+      <div className="scroll-mt-28">
+        <button className="close" aria-label="Close matchup" onClick={close}><IconX size={20} /></button>
+        <MatchupDetail slot={slot} seasonCode={seasonCode} returnContext={returnContext} />
+      </div>
+    </dialog>
+  );
+}
+
 export default function PostseasonPage() {
   useDocumentTitle("Postseason");
   const reducedMotion = useReducedMotion();
   const { seasonCode } = useParams();
+  const location = useLocation();
+  const navigate = useNavigate();
   const saved = useSavedCard()?.context;
   const [selectedId, setSelectedId] = useState(null);
   const [focusClub, setFocusClub] = useState(null);
@@ -334,7 +359,7 @@ export default function PostseasonPage() {
   function select(id) {
     setSelectedId(id);
     // The detail sits under the bracket at every width, so it is brought into view whenever it is partly below the fold.
-    requestAnimationFrame(() => detailRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }));
+    requestAnimationFrame(() => detailRef.current?.scrollIntoView({ behavior: reducedMotion ? "instant" : "smooth", block: "nearest" }));
   }
 
   // The format, one card per stage, from the same wording as before.
@@ -374,6 +399,46 @@ export default function PostseasonPage() {
   ];
 
   const seasonLabel = formatSeasonLabel(seasonCode);
+  if (!grouped && !elimination && (bracket.playIn.length || bracket.champion)) {
+    // Keep controls on this history entry so Back from a game restores the same board.
+    const options = location.state?.postseason ?? {};
+    const change = patch => navigate(location.pathname + location.search, {
+      replace: true, state: { ...location.state, postseason: { ...options, ...patch } },
+    });
+    const matchup = bracket.all.find(slot => slot.id === options.matchup);
+    const context = { pathKey, selectedId: matchup?.id };
+    const phase = bracket.projected ? regularStep.sub : bracket.champion ? "Complete" :
+      steps.find(step => step.state === "live" && step !== regularStep)?.title ?? "Postseason";
+    return (
+      <div className="postseason">
+        <header><h1>Postseason</h1><span>{seasonLabel} · {phase}</span></header>
+        {hasLoadingIssues(format) && <p className="muted text-sm">{LOADING_ISSUES_NOTE}</p>}
+        {bracket.projected ? showRace ? (
+          <RoundRace season={seasonCode} remaining={remaining} standings={standings} teams={teams} movers={movers}
+            race={race} bracket={bracket} options={options} change={change} returnContext={context} />
+        ) : <EmptyText>The qualification race is unavailable while regular-season data is incomplete.</EmptyText> : (
+          <PlayoffLead season={seasonCode} bracket={bracket} summary={summary} returnContext={context} paused={!!matchup} />
+        )}
+        <section>
+          <div className="heading">
+            <h2>{bracket.projected ? "Projected bracket" : "Bracket"}</h2>
+            <small>{bracket.projected ? "If the season ended today" : "Playoffs show series wins"}</small>
+          </div>
+          <Bracket bracket={bracket} selectedId={matchup?.id} focusClub={focusClub} onFocusClub={setFocusClub}
+            onSelect={id => change({ matchup: id })} moves={moves} movesSince={movesSince} holders={holders}
+            stage={options.stage} onStage={stage => change({ stage })} />
+        </section>
+        {bracket.champion && <details className="paper format"><summary>Final placements</summary>
+          <ChampionPanel bracket={bracket} seasonLabel={seasonLabel} />
+        </details>}
+        <details className="paper format"><summary>How the postseason works</summary>
+          <div className="px-4 pt-2"><Steps steps={steps} /></div>
+          <FormatCards cards={formatCards} compact />
+        </details>
+        {matchup && <MatchupDialog slot={matchup} seasonCode={seasonCode} returnContext={context} close={() => change({ matchup: null })} />}
+      </div>
+    );
+  }
   return (
     <m.div className="flex flex-col gap-6 lg:gap-4" initial={reducedMotion ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: EASE_OUT }}>
       <PageHeader stacked compact kicker={summary.kicker} title="Postseason" description={<p className="mt-1 font-semibold">{summary.title}</p>}>

@@ -1,6 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
-import { upcomingGamesOptions } from "../dashboard/homeQueries";
-import { useDefaultSeasonCode } from "../season/useDefaultSeasonCode";
+import { useMatchupFixtures } from "./useMatchupFixtures";
 import { FixtureAction } from "../live/FixtureScore";
 import { useFixtureList } from "../live/useFixtureScores";
 import { useKnownResults } from "../live/useLive";
@@ -21,7 +19,7 @@ function Side({ side, slot }) {
   const score = clubScore(slot, side.clubCode);
   const won = slot.winnerClubCode === side.clubCode;
   return (
-    <div className="flex min-w-0 items-center gap-3">
+    <div className="matchup-side flex min-w-0 items-center gap-3">
       <Crest url={side?.crestUrl} keepSlot className="h-12 w-12 flex-none" />
       <div className="min-w-0">
         <p className={"wrap-break-word text-lg " + (won ? "font-display font-bold" : "font-bold")}>{side.name}</p>
@@ -51,32 +49,18 @@ function resultText(slot) {
   return winner.name + " won";
 }
 
-// Series rows have no status. Verify a dated, unscored game against the schedule
-// before sending demand. A projected pair or a stale series alone is insufficient.
-function useMatchupFixtures(season, slot, games, clubs) {
-  const current = useDefaultSeasonCode();
-  const candidates = slot.state === "live" ? games.filter(game =>
-    game.localScore == null && game.roadScore == null && clubs.has(game.localClubCode) &&
-    clubs.has(game.roadClubCode) && Number.isFinite(Date.parse(game.scheduledAt))) : [];
-  const enabled = current.data === season && candidates.length > 0;
-  const schedule = useQuery({ ...upcomingGamesOptions(season), enabled });
-  return enabled ? (schedule.data?.games ?? []).filter(row => row.phaseCode === slot.stage &&
-    candidates.some(game => game.gameCode === row.gameCode && game.localClubCode === row.localTeam?.clubCode &&
-      game.roadClubCode === row.roadTeam?.clubCode)) : [];
-}
-
 // The games of the selected matchup, or what is known of it before it is played.
 export default function MatchupDetail({ slot, seasonCode, returnContext }) {
   const clubs = slot.participants.filter((side) => side.clubCode);
   const byCode = new Map(clubs.map((side) => [side.clubCode, side]));
   const games = (slot.series?.games ?? []).map(useKnownResults(seasonCode));
-  const fixtures = useMatchupFixtures(seasonCode, slot, games, byCode);
+  const fixtures = useMatchupFixtures(seasonCode, [slot]);
   const { observe, ...scores } = useFixtureList(seasonCode, fixtures, "matchup", returnContext);
   const comparable = clubs.length === 2 && slot.state !== "done";
   return (
-    <Panel className="p-4">
-      <p className="eyebrow mb-0.5">{(slot.stageName ?? STAGE_NAMES[slot.stage]).toUpperCase() + " · " + slot.label.toUpperCase()}</p>
-      <div className="mb-3 grid grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-2">
+    <Panel className="@container p-4">
+      <p className="eyebrow mb-2 pr-10">{(slot.stageName ?? STAGE_NAMES[slot.stage]).toUpperCase() + " · " + slot.label.toUpperCase()}</p>
+      <div className="mb-3 grid grid-cols-[minmax(0,1fr)] gap-3 @lg:grid-cols-2">
         <Side side={slot.participants[0]} slot={slot} />
         <Side side={slot.participants[1]} slot={slot} />
       </div>
@@ -98,11 +82,10 @@ export default function MatchupDetail({ slot, seasonCode, returnContext }) {
               : "/" + seasonCode + "/compare?view=teams&teamA=" + encodeURIComponent(game.localClubCode) + "&teamB=" + encodeURIComponent(game.roadClubCode) + "&game=" + game.gameCode;
             return (
               <li key={game.gameCode} className="border-b border-base-300 last:border-0">
-                <Link to={to} className="grid grid-cols-[4.5rem_minmax(0,1fr)_auto] items-center gap-3 rounded-field px-2 py-2 hover:bg-base-200">
-                  <span className="muted text-xs">
-                    Game {index + 1}
-                    <br />
-                    {formatShortDate(game.scheduledAt)}
+                <Link to={to} className="grid grid-cols-[minmax(0,1fr)_auto] @sm:grid-cols-[4.5rem_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 rounded-field px-2 py-2 hover:bg-base-200">
+                  <span className="muted col-span-2 flex flex-wrap gap-1 text-xs @sm:col-span-1 @sm:block">
+                    <span>Game {index + 1}</span>
+                    <span className="@sm:block">{formatShortDate(game.scheduledAt)}</span>
                   </span>
                   <span className="min-w-0 text-sm wrap-break-word">
                     <span className={played && game.localScore > game.roadScore ? "font-bold" : ""}>{local?.short ?? game.localClubCode}</span>{" "}

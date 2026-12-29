@@ -45,11 +45,11 @@ const HEADINGS = [
   { id: "F", title: "Final", sub: "The champion", col: "lg:col-start-4" },
 ];
 
-function Cell({ slot, selectedId, focusClub, onSelect, onFocusClub, note, place, moves, movesSince }) {
+function Cell({ slot, selectedId, focusClub, onSelect, onFocusClub, note, place, moves, movesSince, hidden, dialog }) {
   return (
-    <m.div variants={listItem} className={"bk-cell " + place[slot.id]}>
+    <m.div variants={listItem} data-hidden={hidden || undefined} className={"bk-cell " + place[slot.id]}>
       <div className="w-full">
-        <Matchup slot={slot} selected={selectedId === slot.id} focusClub={focusClub} onSelect={onSelect} onFocusClub={onFocusClub} moves={moves} movesSince={movesSince} />
+        <Matchup dialog={dialog} slot={slot} selected={selectedId === slot.id} focusClub={focusClub} onSelect={onSelect} onFocusClub={onFocusClub} moves={moves} movesSince={movesSince} />
         {note ? <p className="muted mt-1 hidden px-1 text-xs lg:block">{note}</p> : null}
       </div>
     </m.div>
@@ -58,7 +58,7 @@ function Cell({ slot, selectedId, focusClub, onSelect, onFocusClub, note, place,
 
 function Heading({ heading }) {
   return (
-    <div className={"lg:row-start-1 " + heading.col}>
+    <div className={"bk-heading lg:row-start-1 " + heading.col}>
       <p className="eyebrow mb-0.5">{heading.sub.toUpperCase()}</p>
       <h3 className="panel-title">{heading.title}</h3>
     </div>
@@ -83,7 +83,7 @@ function Holders({ holders, column }) {
 }
 
 // The bracket: Play-In, Playoffs, Final Four and Final as columns joined by lines (stacked stage by stage on a phone).
-export default function Bracket({ bracket, selectedId, focusClub, onSelect, onFocusClub, moves = null, movesSince = null, holders = null }) {
+export default function Bracket({ bracket, selectedId, focusClub, onSelect, onFocusClub, moves = null, movesSince = null, holders = null, stage, onStage }) {
   const hasPlayIn = bracket.playIn.length > 0;
   const place = hasPlayIn ? PLACE : DIRECT_PLACE;
   const groupedOrder = bracket.grouped && bracket.connected ? bracket.semis.flatMap((slot) => slot.sourceSlotIds).map((id) => bracket.playoffs.find((slot) => slot.id === id)) : bracket.playoffs;
@@ -105,27 +105,40 @@ export default function Bracket({ bracket, selectedId, focusClub, onSelect, onFo
   const headings = bracket.direct
     ? [{ id: "SF", title: "Final Four", sub: "Top 16 group winners", col: "lg:col-start-1" }, { id: "F", title: "Final", sub: "The champion", col: "lg:col-start-2" }]
     : hasPlayIn ? sized : sized.slice(1).map((heading, index) => ({ ...heading, col: ["lg:col-start-1", "lg:col-start-2", "lg:col-start-3"][index] }));
-  const cell = (slot) => <Cell key={slot.id} slot={slot} selectedId={selectedId} focusClub={focusClub} onSelect={onSelect} onFocusClub={onFocusClub} note={NOTES[slot.id]} place={bracket.grouped ? groupedPlace : place} moves={moves} movesSince={movesSince} />;
+  const stageOf = slot => slot.stage !== "FF" ? slot.stage : slot.id.startsWith("sf") ? "SF" : "F";
+  const active = stage ?? (bracket.champion ? "F" : stageOf(bracket.all.find(slot => slot.state === "live") ?? bracket.all.find(slot => slot.state !== "done") ?? bracket.final));
+  const cell = (slot) => <Cell hidden={!!onStage && stageOf(slot) !== active} dialog={!!onStage} key={slot.id} slot={slot} selectedId={selectedId} focusClub={focusClub} onSelect={onSelect} onFocusClub={onFocusClub} note={NOTES[slot.id]} place={bracket.grouped ? groupedPlace : place} moves={moves} movesSince={movesSince} />;
   const [pi1, pi2, pi3] = bracket.playIn;
   const [po1, po2, po3, po4] = bracket.playoffs;
   const [sf1, sf2] = bracket.semis;
   return (
-    <m.div
-      className={"bk-grid grid grid-cols-1 gap-x-9 gap-y-3 lg:grid-rows-[auto_repeat(4,7.6rem)_auto] " + (hasPlayIn ? "lg:grid-cols-4" : bracket.direct ? "lg:grid-cols-2" : "lg:grid-cols-3")}
-      variants={listContainer}
-      initial="hidden"
-      animate="show"
-    >
-      {hasPlayIn ? <><Heading heading={headings[0]} />{cell(pi1)}{cell(pi2)}{cell(pi3)}</> : null}
-      {bracket.direct ? null : <Heading heading={headings[hasPlayIn ? 1 : 0]} />}
-      {bracket.direct ? null : bracket.grouped ? groupedOrder.map(cell) : <>{cell(po1)}{cell(po4)}{cell(po2)}{cell(po3)}</>}
-      <Heading heading={headings[bracket.direct ? 0 : hasPlayIn ? 2 : 1]} />
-      {cell(sf1)}
-      {cell(sf2)}
-      <Heading heading={headings[bracket.direct ? 1 : hasPlayIn ? 3 : 2]} />
-      {holders && !bracket.grouped ? <Holders holders={holders} column={hasPlayIn ? "lg:col-start-4" : "lg:col-start-3"} /> : null}
-      {cell(bracket.final)}
-      {bracket.third ? cell(bracket.third) : null}
-    </m.div>
+    <>
+      {onStage && (
+        <div className="stage-tabs ps-choice" role="group" aria-label="Bracket stage">
+          {headings.map(heading => (
+            <button key={heading.id} aria-pressed={heading.id === active} onClick={() => onStage(heading.id)}>
+              {heading.id === "SF" ? "Semis" : heading.title}
+            </button>
+          ))}
+        </div>
+      )}
+      <m.div
+        className={"bk-grid grid grid-cols-1 gap-x-9 gap-y-3 lg:grid-rows-[auto_repeat(4,7.6rem)_auto] " + (hasPlayIn ? "lg:grid-cols-4" : bracket.direct ? "lg:grid-cols-2" : "lg:grid-cols-3")}
+        variants={listContainer}
+        initial={onStage ? false : "hidden"}
+        animate="show"
+      >
+        {hasPlayIn ? <><Heading heading={headings[0]} />{cell(pi1)}{cell(pi2)}{cell(pi3)}</> : null}
+        {bracket.direct ? null : <Heading heading={headings[hasPlayIn ? 1 : 0]} />}
+        {bracket.direct ? null : bracket.grouped ? groupedOrder.map(cell) : <>{cell(po1)}{cell(po4)}{cell(po2)}{cell(po3)}</>}
+        <Heading heading={headings[bracket.direct ? 0 : hasPlayIn ? 2 : 1]} />
+        {cell(sf1)}
+        {cell(sf2)}
+        <Heading heading={headings[bracket.direct ? 1 : hasPlayIn ? 3 : 2]} />
+        {holders && !bracket.grouped ? <Holders holders={holders} column={hasPlayIn ? "lg:col-start-4" : "lg:col-start-3"} /> : null}
+        {cell(bracket.final)}
+        {bracket.third ? cell(bracket.third) : null}
+      </m.div>
+    </>
   );
 }

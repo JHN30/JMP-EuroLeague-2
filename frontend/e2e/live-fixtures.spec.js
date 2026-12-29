@@ -783,6 +783,21 @@ test("Postseason race links only the real fixture and leaves the projected brack
   await expect(projected).toBeVisible();
 });
 
+test("Postseason can feature a live game outside both cutoff zones", async ({ page }) => {
+  const { year, rows, calls } = await fixtures(page, 2);
+  const seed = await seededClubs(page, year);
+  Object.assign(rows[0], { localTeam: seed(6), roadTeam: seed(7), scheduledAt: new Date(now + 3600000).toISOString() });
+  Object.assign(rows[1], { localTeam: seed(2), roadTeam: seed(3) });
+  await page.goto(`/${year}/postseason`);
+  const lead = page.locator(".lead .event-body");
+  await expect(lead).toHaveAttribute("data-fixture-code", "9002");
+  await expect(lead).toContainText("85 - 82");
+  await expect(lead).toContainText("OT1 · 02:18");
+  await expect(lead).toContainText(seed(2).abbreviatedName);
+  await expect(lead).toContainText(seed(3).abbreviatedName);
+  expect(calls).toEqual([[2]]);
+});
+
 test("Postseason selected series checks the actual home side and keeps live leads out of series wins", async ({ page }) => {
   const { year, rows, calls, scores } = await fixtures(page, 2);
   const seed = await seededClubs(page, year);
@@ -802,6 +817,12 @@ test("Postseason selected series checks the actual home side and keeps live lead
   await page.route(`**/api/seasons/${year}/postseason-series`, route => route.fulfill({ json: { series } }));
   await serveGame(page, year, game);
   await page.goto(`/${year}/postseason`);
+  const lead = placement(page, "postseason");
+  await expect(lead).toHaveAttribute("data-fixture-code", "9001");
+  await expect(lead).toContainText("85 - 82");
+  await expect(lead).toContainText(game.localTeam.abbreviatedName);
+  await expect(lead).toContainText(game.roadTeam.abbreviatedName);
+  await expect(page.locator(".result")).toContainText("lead 1–0");
   const group = page.getByRole("group", { name: "3 v 6", exact: true });
   const before = await group.innerText();
   await group.getByRole("button").first().click();
@@ -814,14 +835,17 @@ test("Postseason selected series checks the actual home side and keeps live lead
   await openAndReturn(page, action, "Postseason");
   await expect(action).toHaveAttribute("data-fixture-code", "9001");
   scores[0].score = [80, 82];
+  await page.keyboard.press("Escape");
   await page.getByRole("group", { name: "4 v 5", exact: true }).getByRole("button").first().click();
   await expect(action).toHaveAttribute("data-fixture-code", "9002");
   await action.scrollIntoViewIfNeeded();
   await expect(action).toContainText("85 - 82");
   expect(calls.at(-1)).toEqual([2]);
+  await page.getByRole("button", { name: "Close matchup" }).click();
   await group.getByRole("button").first().click();
   await action.scrollIntoViewIfNeeded();
   await expect(action).toContainText("80 - 82");
+  await page.keyboard.press("Escape");
   expect(await group.innerText()).toBe(before);
   expect(calls.at(-1)).toEqual([1]);
 });

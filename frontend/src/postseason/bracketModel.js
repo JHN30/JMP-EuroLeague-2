@@ -140,7 +140,7 @@ export function buildBracket({ standings, teams, series, regularSeasonDone, form
   // Playoffs: the top seed of each matchup is a seed from 1 to 4; its opponent is a seed (5, 6) or a Play-In winner.
   const seventh = hasPlayIn ? winnerOf(pi1) : seeded(7);
   const eighth = hasPlayIn ? winnerOf(pi3) : seeded(8);
-  const po1 = slot("po1", "PO", "1 v 8", [seeded(1), eighth ?? (hasPlayIn ? { placeholder: "Winner of the Play-In" } : null)], matchSeries(seeded(1), eighth, "PO"));
+  const po1 = slot("po1", "PO", "1 v 8", [seeded(1), eighth ?? (hasPlayIn ? { placeholder: "Winner of the 8th seed decider" } : null)], matchSeries(seeded(1), eighth, "PO"));
   const po2 = slot("po2", "PO", "2 v 7", [seeded(2), seventh ?? (hasPlayIn ? { placeholder: "Winner of " + firstPair } : null)], matchSeries(seeded(2), seventh, "PO"));
   const po3 = slot("po3", "PO", "3 v 6", [seeded(3), seeded(6)], matchSeries(seeded(3), seeded(6), "PO"));
   const po4 = slot("po4", "PO", "4 v 5", [seeded(4), seeded(5)], matchSeries(seeded(4), seeded(5), "PO"));
@@ -160,7 +160,7 @@ export function buildBracket({ standings, teams, series, regularSeasonDone, form
     "final",
     "FF",
     "Final",
-    [winnerPlaceholder(sf1), winnerPlaceholder(sf2)],
+    [winnerOf(sf1) ?? { placeholder: "Semifinal 1 winner" }, winnerOf(sf2) ?? { placeholder: "Semifinal 2 winner" }],
     finalists[0] && finalists[1] ? take(ffSeries.find((entry) => pairKey(entry.clubA.clubCode, entry.clubB.clubCode) === pairKey(finalists[0].clubCode, finalists[1].clubCode))) : null,
   );
   const losers = [loserOf(sf1), loserOf(sf2)];

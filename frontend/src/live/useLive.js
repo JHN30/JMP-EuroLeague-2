@@ -26,6 +26,11 @@ export function useConfirmedGames() {
   return useSyncExternalStore(client.observe, client.confirmed);
 }
 
+export function useFinalGames() {
+  const client = useClient();
+  return useSyncExternalStore(client.observe, client.finals);
+}
+
 // A cached schedule can still list a game whose result is already known.
 export function useKnownResults(season) {
   const client = useClient();

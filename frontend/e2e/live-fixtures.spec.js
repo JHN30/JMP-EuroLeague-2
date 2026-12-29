@@ -295,6 +295,31 @@ test("Games returns from a published detail to the cached round without requesti
   expect(await page.evaluate(() => window.feeds.length)).toBe(0);
 });
 
+for (const width of [390, 1440]) {
+  test(`Home counts five live finals before publication and corrects overtime at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 1200 });
+    const { year, rows, scores, calls } = await fixtures(page, 10);
+    for (const game of scores.slice(0, 5)) Object.assign(game, { phase: "final", period: "Q4", clock: "00:00" });
+    for (const row of rows.slice(5)) row.scheduledAt = new Date(now + 24 * 3600_000).toISOString();
+    await page.goto(`/${year}/home`);
+    const line = page.locator("main h1 + p");
+    await card(page, 5).scrollIntoViewIfNeeded();
+    await expect(line).toHaveText(/^Under way · 5 of 10 games played · next game tomorrow at /);
+    await expect(line.getByRole("link")).toHaveCount(0);
+    await expect(count(page)).toHaveCount(0);
+    Object.assign(scores[4], { phase: "in-progress", score: [85, 85], period: "OT1", clock: "04:55" });
+    await revisit(page, 15_000);
+    await expect(line).toContainText("1 game confirmed live · 4 of 10 games played");
+    await expect(line.getByRole("link")).toHaveText("Follow live →");
+    Object.assign(scores[4], { phase: "final", score: [87, 85], done: true, clock: "00:00" });
+    await revisit(page, 15_000);
+    await expect(line).toContainText("5 of 10 games played · next game tomorrow");
+    await expect(line.getByRole("link")).toHaveCount(0);
+    expect(calls.flat().every(code => code <= 5)).toBe(true);
+    expect(await page.evaluate(() => window.feeds.length)).toBe(0);
+  });
+}
+
 for (const width of [390, 1024]) {
   test(`passive Live navigation and round count at ${width}px`, async ({ page }, info) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
@@ -306,6 +331,7 @@ for (const width of [390, 1024]) {
     await page.locator("#upcoming-games-list").scrollIntoViewIfNeeded();
     const line = page.locator("main h1 + p");
     await expect(line).toContainText("2 games confirmed live");
+    await expect(line).toContainText("1 of 4 games played (confirmed only)");
     await expect(line.getByRole("link")).toHaveAttribute("href", `/${year}/live`);
     const before = calls.length;
     if (width < 640) await page.getByRole("button", { name: "Menu", exact: true }).click();
@@ -331,6 +357,7 @@ for (const width of [390, 1024]) {
       document.dispatchEvent(new Event("visibilitychange"));
     });
     await expect(line).toContainText("1 game confirmed live");
+    await expect(line).toContainText("2 of 4 games played (confirmed only)");
     await expect(page.getByRole("link", { name: "Live 1 game in progress", exact: true })).toBeVisible();
   });
 }
@@ -666,6 +693,7 @@ test("Home shows a published round result over an older schedule without request
   await expect(card(page, 2)).toContainText("Live · OT1");
   await expect(card(page, 1).locator(".score")).toHaveText(["80", "75"]);
   await expect(card(page, 1)).not.toContainText("Live");
+  await expect(page.locator("main h1 + p")).toContainText("1 game confirmed live · 1 of 2 games played");
   await expect(count(page)).toHaveText("1");
   expect(calls).toEqual([[2]]);
 });
@@ -992,6 +1020,7 @@ test("Home keeps all five evening finals at 01:11 and after a reload the next ev
     Object.assign(scores[i], { score: [80 + i, 73], phase: "final", period: "Q4", done: true, clock: "00:00" });
   });
   const verify = async () => {
+    await expect(page.locator("main h1 + p")).toHaveText("5 of 5 games played");
     for (let i = 0; i < 5; i++) {
       await expect(card(page, i + 1)).toContainText("Final");
       await expect(card(page, i + 1).locator(".score")).toHaveText([String(80 + i), "73"]);

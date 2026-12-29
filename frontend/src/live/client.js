@@ -59,6 +59,7 @@ export function createLiveClient(queryClient, { read, connect, page = document, 
   const values = new Map();
   const observers = new Set();
   let confirmed = new Set();
+  let finals = new Set();
 
   // These snapshots have no viewer lifetime. The existing score/stream expiry removes stale confirmed keys.
   function observe(notify) {
@@ -76,12 +77,21 @@ export function createLiveClient(queryClient, { read, connect, page = document, 
     values.set(key, value);
     const playing = !published.has(key) && value.phase === "in-progress" && !!value.validAt && !!value.score &&
       !value.done && !value.scheduled && !value.delayed;
-    if (confirmed.has(key) !== playing) {
+    // A final may arrive before any live score, or be corrected back to overtime.
+    const finished = !published.has(key) && value.phase === "final" && !value.scheduled && !!value.score;
+    const liveChanged = confirmed.has(key) !== playing;
+    const finalChanged = finals.has(key) !== finished;
+    if (liveChanged) {
       confirmed = new Set(confirmed);
       if (playing) confirmed.add(key);
       else confirmed.delete(key);
-      for (const notify of observers) notify();
     }
+    if (finalChanged) {
+      finals = new Set(finals);
+      if (finished) finals.add(key);
+      else finals.delete(key);
+    }
+    if (liveChanged || finalChanged) for (const notify of observers) notify();
     for (const viewer of viewers) if (viewer.key === key) viewer.notify();
   }
 
@@ -211,5 +221,5 @@ export function createLiveClient(queryClient, { read, connect, page = document, 
       if (!viewers.size) for (const [target, name, fn] of events) target.removeEventListener(name, fn);
     };
   }
-  return { subscribe, get: key => values.get(key), observe, confirmed: () => confirmed, results: () => published };
+  return { subscribe, get: key => values.get(key), observe, confirmed: () => confirmed, finals: () => finals, results: () => published };
 }

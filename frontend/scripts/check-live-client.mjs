@@ -3,6 +3,7 @@ import { mock } from "node:test";
 import { QueryClient } from "@tanstack/react-query";
 import { confirmedInRound, fixtureStatus } from "../src/live/fixtureStatus.js";
 import { createLiveClient } from "../src/live/client.js";
+import { roundProgress, roundStatus } from "../src/dashboard/roundStatus.js";
 import { gameKey, readScores, validView } from "../src/live/scores.js";
 
 import { gameFlow, gameSpan } from "../src/live/lib/flow.js";
@@ -648,10 +649,53 @@ console.log("Passive coverage follows confirmed games without creating or prolon
 
 {
   const { client, requests, streams, join, query } = harness();
+  const snapshots = [];
+  const stop = client.observe(() => snapshots.push([...client.finals()]));
+  const leave = join(a, "full");
+  await flush();
+  const source = streams[0];
+  source.send({ ...game(a), phase: "final" });
+  assert.deepEqual(snapshots, [[a]]);
+  assert.equal(client.results().has(a), false);
+  source.send({ ...game(a, 12, 2), phase: "finalizing" }, 1);
+  assert.equal(client.finals().size, 0);
+  source.send({ ...game(a, 12, 3), phase: "final" }, 2);
+  assert.deepEqual([...client.finals()], [a]);
+  const fixtures = Array.from({ length: 10 }, (_, i) => ({ gameCode: i + 1, scheduledAt: new Date(start).toISOString() }));
+  const finals = new Set([a, b, "E2026:3", "E2026:4", "E2026:5", "E2025:6", "E2026:11"]);
+  const now = new Date(start);
+  const progress = () => roundProgress(fixtures, now, "2026", new Set(), finals);
+  const status = () => roundStatus(progress().games, now).line;
+  assert.match(status(), /5 of 10 games played/);
+  assert.equal(progress().partial, true);
+  assert.equal(roundProgress(fixtures, now, null, new Set(), finals).games, fixtures);
+  const duplicate = [fixtures[0], { ...fixtures[0], gameCode: "01", played: true }, fixtures[2]];
+  const mixed = roundProgress(duplicate, now, "2026", new Set(), finals);
+  assert.equal(roundStatus(mixed.games, now).line, "Under way · 2 of 3 games played");
+  assert.equal(fixtures[0].played, undefined);
+  for (const row of fixtures.slice(0, 5)) row.played = true;
+  assert.match(status(), /5 of 10 games played/);
+  for (const row of fixtures.slice(5)) row.played = true;
+  assert.equal(status(), "10 of 10 games played");
+  const excluded = [{ gameCode: 1, status: "postponed" }, { gameCode: 2, status: "cancelled" }];
+  assert.deepEqual(roundProgress(excluded, now, "2026", new Set(), finals).games, excluded);
+  query.setQueryData(["games", "2026", "played"], { games: [fixtures[0]] });
+  assert.equal(client.finals().size, 0);
+  assert.equal(client.results().get(a).played, true);
+  leave();
+  stop();
+  assert.equal(requests.length, 0);
+  assert.equal(streams.length, 1);
+  query.clear();
+}
+
+{
+  const { client, requests, streams, join, query } = harness();
   const leaveGame = join(a, "full");
   await flush();
   streams[0].send({ ...game(a), score: [85, 82], phase: "final", period: "Q4", clock: "00:00" });
   assert.equal(client.confirmed().size, 0);
+  assert.deepEqual([...client.finals()], [a]);
   leaveGame();
   const leaveCard = join(a);
   await flush();
@@ -660,6 +704,7 @@ console.log("Passive coverage follows confirmed games without creating or prolon
   const resumed = client.get(a);
   assert.equal(fixtureStatus(resumed), "Live · OT1 · 04:00");
   assert.equal(groupFor({ played: false }, resumed, start), "Live");
+  assert.equal(client.finals().size, 0);
   assert.deepEqual([...client.confirmed()], [a]);
   assert.equal(streams.length, 1);
   assert.equal(streams[0].closed, true);

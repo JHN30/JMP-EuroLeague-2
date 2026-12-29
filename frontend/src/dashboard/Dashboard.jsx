@@ -4,7 +4,7 @@ import { AnimatePresence, m } from "motion/react";
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
 import { getRounds } from "../lib/api";
-import { useConfirmedGames, useKnownResults } from "../live/useLive";
+import { useConfirmedGames, useFinalGames, useKnownResults } from "../live/useLive";
 import { inWindow } from "../live/gameDay";
 import { confirmedInRound } from "../live/fixtureStatus";
 import { hasGameStillToFinishToday } from "../live/liveWindow";
@@ -22,7 +22,7 @@ import HotRightNow from "./HotRightNow";
 import RecentResults from "./RecentResults";
 import RoundInReview from "./RoundInReview";
 import StandingsSnapshot from "./StandingsSnapshot";
-import { roundStatus } from "./roundStatus";
+import { roundProgress, roundStatus } from "./roundStatus";
 import UpcomingGames from "./UpcomingGames";
 import { homeStandingsOptions, upcomingGamesOptions, upcomingRoundOptions } from "./homeQueries";
 
@@ -97,9 +97,11 @@ export default function Dashboard() {
 
   const isCurrent = useDefaultSeasonCode().data === seasonCode;
   const confirmed = useConfirmedGames();
+  const finals = useFinalGames();
   const roundGames = (roundQuery.data?.games ?? []).map(useKnownResults(seasonCode));
-  const live = isCurrent && format?.status !== "cancelled"
-    ? confirmedInRound(confirmed, seasonCode, roundGames) : 0;
+  const activeSeason = isCurrent && !["cancelled", "completed"].includes(format?.status) ? seasonCode : null;
+  const progress = roundProgress(roundGames, now, activeSeason, confirmed, finals);
+  const live = activeSeason ? confirmedInRound(confirmed, seasonCode, progress.games) : 0;
   // The header ticks once a minute. Reserve the count line before cards enter the window between ticks.
   const reserveCount = isCurrent && roundGames.some(game => inWindow(game, now.getTime()) || inWindow(game, now.getTime() + 60_000));
   let title = round != null ? `Round ${round}` : "Season overview";
@@ -110,7 +112,7 @@ export default function Dashboard() {
   } else if (nextGame && roundQuery.isSuccess) {
     const roundName = nextGame.phaseCode === "RS" ? (nextGame.roundName ?? `Round ${nextGame.roundNumber}`) : (stageRoundName ?? nextGame.roundName);
     title = nextStage ? stageRoundLabel(nextStage, roundName) : (nextGame.roundName ?? `Round ${nextGame.roundNumber}`);
-    statusLine = roundStatus(roundGames, now, live)?.line ?? null;
+    statusLine = roundStatus(progress.games, now, live, progress.partial)?.line ?? null;
   } else if (nextQuery.isSuccess && !nextGame) {
     title = "Season overview";
     if (format) {
@@ -120,7 +122,7 @@ export default function Dashboard() {
     }
   }
   // A scheduled game can link to Live. Only confirmed scores contribute to the count.
-  const gameDay = isCurrent && roundQuery.isSuccess && (live > 0 || hasGameStillToFinishToday(roundGames, now));
+  const gameDay = activeSeason && roundQuery.isSuccess && (live > 0 || hasGameStillToFinishToday(progress.games, now));
   if (hasLoadingIssues(format)) statusLine = statusLine ? `${statusLine} ${LOADING_ISSUES_NOTE}` : LOADING_ISSUES_NOTE;
 
   return (

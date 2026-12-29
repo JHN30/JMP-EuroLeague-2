@@ -69,7 +69,7 @@ test.describe("the round line", () => {
     await serveRound(page, { scheduled: unplayed(round), round });
     await page.goto(`/${slug}/home`);
     await expect(header(page)).toHaveText("Round 5", { timeout: 30_000 });
-    await expect(statusLine(page)).toHaveText(/^Under way · 1 of 4 games played · next game today at 0?7:45\s?PM · Follow live →$/);
+    await expect(statusLine(page)).toHaveText(/^Under way · 1 of 4 games played \(confirmed only\) · next game today at 0?7:45\s?PM · Follow live →$/);
   });
 
   test("leaves out the next game when every unplayed game has started", async ({ page }) => {
@@ -78,7 +78,7 @@ test.describe("the round line", () => {
     await serveRound(page, { scheduled: unplayed(round), round });
     await page.goto(`/${slug}/home`);
     await expect(header(page)).toHaveText("Round 5", { timeout: 30_000 });
-    await expect(statusLine(page)).toHaveText("Under way · 3 of 4 games played · Follow live →");
+    await expect(statusLine(page)).toHaveText("Under way · 3 of 4 games played (confirmed only) · Follow live →");
   });
 
   test("never estimates a count without confirmed scores", async ({ page }) => {
@@ -87,7 +87,7 @@ test.describe("the round line", () => {
     await serveRound(page, { scheduled: unplayed(round), round });
     await page.goto(`/${slug}/home`);
     await expect(header(page)).toHaveText("Round 5", { timeout: 30_000 });
-    await expect(statusLine(page)).toHaveText(/^Under way · 0 of 4 games played · next game today at 0?8:45\s?PM · Follow live →$/);
+    await expect(statusLine(page)).toHaveText(/^Under way · 0 of 4 games played \(confirmed only\) · next game today at 0?8:45\s?PM · Follow live →$/);
   });
 
   test("keeps the played count when a late game has no confirmed score", async ({ page }) => {
@@ -96,7 +96,7 @@ test.describe("the round line", () => {
     await serveRound(page, { scheduled: unplayed(round), round });
     await page.goto(`/${slug}/home`);
     await expect(header(page)).toHaveText("Round 5", { timeout: 30_000 });
-    await expect(statusLine(page)).toHaveText("Under way · 3 of 4 games played · Follow live →");
+    await expect(statusLine(page)).toHaveText("Under way · 3 of 4 games played (confirmed only) · Follow live →");
   });
 
   test("moves on to the next round once the last game of this one is played", async ({ page }) => {

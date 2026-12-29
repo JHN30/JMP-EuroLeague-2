@@ -7,7 +7,7 @@ import { gameKey, readScores, validView } from "../src/live/scores.js";
 
 import { gameFlow, gameSpan } from "../src/live/lib/flow.js";
 import { gameStatus } from "../src/live/lib/moments.js";
-import { periodDividers, pbpRows } from "../src/live/lib/pbp.js";
+import { clockOrder, periodDividers, pbpRows } from "../src/live/lib/pbp.js";
 import { quartersWon } from "../src/live/lib/comparison.js";
 import { periodScore, runningScores } from "../src/live/lib/quarters.js";
 import { hasFinalPlay, headerMinute, historyGaps, reconcileBox, settledBox } from "../src/live/lib/scoring.js";
@@ -78,6 +78,31 @@ import { rotations } from "../src/live/lib/rotations.js";
   assert.equal(gameFlow(plays, false).runs[0].size, 3);
   out.clock = "09:25";
   assert.equal(stints()[0].players[0].seconds, 35);
+}
+
+{
+  const play = (id, clock, type, team = "A", period = "OT1") => ({
+    id, clock, type, team, period, player: "Player", description: "", score: null,
+  });
+  const plays = [
+    play("regulation", "00:00", "EP", "", "Q4"),
+    play("start", "", "BP", ""),
+    play("turnover", "03:22", "TO"),
+    play("steal", "03:20", "ST", "B"),
+    play("basket", "03:21", "2FGM", "B"),
+    play("unknown", "", "D"),
+    play("sub", "02:13", "IN"),
+    play("end", "", "EP", ""),
+    play("late", "04:29", "AS"),
+    play("opponent", "03:21", "AS"),
+    play("next", "04:29", "AS", "A", "OT2"),
+  ];
+  const rows = clockOrder(pbpRows(plays, []));
+  assert.deepEqual(rows.map(r => r.id), [
+    "regulation", "start", "late", "turnover", "unknown", "basket", "opponent", "sub", "end", "next",
+  ]);
+  assert.deepEqual(rows[3].plays.map(p => p.id), ["turnover", "steal"]);
+  assert.equal(rows.flatMap(row => row.plays).length, plays.length);
 }
 
 {

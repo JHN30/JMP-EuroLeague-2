@@ -1,5 +1,5 @@
 import { gameCounts, ordinal, playerName } from "./events.js";
-
+import { elapsedSeconds } from "./flow.js";
 import { periodNumber } from "./quarters.js";
 import { currentRunTag, historyGaps } from "./scoring.js";
 
@@ -78,7 +78,41 @@ export const NAMED_PLAY_TYPES = new Set([
   ...["IN", "OUT", "AG", "FV", "RV", "TO", "ST", "D", "O", "AS", "BP", "EP"],
 ]);
 
-/** `actor` is the play whose player leads the sentence (the fouler, stealer, blocker, or shooter); its team owns the row. */
+// A late assist can interrupt an unrelated action. Move only an exact match before grouping adjacent plays.
+function withBasketAssists(plays) {
+  const baskets = new Map();
+  const assists = new Map();
+  for (const play of plays) {
+    if (!play.team || (!madeFieldGoal.has(play.type) && play.type !== "AS")) continue;
+    const at = elapsedSeconds(play);
+    if (at === undefined) continue;
+    const key = `${play.period}:${play.team}:${at}`;
+    if (madeFieldGoal.has(play.type)) baskets.set(key, play);
+    else if (!play.score && baskets.has(key)) {
+      assists.set(baskets.get(key), play);
+      baskets.delete(key);
+    }
+  }
+  if (!assists.size) return plays;
+  const paired = new Set(assists.values());
+  return plays.flatMap(p => paired.has(p) ? [] : assists.has(p) ? [p, assists.get(p)] : [p]);
+}
+
+// Sort whole actions so a small clock discrepancy cannot split a turnover and steal.
+// Untimed rows keep their slots. Period markers belong at the edges even if a correction arrived after the buzzer.
+export function clockOrder(rows) {
+  const time = row => {
+    const type = row.plays[0].type;
+    if (type === "BP") return -Infinity;
+    if (type === "EP" || type === "EG") return Infinity;
+    return elapsedSeconds(row);
+  };
+  const entries = rows.map(row => ({ row, period: periodNumber(row.period), at: time(row) }));
+  const timed = entries.filter(entry => entry.at !== undefined);
+  timed.sort((a, b) => a.period - b.period || a.at - b.at);
+  let next = 0;
+  return entries.map(({ row, at }) => at === undefined ? row : timed[next++].row);
+}
 
 /** One action from the play at `i`, taking along the plays recorded with it; `used` marks plays already shown. */
 function build(plays, i, used, counts) {
@@ -189,7 +223,8 @@ const tagFor = {
  * in exactly one row. Run tags follow the revealed plays, which can trail the full list of moments during a burst.
  * Timeouts and challenges are numbered by their team's game total.
  */
-export function pbpRows(plays, moments) {
+export function pbpRows(feed, moments) {
+  const plays = withBasketAssists(feed);
   const tags = new Map();
   for (const m of moments) {
     const tag = tagFor[m.kind]?.(m);

@@ -1726,6 +1726,50 @@ test("a missing basket cannot give three points to a later free throw", async ({
   await expect(page.getByText(/Some plays are missing/)).toHaveCount(0);
 });
 
+test("delayed assists return to their baskets without splitting later plays at the same clock", async ({ page }) => {
+  const data = analysisData();
+  const [first] = data.playbyplay.plays;
+  const play = (order, clock, type, player, team = "RMB", score = null) => ({
+    ...first, period: "Q2", id: String(order), order, clock, type, player, team, score, description: "",
+  });
+  const plays = [
+    first,
+    play(2, "04:29", "2FGM", "SHOOTER, A", "RMB", [4, 0]),
+    play(3, "02:13", "2FGM", "BRYANT, E", "RMB", [6, 0]),
+    play(4, "02:13", "CM", "TUBELIS, A", "OLY"),
+    play(5, "04:29", "AS", "SATORANSKY, T"),
+    play(6, "02:13", "IN", "BLAZEVIC, M", "OLY"),
+    play(7, "02:13", "FTM", "BRYANT, E", "RMB", [7, 0]),
+    play(8, "00:42", "2FGM", "GINAT, T", "RMB", [9, 0]),
+    play(9, "00:24", "2FGM", "BLAZEVIC, M", "OLY", [9, 2]),
+    play(10, "00:24", "AS", "EVANS, K", "OLY"),
+    play(11, "", "EP", "", ""),
+  ];
+  data.playbyplay = { actualPeriod: 2, plays };
+  data.header.period = "Q2";
+  data.header.score = [9, 2];
+  const year = await openAnalysis(page, "play-by-play", data);
+  const pick = (group, name) => page.getByTestId(group).getByRole("button", { name, exact: true }).click();
+  await pick("pbp-shows", "All");
+  await pick("pbp-periods", "Q2");
+  const rows = page.getByTestId("pbp-row");
+  await expect(rows.last()).toContainText("A. Shooter hits a two · assist T. Satoransky");
+  plays.push(play(12, "00:42", "AS", "SATORANSKY, T"));
+  await send(page, year, view(1, { revision: 2, period: "Q2", score: data.header.score, data }), 1);
+  await expect(rows.nth(2)).toContainText("T. Ginat hits a two · assist T. Satoransky");
+  await expect(rows.nth(2)).toContainText("9–0+2");
+  await expect(rows.getByTestId("pbp-text")).toHaveText([
+    /End of Q2/, /Blazevic.*Evans/, /Ginat.*Satoransky/, /free throw/, /In: M. Blazevic/, /Tubelis/, /Bryant/, /Shooter.*Satoransky/,
+  ]);
+  await page.getByTestId("pbp-order").filter({ visible: true }).click();
+  await expect(rows.first()).toContainText("4:29");
+  await expect(rows.last()).toContainText("End of Q2");
+  await pick("pbp-shows", "Scoring");
+  await pick("pbp-teams", "RMB");
+  await page.getByTestId("pbp-search").fill("Satoransky");
+  await expect(rows).toHaveText([/Shooter.*4:29/, /Ginat.*0:42/]);
+});
+
 test("native play-by-play combines filters and puts corrected events in their period", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 830 });
   const data = flowData();

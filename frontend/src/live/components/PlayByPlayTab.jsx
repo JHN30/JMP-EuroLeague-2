@@ -6,6 +6,7 @@ import { useFreshIds } from "../fresh.js";
 import { focusRing, selectClass, switchClass, toggleClass } from "../lib/styles.js";
 import { keyMoments } from "../lib/moments.js";
 import {
+  clockOrder,
   filterPbpRows,
   momentPbpRow,
   NO_PBP_FILTER,
@@ -96,7 +97,7 @@ export function PlayByPlayTab({
   const base = moments
     ? allMoments.filter((m) => inPeriod(m.play)).map(momentPbpRow)
     : all.filter(inPeriod);
-  const kept = filterPbpRows(base, { show, team, search });
+  const kept = filterPbpRows(clockOrder(base), { show, team, search });
   const timeline = oldest ? kept : kept.reverse();
 
   // A late correction still belongs under its own period heading.

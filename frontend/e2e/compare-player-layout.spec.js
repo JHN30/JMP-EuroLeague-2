@@ -47,40 +47,43 @@ test("the Statistics tab holds the box score, the advanced numbers and the clubs
 
 });
 
-test("the Trends tab has the last ten games, splits and consistency, and a production picker", async ({ page }) => {
-  test.setTimeout(150_000);
+test("Trends keeps split counts and consistency visible and expands one metric at a time", async ({ page }) => {
   const { slug, a, b } = await livePlayers(page);
   await openTab(page, slug, a, b, "Trends");
-  const charts = page.locator("main canvas");
-  await expect(charts.first().or(page.getByText(/Not enough games played/))).toBeVisible({ timeout: 30_000 });
-  test.skip((await charts.count()) === 0, "too few games for a trend yet");
-  const lastNames = [a, b].map((player) => player.playerName.split(",")[0].trim().toLowerCase());
-
-  // The slim header, both players' last games as pairs of PIR bars on one scale, and the two row panels.
-  await expect(page.getByRole("group", { name: "Players compared" })).toBeVisible();
   const form = page.getByRole("region", { name: "Recent form" });
-  const formChart = form.getByRole("img", { name: /^PIR in the last \d+ games/ });
-  await expect(formChart).toBeVisible();
-  for (const name of lastNames) expect((await formChart.getAttribute("aria-label")).toLowerCase()).toContain(name);
+  await expect(page.getByRole("group", { name: "Players compared" })).toHaveCount(1);
   const splits = page.getByRole("region", { name: "Splits" });
   const consistency = page.getByRole("region", { name: "Consistency" });
-  for (const label of ["Home", "Away", "In wins", "In losses", "First half", "Second half"]) await expect(splits.locator("li", { hasText: label }).first()).toBeVisible();
-  for (const label of ["10+ point games", "Double-doubles", "PIR spread"]) await expect(consistency.locator("li", { hasText: label }).first()).toBeVisible();
-  // Home and away cover every game of the phase between them.
-  const games = async (row) => Number((await splits.locator("li", { hasText: row }).first().locator("span[title]").first().getAttribute("title")).split(" ")[0]);
-  const [home, away] = [await games("Home"), await games("Away")];
-  const [first, second] = [await games("First half"), await games("Second half")];
-  expect(home + away).toBe(first + second);
+  for (const label of ["Home", "Away", "In wins", "In losses", "First half", "Second half"]) await expect(splits.getByRole("rowheader", { name: new RegExp(label) })).toBeVisible();
+  for (const label of ["10+ point games", "Double-doubles", "PIR spread"]) await expect(consistency.locator("th", { hasText: label })).toBeVisible();
+  const games = async (row) => parseInt(await splits.locator("tr", { hasText: row }).locator("td small").first().innerText(), 10);
+  expect(await games("Home") + await games("Away")).toBe(await games("First half") + await games("Second half"));
+  await form.getByRole("button", { name: /^Points/ }).click();
+  await expect(form.getByRole("slider")).toHaveAttribute("max", "9");
+  await form.getByRole("button", { name: /^Rebounds/ }).click();
+  await expect(form.getByRole("slider")).toHaveAccessibleName("Rebounds game to inspect");
+  await expect(form.getByRole("button", { name: /^Points/ })).toHaveAttribute("aria-expanded", "false");
+  await expect(form.getByRole("button", { name: /^Minutes/ })).toBeVisible();
+});
 
-  // The production picker swaps the chart's stat.
-  const picker = page.getByRole("group", { name: "Production stat" });
-  await expect(picker.getByRole("button", { name: "Points" })).toHaveAttribute("aria-pressed", "true");
-  await picker.getByRole("button", { name: "Rebounds" }).click();
-  await expect(picker.getByRole("button", { name: "Rebounds" })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator("main canvas[aria-label^='Rebounds:']")).toHaveCount(1);
-  await expect(page.locator("main canvas[aria-label^='Points:']")).toHaveCount(0);
-  await expect(page.locator("main canvas[aria-label^='Minutes:']")).toHaveCount(1);
-
+test("Trends draws negative PIR below zero and keeps every game accessible on narrow screens", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto("/2024/compare?view=players&playerA=011205&playerB=001926&phase=RS&tab=trends");
+  const form = page.getByRole("region", { name: "Recent form" });
+  await form.getByRole("button", { name: /^PIR/ }).press("Enter");
+  await expect(form.locator(".selected-games")).toContainText("Hall · PIR −4");
+  const point = await form.locator(".trace.left-side .selected-point").boundingBox();
+  const zero = await form.locator(".tick.zero").boundingBox();
+  expect(point.y + point.height / 2).toBeGreaterThan(zero.y);
+  await form.getByRole("button", { name: "Older game" }).click();
+  await expect(form.getByRole("slider")).toHaveAttribute("aria-valuetext", "1 game ago");
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await form.getByRole("button", { name: "Game by game", exact: true }).click();
+  await expect(form.getByRole("listitem")).toHaveCount(10);
+  await expect(form.getByRole("listitem").first()).toContainText("−4");
+  await expect(form.getByRole("listitem").first().getByRole("link")).toHaveCount(2);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 });
 
 // A played game of a mocked log: the player's side, both clubs and the score, and his line.
@@ -142,6 +145,13 @@ test("the Overview has the players once, and the meetings, teammates line and se
   await expect(rows.nth(0)).toHaveAttribute("href", /\/games\/[a-z0-9-]+-2$/);
   await expect(rows.nth(0)).toContainText("AAA 70-85 BBB");
   await expect(rows.nth(1)).toContainText("AAA 90-80 BBB");
+  const latest = meetings.getByRole("table").first();
+  await expect(latest.getByRole("columnheader")).toHaveText(["Player", "PTS", "REB", "AST", "STL", "BLK", "PIR"]);
+  const cells = latest.getByRole("cell");
+  await expect(cells.nth(0)).toHaveText("12");
+  await expect(cells.nth(5)).toHaveText("9");
+  await expect(cells.nth(6)).toHaveText("22");
+  await expect(cells.nth(11)).toHaveText("26");
 
   // The season highs: A's best points game is game 3 (31), B's is game 2 (22); each links to its game.
   const highs = page.locator(".panel", { has: page.getByRole("heading", { name: "Season highs" }) });
@@ -179,4 +189,21 @@ test("players whose clubs have not met yet see the scheduled meetings, soonest f
   await expect(rows.nth(0)).toHaveAttribute("href", /\/games\/[a-z0-9-]+-12$/);
   await expect(rows.nth(1)).toContainText("AAA at BBB");
 
+});
+
+test("a player with no attempts has no shooting rank and accumulated totals preserve per-game club shares", async ({ page }) => {
+  await page.goto("/2026/compare?view=players&playerA=007831&playerB=003842&phase=RS&tab=statistics");
+  const shots = page.getByRole("region", { name: "Scoring", exact: true }).locator("li").filter({ hasText: "3PT %" });
+  await expect(shots).toContainText("No attempts");
+  await expect(shots).not.toHaveAttribute("data-better");
+  const shares = page.getByRole("region", { name: "The club", exact: true }).locator("li").filter({ hasText: "Points share" });
+  await expect(shares).toContainText("%");
+  const before = await shares.locator("b").allTextContents();
+  await page.getByRole("button", { name: "Table", exact: true }).click();
+  await page.getByLabel("Player comparison mode").selectOption("accumulated");
+  await expect(page.getByText(/Totals apply to the box score/)).toBeVisible();
+  await expect(shares.locator("b")).toHaveText(before);
+  await expect(page.getByRole("button", { name: "Table", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(shots.locator(".stat-delta")).toHaveText("—");
+  await expect(page.getByRole("region", { name: "Impact", exact: true })).toBeVisible();
 });

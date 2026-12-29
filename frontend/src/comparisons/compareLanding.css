@@ -1,0 +1,442 @@
+.compare-switch.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .125rem;
+  padding: .2rem;
+  background: var(--color-base-100);
+  border: 1px solid var(--color-base-300);
+  border-radius: var(--radius-box);
+}
+
+.compare-switch.tabs .tab {
+  height: auto;
+  min-height: 2.75rem;
+  padding: .45rem clamp(.625rem, 2vw, 1rem);
+  border-radius: var(--radius-field);
+  font-size: .9375rem;
+}
+
+.compare-switch .tab::after {
+  display: none;
+}
+
+.compare-switch.tabs .tab-active {
+  background: var(--color-primary);
+  color: var(--color-primary-content);
+}
+
+.compare-pickers {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 3rem minmax(0, 1fr);
+  align-items: start;
+  gap: .75rem;
+  width: min(100%, 48rem);
+}
+
+.compare-pickers .compare-swap {
+  width: 3rem;
+  height: 3rem;
+  color: var(--primary-text);
+  background: var(--color-base-100);
+  border-color: color-mix(in srgb, var(--color-base-content) 20%, var(--color-base-100));
+  font-size: 1.25rem;
+}
+
+.compare-pickers .compare-swap:disabled {
+  color: color-mix(in srgb, var(--color-base-content) 50%, var(--color-base-100));
+}
+
+.compare-pickers input::placeholder {
+  color: color-mix(in srgb, var(--color-base-content) 72%, var(--color-base-100));
+  opacity: 1;
+}
+
+@media (width < 40rem) {
+  .compare-pickers {
+    grid-template-columns: minmax(0, 1fr) 2.75rem;
+    gap: .5rem;
+  }
+
+  .compare-pickers .compare-swap {
+    grid-area: 1 / 2 / 3;
+    width: 2.75rem;
+    align-self: center;
+  }
+
+  .compare-swap span {
+    transform: rotate(90deg);
+  }
+}
+
+/* A game has two independent targets. The comparison fills the card and
+   the game link occupies the opposite end of the action row. */
+.matchup-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.matchup-grid > :only-child {
+  grid-column: 1 / -1;
+}
+
+.matchup {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  container-type: inline-size;
+  font-variant-numeric: tabular-nums;
+}
+
+.matchup-feature {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  border: 1px solid var(--color-base-300);
+  border-radius: var(--radius-box);
+  background: var(--color-base-100);
+}
+
+.matchup-pick {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  padding: .85rem .5rem .85rem 1rem;
+  cursor: pointer;
+  border-radius: inherit;
+  transition: background-color .16s ease-out;
+}
+
+.matchup-pick:disabled {
+  cursor: default;
+}
+
+.matchup-pair {
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr) minmax(5rem, auto) minmax(0, 1fr);
+  align-items: center;
+  gap: .6rem;
+}
+
+.matchup-feature .matchup-pick {
+  flex: 1;
+  padding: 0;
+  flex-direction: column;
+  gap: 0;
+}
+
+.matchup-feature .matchup-pair {
+  flex: 1;
+  max-width: 54rem;
+  padding: 1.35rem .85rem;
+}
+
+.matchup-side {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: .6rem;
+  text-align: left;
+  font-size: .9375rem;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.matchup-row .matchup-side:last-child {
+  flex-direction: row-reverse;
+  text-align: right;
+}
+
+.matchup-image {
+  flex: none;
+  width: 2.125rem;
+  height: 2.125rem;
+}
+
+.matchup-feature .matchup-side {
+  flex-direction: column;
+  text-align: center;
+  font-size: clamp(1rem, 3.2cqw, 1.375rem);
+  letter-spacing: -.02em;
+}
+
+.matchup-feature .matchup-image {
+  width: clamp(3rem, 9cqw, 4.5rem);
+  height: clamp(3rem, 9cqw, 4.5rem);
+}
+
+.matchup-meta {
+  display: block;
+  margin-top: .25rem;
+  font-size: .8125rem;
+  font-weight: 550;
+  letter-spacing: normal;
+}
+
+.matchup-feature .matchup-meta {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: .4rem;
+  flex-wrap: wrap;
+  margin-top: .5rem;
+  font-size: .875rem;
+}
+
+.matchup-time {
+  display: grid;
+  justify-items: center;
+  gap: .25rem;
+  text-align: center;
+  line-height: 1.2;
+  font-size: .8125rem;
+  font-weight: 650;
+  max-width: 10rem;
+}
+
+.matchup-score, .matchup-tip {
+  font: 700 1.5rem/1 var(--font-display);
+}
+
+.matchup-score {
+  display: flex;
+  align-items: center;
+  gap: .12em;
+  white-space: nowrap;
+}
+
+.matchup-winner {
+  color: var(--rank-numeral, var(--color-rank-leader));
+}
+
+.matchup-feature .matchup-time {
+  gap: .5rem;
+  font-size: .9375rem;
+  max-width: 12rem;
+}
+
+.matchup-feature .matchup-tip {
+  font-size: clamp(1.85rem, 6.5cqw, 3.25rem);
+}
+
+.matchup-feature .matchup-score {
+  font-size: clamp(1.875rem, 8.4cqw, 4rem);
+  letter-spacing: -.02em;
+}
+
+.matchup-live {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  color: var(--color-success);
+  font-size: .8rem;
+  letter-spacing: .055em;
+  text-transform: uppercase;
+  font-weight: 800;
+}
+
+.matchup-live::before {
+  content: "";
+  width: .45rem;
+  height: .45rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.matchup-action, .matchup-game {
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+  min-height: 2.75rem;
+  font-size: .875rem;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--primary-text);
+}
+
+.matchup-row .matchup-action > :first-child {
+  display: none;
+}
+
+.matchup-feature .matchup-action {
+  width: 100%;
+  min-height: 3.125rem;
+  padding: .4rem 48% .4rem 1.2rem;
+  border-top: 1px solid var(--color-base-300);
+}
+
+.matchup-game {
+  justify-content: center;
+  padding: .4rem .625rem;
+  margin-inline-end: .45rem;
+  border-radius: var(--radius-field);
+  color: color-mix(in srgb, var(--color-base-content) 76%, var(--color-base-100));
+}
+
+.matchup-feature .matchup-game {
+  position: absolute;
+  right: 0;
+  bottom: .18rem;
+  max-width: 46%;
+}
+
+@media (hover: hover) {
+  .matchup-pick:enabled:hover,
+  .compare-swap:enabled:hover,
+  .matchup-game:hover {
+    background: color-mix(in srgb, var(--color-base-content) 5%, var(--color-base-100));
+  }
+  .matchup-game:hover {
+    color: var(--primary-text);
+  }
+}
+
+@media (width < 62rem) {
+  .matchup-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: .8rem;
+  }
+}
+
+/* A day can be a narrow column even on a desktop. */
+@container (width < 36rem) {
+  .matchup-row .matchup-pick {
+    padding: .7rem .5rem .7rem .85rem;
+  }
+
+  .matchup-row .matchup-pair {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: .4rem;
+  }
+
+  .matchup-row .matchup-side:last-child {
+    flex-direction: row;
+    text-align: left;
+  }
+
+  .matchup-row .matchup-meta {
+    display: inline;
+    padding-left: .35rem;
+    font-size: .76rem;
+  }
+
+  .matchup-row .matchup-time {
+    grid-area: 1 / 2 / 3;
+    max-width: 6rem;
+  }
+
+  .matchup-row .matchup-image {
+    width: 1.75rem;
+    height: 1.75rem;
+  }
+
+  .matchup-row .matchup-action, .matchup-meta .compact-form {
+    display: none;
+  }
+
+  .matchup-feature .matchup-pair {
+    padding: 1rem .5rem;
+    gap: .25rem;
+  }
+
+  .matchup-feature .matchup-side {
+    font-size: .925rem;
+  }
+
+  .matchup-feature .matchup-meta, .matchup-feature .matchup-time {
+    font-size: .8rem;
+  }
+
+  .matchup-feature .matchup-time {
+    max-width: 6.5rem;
+  }
+
+  .matchup-feature .matchup-action, .matchup-game {
+    font-size: .8125rem;
+    gap: .2rem;
+    padding-inline-start: .65rem;
+  }
+}
+
+@container (width < 20rem) {
+  .matchup-feature .matchup-side, .matchup-row .matchup-side {
+    font-size: .85rem;
+  }
+
+  .matchup-feature .matchup-time {
+    max-width: 5rem;
+  }
+
+  .matchup-feature .matchup-action, .matchup-game {
+    padding-inline-start: .4rem;
+    font-size: .765rem;
+  }
+
+  .matchup-row .matchup-meta {
+    display: block;
+    padding: 0;
+  }
+}
+
+@container (width < 17.5rem) {
+  .matchup-pick .matchup-pair, .matchup-row .matchup-pick .matchup-pair {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .matchup-row .matchup-side, .matchup-row .matchup-side:last-child {
+    flex-direction: column;
+    text-align: center;
+  }
+
+  .matchup-feature .matchup-action {
+    padding-inline: .4rem;
+    justify-content: center;
+  }
+
+  .matchup-feature .matchup-game {
+    position: static;
+    margin: auto;
+    max-width: 100%;
+  }
+}
+
+.matchup-grid > .panel, .compare-leaders {
+  container-type: inline-size;
+}
+
+@container (width < 18rem) {
+  .matchup-row {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .matchup-row .matchup-pick {
+    padding-inline: .35rem;
+  }
+
+  .compare-leaders .leader-line {
+    flex-wrap: wrap;
+    justify-content: center;
+    text-align: center;
+  }
+
+  .compare-leaders .leader-line > :nth-child(2) {
+    flex: 1 0 100%;
+  }
+
+  .compare-leaders .leader-line + .leader-line {
+    padding-top: .6rem;
+    border-top: 1px solid var(--color-base-300);
+  }
+
+  .compare-leaders .leader-line > :last-child {
+    width: 100%;
+  }
+}

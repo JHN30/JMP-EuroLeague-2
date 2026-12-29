@@ -1,4 +1,4 @@
-import { TEAM_STATS, statByKey } from "../leaders/teamData";
+import { TEAM_STATS } from "../leaders/teamData";
 
 // The order the statistics are grouped in on the comparison.
 export const STAT_FAMILY_ORDER = ["Efficiency", "Record", "Scoring", "Shooting", "Rebounding", "Playmaking", "Defense"];
@@ -41,16 +41,6 @@ export function placeOn(rows, stat, clubCode) {
   if (!own) return null;
   const ahead = valued.filter((entry) => (stat.lowerIsBetter ? entry.value < own.value : entry.value > own.value)).length;
   return { value: own.value, rank: ahead + 1, of: valued.length };
-}
-
-// Where the two clubs are far apart in the league: for each measure the gap between their places, positive when A is higher.
-export function edgesBetween(rows, clubA, clubB) {
-  return EDGE_KEYS.map((key) => {
-    const stat = statByKey(key);
-    const a = stat ? placeOn(rows, stat, clubA) : null;
-    const b = stat ? placeOn(rows, stat, clubB) : null;
-    return a && b ? { stat, a, b, gap: b.rank - a.rank } : null;
-  }).filter(Boolean);
 }
 
 // Where the comparison puts a family's stats when the Leaders list order reads oddly: the free throws together (made, attempted,

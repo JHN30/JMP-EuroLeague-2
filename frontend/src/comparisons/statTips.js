@@ -18,8 +18,8 @@ export const TEAM_STAT_TIPS = {
   freeThrowPct: "Share of free throw attempts that went in",
   tsPct: "Points per shooting possession, counting free throws and threes",
   rebounds: "Rebounds per game, offensive and defensive",
-  offensiveRebounds: "Rebounds taken at the club's own basket, per game",
-  defensiveRebounds: "Rebounds taken at the opponents' basket, per game",
+  offensiveRebounds: "Rebounds after the club’s own missed shots, per game",
+  defensiveRebounds: "Rebounds after opponents’ missed shots, per game",
   orbPct: "The share of available offensive rebounds the club took",
   drbPct: "The share of available defensive rebounds the club took",
   assists: "Assists per game",
@@ -52,18 +52,4 @@ export const PLAYER_STAT_TIPS = {
   pointsFromFreeThrowsPercentage: "Share of the player's points that came from free throws",
   wins: "Games the player appeared in that the team won",
   losses: "Games the player appeared in that the team lost",
-};
-
-export const ROSTER_SUMMARY_TIPS = {
-  Players: "Players who have appeared for the club in this phase",
-  "Average age": "Average age of the players, in years",
-  "Average height": "Average height of the players",
-  "Average weight": "Average weight of the players",
-  Nationalities: "Different countries the players come from",
-  "Points of the top 3 scorers": "Points per game of the club's three best scorers added together",
-  "Players on 15+ minutes": "Players averaging 15 or more minutes a game",
-  Continuity: "The share of the club's minutes played by players who were also on its roster last season",
-  "Top scorer's share": "The share of the club's points scored by its top scorer",
-  "Top three's share": "The share of the club's points scored by its three top scorers",
-  "Players on 10+ points": "Players averaging 10 or more points a game",
 };

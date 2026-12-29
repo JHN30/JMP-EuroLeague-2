@@ -1,0 +1,288 @@
+.compare-trends {
+  --dim: color-mix(in srgb, var(--color-base-content) 76%, var(--color-base-100));
+  --edge: color-mix(in srgb, var(--color-base-content) 20%, var(--color-base-100));
+  --rule: 1px solid var(--color-base-300);
+  --hover: color-mix(in srgb, var(--color-base-content) 5%, transparent);
+  --space: clamp(.8rem, 1.45vw, 1.5rem);
+  --side-b: var(--color-secondary);
+  container-type: inline-size;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+
+  .left-side { --team: var(--primary-text); }
+  .right-side { --team: var(--side-b); }
+  .win { color: var(--color-success); }
+  .loss { color: var(--color-error); }
+  small { font-size: .85rem; color: var(--dim); font-weight: 500; }
+  .short-label { display: none; }
+  .panel { min-width: 0; padding: var(--space); }
+  .trend-toolbar, .chart-toolbar, .trend-notes, .trend-legend {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .65rem;
+    justify-content: space-between;
+  }
+  .trend-toolbar { margin-bottom: .8rem; }
+  .trend-toolbar h2 { margin-right: auto; }
+  .overview-switch button { min-height: 44px; }
+  .trend-notes { margin: .7rem 0 1.3rem; }
+  .trend-heading, .trend-metric, .trend-readout, .trend-log li {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) auto minmax(0,1fr);
+    align-items: center;
+    gap: 1rem;
+  }
+  .trend-heading { margin-bottom: .85rem; }
+  .trend-heading > :last-child, .metric-label, .game-stepper, .trend-log li > small { grid-area: 1 / 2; text-align: center; }
+  .trend-heading select {
+    min-width: 0;
+    min-height: 44px;
+    font-weight: 650;
+    padding-inline: .75rem;
+    background: var(--color-base-200);
+    border-radius: var(--radius-field);
+    border: 1px solid var(--edge);
+  }
+  .trend-heading > div, .side-heading, .form-strip > div, .metric-side, .metric-label, .game-stepper, .game-score,
+  .trend-log a, .trend-log a > span:last-child, .phase-panel summary > span, .phase-panel details a {
+    display: flex;
+    align-items: center;
+    gap: .65rem;
+  }
+  .trend-heading > div { justify-content: space-between; }
+  .trend-heading strong, .trend-legend strong, .selected-games strong, .metric-average strong { color: var(--team); }
+  .trend-heading small, .metric-average small, .log-opponent small { display: block; }
+  .trend-heading .right-side, .right-side .side-heading, .metric-side.right-side, .trend-log .right-side,
+  .trend-log .right-side > span:last-child, .right-side .game-score { flex-direction: row-reverse; text-align: right; }
+  .form-strip > div { gap: .25rem; }
+  .form-strip a { display: grid; place-items: center; min-height: 32px; }
+  .result {
+    display: inline-grid;
+    place-items: center;
+    background: color-mix(in srgb, currentColor 12%, transparent);
+    font-size: .79rem;
+    width: 1.75rem;
+    min-height: 1.6rem;
+    border-radius: var(--radius-field);
+  }
+
+  /* In each row the two traces share an extent and the dashed lines show the phase baselines. */
+  .metric-row { border-top: var(--rule); }
+  .trend-metric { width: 100%; padding: 1.2rem .3rem; }
+  .metric-side { gap: clamp(.75rem, 2vw, 2rem); text-align: left; }
+  .metric-side b { min-width: 4rem; text-align: center; }
+  .metric-side svg { width: 100%; flex: 1; min-width: 0; height: 4rem; }
+  .metric-side line { stroke: var(--dim); }
+  .metric-average { min-width: 6.25rem; }
+  .metric-average strong { font: 700 2rem/1.1 var(--font-display); }
+  .metric-label { justify-content: center; width: 9rem; font-weight: 750; }
+  .metric-label svg { flex: none; }
+  [aria-expanded=true] .metric-label svg, details[open] summary svg { transform: rotate(180deg); }
+  .trend-hint { display: block; border-top: var(--rule); padding-top: .85rem; }
+  .metric-side path, .trace path { stroke: var(--team); fill: none; stroke-linejoin: round; stroke-width: 2.25; }
+
+  /* The range input overlays the plot so taps, drag and keyboard all select the same game. */
+  .game-chart { padding: 1rem; border-top: var(--rule); }
+  .trend-legend { font-size: .92rem; gap: 1.4rem; }
+  .trend-legend strong::before {
+    content: "";
+    display: inline-block;
+    background: currentColor;
+    border-radius: 50%;
+    width: .65rem;
+    height: .65rem;
+    margin-right: .5rem;
+  }
+  .trend-legend .right-side::before, .trace.right-side i { transform: rotate(45deg); border-radius: 1px; }
+  .trend-plot { position: relative; height: clamp(14rem, 20vw, 20rem); margin: 1.7rem 1rem 3rem 3.2rem; }
+  .tick, .trend-axis { position: absolute; width: 100%; }
+  .tick { border-top: 1px dashed var(--edge); }
+  .tick.zero { border-top: 1px solid var(--dim); }
+  .tick span { position: absolute; right: calc(100% + .65rem); transform: translateY(-54%); white-space: nowrap; font-size: .8rem; color: var(--dim); }
+  .cursor-line { position: absolute; height: 100%; border-left: 1px dashed var(--dim); }
+  .trace svg, .trend-plot input { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .trace path { stroke-width: 2.75; }
+  .trace i {
+    position: absolute;
+    translate: -50% -50%;
+    background: var(--team);
+    border: 1.5px solid var(--color-base-100);
+    width: .63rem;
+    aspect-ratio: 1;
+    border-radius: 50%;
+  }
+  .trace .selected-point { width: .94rem; outline: 2px solid var(--team); outline-offset: 2px; }
+  .trend-axis { top: calc(100% + .75rem); display: flex; justify-content: space-between; }
+  .trend-plot input { cursor: crosshair; opacity: 0; touch-action: pan-y; margin: 0; }
+  .trend-plot:has(:focus-visible) { outline: 2px solid var(--primary-text); outline-offset: 6px; }
+  .trend-readout { border-top: var(--rule); padding-top: .9rem; }
+  .game-stepper { justify-content: center; }
+  .game-stepper button { display: grid; place-items: center; min-width: 44px; min-height: 44px; border: 1px solid var(--edge); border-radius: var(--radius-field); }
+  .game-stepper button:disabled { opacity: .38; }
+  .game-stepper b { min-width: 6.5rem; font-size: .9rem; }
+  .selected-games { display: contents; }
+  .selected-games > * { grid-area: 1 / 1; display: grid; align-items: center; gap: .2rem .8rem; padding: .35rem; font-size: .9rem; }
+  .selected-games .right-side { grid-column: 3; text-align: right; justify-items: end; }
+  .selected-games strong { font-size: 1.05rem; }
+  .selected-games svg { display: inline; }
+  .game-score { gap: .45rem; font-size: .9rem; font-weight: 700; }
+
+  /* Game-by-game view. */
+  .log-label { display: block; text-align: center; padding-bottom: .65rem; }
+  .trend-log li { gap: .6rem; border-top: var(--rule); }
+  .trend-log li > small { width: 3rem; }
+  .trend-log a { padding: .6rem .25rem; gap: .9rem; }
+  .log-opponent { width: 31%; font-size: .94rem; font-weight: 650; }
+  .trend-log a > span:last-child { flex: 1; color: var(--team); }
+  .trend-log a > span:last-child.win { color: var(--color-success); }
+  .trend-log a > span:last-child.loss { color: var(--color-error); }
+  .bar-track { flex: 1; height: .5rem; background: var(--color-base-300); border-radius: 1rem; }
+  .bar-track i { display: block; height: 100%; background: currentColor; border-radius: inherit; }
+  .left-side .bar-track i { margin-left: auto; }
+  .trend-log a > span:last-child b { min-width: 3.5rem; text-align: center; font: 700 1.4rem/1.1 var(--font-display); }
+
+  /* Phase-wide breakdowns. */
+  .phase-breakdown { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 1rem; align-items: start; }
+  .phase-panel h2 { margin-bottom: .65rem; }
+  .phase-panel table { width: 100%; text-align: right; table-layout: fixed; }
+  .phase-panel :is(td,th) { padding: .8rem .2rem; border-bottom: var(--rule); }
+  .phase-panel th:first-child { width: 40%; text-align: left; }
+  .phase-panel thead th:first-child { color: var(--dim); font-size: .88rem; }
+  .phase-panel thead th:nth-child(2), .phase-panel td.ahead:nth-child(2), .opponent-head strong:first-of-type { color: var(--primary-text); }
+  .phase-panel thead th:nth-child(3), .phase-panel td.ahead:nth-child(3), .opponent-head strong:last-of-type { color: var(--side-b); }
+  .phase-panel td { font-weight: 650; }
+  .phase-panel td small { margin-left: .6rem; }
+  .phase-panel > small { display: block; margin-top: .65rem; }
+  .phase-panel summary, .opponent-head {
+    display: grid;
+    align-items: center;
+    gap: .6rem;
+    grid-template-columns: minmax(0,1fr) 22% 22% 1rem;
+    min-height: 3.2rem;
+    text-align: right;
+    border-top: var(--rule);
+  }
+  .opponent-head { font-size: .86rem; }
+  .opponent-head span, .phase-panel summary > span { text-align: left; }
+  .phase-panel summary { cursor: pointer; }
+  .phase-panel details a { padding: .5rem; min-height: 44px; flex-wrap: wrap; font-size: .9rem; }
+  .phase-panel > button { min-height: 44px; width: 100%; border-top: var(--rule); color: var(--primary-text); font-weight: 700; }
+
+  @media (hover:hover) {
+    .trend-metric:hover, .selected-games a:hover, .game-stepper button:enabled:hover, .trend-log a:hover,
+    .phase-panel summary:hover, .phase-panel details a:hover, .phase-panel > button:hover { background: var(--hover); }
+    .form-strip a:hover { outline: 1px solid var(--dim); border-radius: var(--radius-field); }
+  }
+  @media (prefers-reduced-motion:no-preference) {
+    .metric-label svg, summary svg { transition: transform 160ms ease-out; }
+    .trend-metric { transition: background 150ms; }
+    .bar-track i { transition: width 220ms ease-out; }
+  }
+}
+[data-theme="light-euroleague"] .compare-trends { --side-b: color-mix(in srgb, var(--color-secondary) 85%, var(--color-base-content)); }
+
+@container (max-width: 72rem) {
+  .compare-trends {
+    .trend-heading > div { flex-direction: column; align-items: start; }
+    .trend-heading > .right-side { flex-direction: column; align-items: end; }
+    .phase-panel td small { display: block; margin-left: 0; }
+    .bar-track { display: none; }
+    .trend-log a { gap: .55rem; }
+    .log-opponent { flex: 1; }
+    .trend-log a > span:last-child { flex: none; }
+  }
+}
+@container (max-width: 57rem) {
+  .compare-trends {
+    .phase-breakdown { grid-template-columns: minmax(0,1fr); }
+    .metric-side { gap: .75rem; }
+    .metric-label { width: 6rem; font-size: .9rem; }
+    .metric-average { min-width: 5rem; }
+    .trend-log .full-label { display: none; }
+    .trend-log .short-label { display: inline; }
+    .trend-log a > img, .trend-log a > span.size-9 { display: none; }
+    .trend-toolbar { gap: .6rem; }
+    .trend-toolbar h2 { flex-basis: 100%; }
+  }
+}
+@container (max-width: 45rem) {
+  .compare-trends {
+    .trend-heading, .trend-readout { grid-template-columns: repeat(2,minmax(0,1fr)); gap: .75rem; }
+    .trend-heading > :last-child { grid-area: 2 / 1 / auto / -1; max-width: none; }
+    .trend-heading select { justify-self: stretch; }
+    .form-strip > div { gap: .15rem; }
+    .trend-heading > div { align-self: stretch; }
+    .form-strip a { min-height: 44px; }
+    .form-strip .result { width: 1.5rem; }
+    .trend-heading .full-label, .opponent .full-label { display: none; }
+    .trend-heading .short-label, .opponent .short-label { display: inline; }
+    .trend-heading small { font-size: .8rem; }
+    .trend-toolbar .overview-switch, .chart-toolbar .overview-switch { width: 100%; }
+    .trend-toolbar .overview-switch button, .chart-toolbar .overview-switch button { padding-inline: .32rem; font-size: .82rem; }
+    .trend-metric { padding: 1rem 0; gap: .45rem; }
+    .metric-side { display: grid; grid-template-columns: minmax(0,1fr); gap: .38rem; }
+    .metric-average { min-width: 0; }
+    .metric-average strong { font-size: 1.55rem; }
+    .metric-average small { font-size: .78rem; }
+    .metric-side b { min-width: 0; text-align: inherit; }
+    .metric-side svg { height: 2.8rem; }
+    .metric-label { width: 5rem; font-size: .85rem; flex-direction: column; gap: .2rem; }
+    .trend-legend { font-size: .86rem; width: 100%; gap: .5rem; }
+    .game-chart { padding: .75rem 0; }
+    .trend-plot { height: 11rem; margin: 1.6rem .7rem 2.6rem 2.6rem; }
+    .tick span { font-size: .69rem; }
+    .game-stepper { grid-area: 1 / 1 / auto / -1; }
+    .selected-games > * { grid-row: 2; align-self: start; padding: 0; font-size: .82rem; }
+    .selected-games .right-side { grid-column: 2; }
+    .selected-games strong { font-size: .94rem; }
+    .selected-games svg { display: none; }
+    .trend-notes { gap: .25rem; }
+    .trend-log li { gap: .25rem; }
+    .trend-log li > small { width: 1.35rem; }
+    .trend-log a { display: grid; grid-template-columns: 1fr auto; gap: .3rem; padding-inline: 0; }
+    .trend-log a.right-side { grid-template-columns: auto 1fr; }
+    .log-opponent { width: auto; font-size: .85rem; }
+    .trend-log a > span:last-child { grid-area: 1 / 2; }
+    .trend-log a.right-side > span:last-child { grid-column: 1; }
+    .trend-log a > span:last-child b { font-size: 1.2rem; min-width: 0; }
+    .trend-log .game-score { grid-column: 1 / -1; grid-row: 2; }
+    .game-score { font-size: .81rem; gap: .3rem; }
+    .phase-panel table, .phase-panel summary { font-size: .9rem; }
+    .phase-panel summary > span img { display: none; }
+    .phase-panel summary, .opponent-head { gap: .28rem; grid-template-columns: 1fr 23% 23% 1rem; }
+    .opponent-head { font-size: .79rem; }
+  }
+}
+@container (max-width: 21rem) {
+  .compare-trends {
+    .side-heading, .form-strip > div, .game-stepper, .game-score { flex-wrap: wrap; gap: .2rem; }
+    .side-heading { flex-direction: column; align-items: start; }
+    .right-side .side-heading { flex-direction: column; align-items: end; }
+    .trend-log a, .trend-log a.right-side { grid-template-columns: minmax(0,1fr); }
+    .trend-log a > span:last-child { grid-area: 3 / 1; }
+    .trend-log .game-score { grid-column: 1; }
+    .form-strip .result { width: 1.28rem; }
+    .form-strip > div { gap: .1rem; }
+    .phase-panel table { font-size: .8rem; }
+  }
+}
+@container (max-width: 17rem) {
+  .compare-trends {
+    .trend-metric { grid-template-columns: repeat(2,minmax(0,1fr)); }
+    .metric-label { grid-area: 1 / 1 / auto / -1; width: auto; flex-direction: row; }
+    .trend-heading .result { width: 1.2rem; }
+    .form-strip { display: none; }
+    .trend-heading > .right-side, .trend-heading > .left-side { align-items: center; text-align: center; }
+    .trend-heading .side-heading { align-items: center; }
+    .game-stepper b { order: -1; width: 100%; min-width: 0; }
+    .tick span { font-size: .62rem; }
+    .trend-log li, .trend-readout, .phase-panel summary, .opponent-head { grid-template-columns: repeat(2,minmax(0,1fr)); }
+    .trend-log li > small, .opponent-head span, .phase-panel summary > span { grid-column: 1 / -1; width: auto; text-align: center; }
+    .phase-panel summary svg { display: none; }
+    .phase-panel summary, .opponent-head { text-align: center; padding-block: .45rem; }
+    .phase-panel summary > span { justify-content: center; }
+    .phase-panel th:first-child { width: 35%; }
+    .phase-panel :is(td,th) { padding-inline: .1rem; }
+  }
+}

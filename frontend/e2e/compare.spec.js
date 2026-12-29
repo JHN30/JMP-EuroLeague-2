@@ -10,7 +10,11 @@ for (const source of ["Top scorers", "Rosters"]) {
     if (source === "Rosters") await page.getByRole("tab", { name: "Rosters" }).click();
     else await expect(page.getByText("Top three scorers per team by points per game", { exact: true })).toBeVisible();
 
-    const matchup = page.locator('main a[href*="/compare?view=players&playerA="]').first();
+    // During a tab transition Overview can still have a player link for the same pair.
+    const sourcePanel = source === "Rosters"
+      ? page.getByRole("region", { name: "Position matchups" })
+      : page.locator(".panel", { has: page.getByRole("heading", { name: "Team leaders" }) });
+    const matchup = sourcePanel.locator('a[href*="/compare?view=players&playerA="]').first();
     const playersUrl = new URL(await matchup.getAttribute("href"), page.url());
     const players = page.getByRole("group", { name: "Players compared" });
     async function expectPlayers() {
@@ -66,7 +70,7 @@ test("Final Four tallies exclude postseason ratings and use separate rankings", 
   await expect(differential.getByTitle("1st of 4 clubs")).toBeVisible();
 
   await page.getByLabel("Comparison phase").selectOption("RS");
-  await expect(phase.getByText("Margin of victory")).toBeVisible();
+  await expect(phase.locator("li").filter({ hasText: "Margin of victory" })).toBeVisible();
   await expect(postseason).toHaveCount(0);
   await page.getByRole("tab", { name: "Overview" }).click();
   await expect(page.getByText(/Regular Season rankings across 20 clubs on 16 measures/)).toBeVisible();
@@ -160,7 +164,7 @@ test("Compare offers the games of a round, and a game opens the comparison of it
 
   // The current season has games still to play, so the coming round is on offer.
   await page.goto("/2026/compare");
-  await expect(page.getByText("UPCOMING GAMES")).toBeVisible();
+  await expect(page.getByRole("region", { name: /^Round/ })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Compare any two teams" })).toBeVisible();
   const games = page.getByRole("button", { name: /^Compare .+ and .+/ });
   await expect(games.first()).toBeVisible();
@@ -188,10 +192,12 @@ test("Compare offers the games of a round, and a game opens the comparison of it
 
   // The rosters of the two clubs are compared in their own section.
   await sections.getByRole("tab", { name: "Rosters" }).click();
-  await expect(page.getByText("Points of the top 3 scorers")).toBeVisible();
-  // The most impactful players of each club, then both squads: four tables.
-  await expect(page.getByRole("heading", { name: "Most impactful players" })).toBeVisible();
-  await expect(page.getByRole("table")).toHaveCount(4);
+  await expect(page.getByRole("heading", { name: "Rotation depth" })).toBeVisible();
+  await page.locator(".profile summary").click();
+  await expect(page.getByText("Top 3 scorers combined · PPG")).toBeVisible();
+  await expect(page.getByRole("table", { name: /per game/ }).first()).toBeVisible();
+  await page.getByRole("button", { name: "Impact", exact: true }).click();
+  await expect(page.getByRole("table", { name: /impact/ }).first()).toBeVisible();
 
   await page.getByRole("link", { name: "Choose teams" }).click();
   await expect(page.getByRole("heading", { name: "Compare any two teams" })).toBeVisible();
@@ -255,7 +261,7 @@ test("the Players tab suggests pairs of leaders and the round's star matchups, e
   const { games: next } = await (await page.request.get("http://localhost:3000/api/seasons/2026/games?status=scheduled&order=asc&limit=1")).json();
   const matchups = page.getByRole("region", { name: /^Round|^Star/ }).getByRole("button");
   if (next.length > 0) {
-    await expect(page.getByText("STAR MATCHUPS")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Player matchups" })).toBeVisible();
     expect(await matchups.count()).toBeGreaterThan(0);
   }
 
@@ -450,3 +456,156 @@ for (const side of ["A", "B"]) {
     await expect(page).toHaveURL(url => url.searchParams.get("team" + other) === "OLY" && url.searchParams.get("team" + side) === "MAD");
   });
 }
+
+test("player search cannot commit a stale result and recovers from a failed query", async ({ page }) => {
+  let fail = true;
+  await page.route(/\/api\/seasons\/2026\/players\?.*search=/, async route => {
+    const search = new URL(route.request().url()).searchParams.get("search");
+    if (search === "Nunn" && fail) {
+      fail = false;
+      return route.fulfill({ status: 503, json: {} });
+    }
+    const player = search === "Nunn" ? { name: "Nunn, Kendrick", personKey: "012774" } : { name: "Vezenkov, Sasha", personKey: "003469" };
+    return route.fulfill({ json: { players: [player] } });
+  });
+  await page.goto("/2026/compare?view=players");
+  const input = page.getByRole("combobox", { name: "Player A" });
+  await input.fill("Vezenkov");
+  await expect(page.getByRole("option", { name: /Vezenkov/ })).toBeVisible();
+  await input.fill("Nunn");
+  await input.press("Enter");
+  await expect(page.getByRole("alert")).toContainText("Could not search for players");
+  await expect(page).not.toHaveURL(/playerA=/);
+  await page.getByRole("button", { name: "Retry", exact: true }).click();
+  await expect(input).toHaveValue("Nunn");
+  await expect(page.getByRole("option", { name: /Nunn/ })).toBeVisible();
+  await input.press("Enter");
+  await expect(page).toHaveURL(/playerA=012774/);
+  await expect(page.getByRole("combobox", { name: "Player B" })).toBeFocused();
+  await page.getByRole("button", { name: "Change", exact: true }).click();
+  await expect(input).toBeFocused();
+});
+
+test("duplicate player links ask for a different player B", async ({ page }) => {
+  await page.goto("/2025/compare?view=players&playerA=003527&playerB=003527");
+  await expect(page.getByText(/Choose a different opponent for Player B/)).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Player B" })).toBeVisible();
+  await expect(page.getByRole("tablist", { name: "Comparison section" })).toHaveCount(0);
+});
+
+test.describe("Compare Overview quick comparison", () => {
+  test.use({ hasTouch: true });
+  test("Recent results honors the last quick selection and reduced motion", async ({ page }) => {
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/2026/compare?teamA=ULK&teamB=PAN&phase=RS");
+    const options = page.getByRole("group", { name: "Recent results" });
+    const ten = options.getByRole("button", { name: "Last 10" });
+    const five = options.getByRole("button", { name: "Last 5" });
+    const games = page.locator(".overview-result");
+    await expect(games).toHaveCount(10);
+
+    // Both choices can arrive before the browser has finished its first snapshot.
+    await options.getByRole("button").evaluateAll(async ([short, long]) => {
+      long.click();
+      short.click();
+      await document.activeViewTransition?.finished;
+    });
+    await expect(five).toHaveAttribute("aria-pressed", "true");
+    await expect(games).toHaveCount(10);
+
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await ten.press("Enter");
+    await expect(ten).toBeFocused();
+    await expect(games).toHaveCount(20);
+    expect(await page.evaluate(() => Boolean(document.activeViewTransition))).toBe(false);
+    await five.tap();
+    await expect(games).toHaveCount(10);
+    expect(errors).toEqual([]);
+  });
+
+  test("Last 10 stacks meetings under leaders on desktop and keeps the selected category", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/2026/compare?teamA=ULK&teamB=PAN&phase=RS");
+    const panel = (name) => page.locator("main .panel", { has: page.getByRole("heading", { name, exact: true }) });
+    const results = panel("Recent results");
+    const leaders = panel("Team leaders");
+    const meetings = panel("MEETINGS");
+    const rebounds = leaders.getByRole("button", { name: "REB" });
+    await rebounds.click();
+    await expect(meetings).toBeVisible();
+    const bounds = () => Promise.all([results, leaders, meetings].map((item) => item.boundingBox()));
+    await results.getByRole("button", { name: "Last 10" }).click();
+    await expect(results.getByRole("link")).toHaveCount(20);
+    const [ten, right, stacked] = await bounds();
+    expect(stacked.x).toBeCloseTo(right.x);
+    expect(stacked.width).toBeCloseTo(right.width);
+    expect(stacked.y).toBeGreaterThan(right.y + right.height);
+    expect(stacked.y).toBeLessThan(ten.y + ten.height);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    const [phoneResults, phoneLeaders, phoneMeetings] = await bounds();
+    expect(phoneLeaders.y).toBeGreaterThan(phoneResults.y + phoneResults.height);
+    expect(phoneMeetings.y).toBeGreaterThan(phoneLeaders.y + phoneLeaders.height);
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await results.getByRole("button", { name: "Last 5" }).click();
+    await expect(results.getByRole("link")).toHaveCount(10);
+    const [five, beside, full] = await bounds();
+    expect(full.x).toBeCloseTo(five.x);
+    expect(full.x + full.width).toBeCloseTo(beside.x + beside.width);
+    await expect(rebounds).toHaveAttribute("aria-pressed", "true");
+  });
+
+  for (const [type, query] of [
+    ["teams", "teamA=ULK&teamB=PAN"],
+    ["players", "view=players&playerA=007831&playerB=003842"],
+  ]) {
+    test(`${type} show values, ranks and the same profile by touch and keyboard`, async ({ page }) => {
+      await page.setViewportSize({ width: 390, height: 850 });
+      await page.goto(`/2026/compare?phase=RS&${query}`);
+      const stats = page.getByRole("region", { name: "Season comparison" });
+      const first = stats.getByRole("listitem").first();
+      await expect(first).toContainText("Points");
+      const values = await first.locator("b").allTextContents();
+      expect(values).toHaveLength(2);
+      await stats.getByRole("button", { name: "Ranks", exact: true }).tap();
+      await expect(first.locator("b")).toHaveText([/^#\d+$/, /^#\d+$/]);
+      await stats.getByRole("button", { name: "Biggest gaps" }).tap();
+      const gaps = await stats.locator(".measure-name small").allTextContents();
+      expect(gaps.length).toBe(6);
+      const distances = gaps.map((label) => parseInt(label, 10) || 0);
+      expect(distances).toEqual([...distances].sort((a, b) => b - a));
+      await stats.getByRole("button", { name: /Show all/ }).tap();
+      expect(await stats.getByRole("listitem").count()).toBeGreaterThan(6);
+      await stats.getByRole("button", { name: "Averages" }).tap();
+      await expect(first.locator("b")).toHaveText(values);
+
+      const profile = page.getByRole("region", { name: "Season profile" });
+      await profile.getByRole("button", { name: /^Assists/ }).tap();
+      const selected = profile.locator("[aria-live]");
+      await expect(selected).toContainText("Assists");
+      const assists = stats.getByRole("listitem").filter({ hasText: "Assists" });
+      await expect(selected.locator("b")).toHaveText(await assists.locator("b").allTextContents());
+      const shooting = profile.getByRole("button", { name: /^Shooting/ });
+      await shooting.focus();
+      await page.keyboard.press("Enter");
+      await expect(shooting).toHaveAttribute("aria-pressed", "true");
+      await expect(selected).toContainText(type === "teams" ? "Effective FG%" : "True shooting %");
+      const recent = page.getByRole("group", { name: type === "teams" ? "Recent results" : "Recent form" });
+      const games = page.locator(type === "teams" ? "a.overview-result" : "a.player-form-row");
+      await expect(games).toHaveCount(10);
+      await recent.getByRole("button", { name: "Last 10" }).tap();
+      await expect(games).toHaveCount(20);
+      if (type === "teams") {
+        const leaders = page.getByRole("group", { name: "Leader category" });
+        await leaders.getByRole("button", { name: "REB" }).tap();
+        await expect(page.getByText("Top three per team by rebounds per game")).toBeVisible();
+        await expect(page.locator(".leader-pair a[href*='playerA=']")).toHaveCount(3);
+      }
+      await page.setViewportSize({ width: 320, height: 800 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    });
+  }
+});

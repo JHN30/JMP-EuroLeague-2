@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { m } from "motion/react";
 import { Link } from "react-router";
@@ -7,7 +7,7 @@ import { getPlayerGames, getTeamGames } from "../lib/api";
 import AsyncState from "../lib/AsyncState";
 import { PlayerFormBodySkeleton, PlayerHighsBodySkeleton, PlayerMeetingsBodySkeleton, PlayerOverviewSkeleton } from "./CompareSkeleton";
 import { formatDate, formatDateTime, formatPerGame } from "../lib/format";
-import { barFill, listContainer, listItem, sectionContainer, sectionItem } from "../lib/motion";
+import { sectionContainer, sectionItem } from "../lib/motion";
 import Panel from "../lib/Panel";
 import PanelHeader from "../lib/PanelHeader";
 import { displayName } from "../lib/playerName";
@@ -15,8 +15,7 @@ import ShortLabel from "../lib/ShortLabel";
 import { fetchLeagueLeaderboard, leaderboardQueryKey } from "../players/leagueLeaderboard";
 import { PROFILE_AXES, SEASON_LINE, rankPlayer } from "../players/playerOverview";
 import { playedLog, seasonHighGames, viewGame } from "../players/gameLog";
-import { ordinal } from "../teams/teamLeague";
-import CompareRadar from "./CompareRadar";
+import OverviewSummary, { OverviewSwitch } from "./OverviewSummary";
 import { chartNames } from "./playerLabels";
 import HeaderTip from "../lib/HeaderTip";
 import PlayerPairHeader from "./PlayerPairHeader";
@@ -24,11 +23,8 @@ import ResultBadge from "../lib/ResultBadge";
 import { gamePath } from "../lib/pagePaths";
 import { toNumber } from "../lib/number";
 
-const FORM_GAMES = 5;
-
 // Each player's colour, as on the radar: A is the primary colour, B the accent.
-const SIDE_TEXT = { a: "text-primary", b: "text-accent" };
-const SIDE_BG = { a: "bg-primary", b: "bg-accent" };
+const SIDE_TEXT = { a: "text-primary", b: "text-secondary" };
 
 // The six numbers of a game line, with the season per-game field each is compared with.
 const LINE_STATS = [
@@ -97,168 +93,68 @@ function leadLine(pool, entityA, entityB, nameA, nameB) {
   return `${nameA} ahead in ${a} of ${counted.length} · ${nameB} in ${b}${level ? ` · ${level} level` : ""}`;
 }
 
-function HeaderPanel({ pool, entityA, entityB, playerA, playerB, seasonCode }) {
+function usePairStats(seasonCode, phaseCode, entityA, entityB) {
+  const leaderboard = useQuery({
+    queryKey: leaderboardQueryKey(seasonCode, phaseCode),
+    queryFn: () => fetchLeagueLeaderboard(seasonCode, phaseCode),
+    enabled: Boolean(phaseCode),
+  });
+  const pool = leaderboard.data ?? [];
+  const playerA = pool.find((player) => player.personKey === entityA.id);
+  const playerB = pool.find((player) => player.personKey === entityB.id);
+  return { leaderboard, pool, playerA, playerB };
+}
+
+export function PlayerOverviewHeader({ seasonCode, phaseCode, entityA, entityB }) {
+  const { pool, playerA, playerB } = usePairStats(seasonCode, phaseCode, entityA, entityB);
   const lead = leadLine(pool, entityA, entityB, ...shortNames(entityA, entityB, playerA, playerB));
   return (
-    <Panel className="p-4">
+    <Panel className="overview-players mb-4 p-4">
+      <h1 className="sr-only">Compare {nameOf(playerA, entityA.label)} and {nameOf(playerB, entityB.label)}</h1>
       <PlayerPairHeader compact seasonCode={seasonCode} entityA={entityA} entityB={entityB} rowA={playerA} rowB={playerB} />
       {lead ? <p className="border-base-300 mt-3 border-t pt-2 text-center text-sm font-semibold">{lead}</p> : null}
     </Panel>
   );
 }
 
-// ---- Profile ----
+const PROFILE_LABELS = { scoring: "Scoring", valuation: "PIR", rebounding: "Rebounds", playmaking: "Assists", steals: "Steals", shooting: "Shooting" };
 
-function strongestAndWeakest(axes, side) {
-  const ranked = axes.filter((axis) => axis[side] !== null).sort((x, y) => y[side] - x[side]);
-  return { best: ranked[0] ?? null, weakest: ranked.length > 1 ? ranked[ranked.length - 1] : null };
-}
-
-// "Best: Scoring 100th · Weakest: Playmaking 50th", in the player's radar colour.
-function ProfileSummary({ name, summary, side }) {
-  if (!summary.best) return null;
-  const part = (label, axis) => (axis ? `${label}: ${axis.label} ${ordinal(axis[side])}` : null);
-  return (
-    <p className="text-sm">
-      <span className={`font-semibold ${SIDE_TEXT[side]}`}>{name}</span>{" "}
-      <span className="muted">{[part("Best", summary.best), part("Weakest", summary.weakest)].filter(Boolean).join(" · ")}</span>
-    </p>
-  );
-}
-
-function ProfilePanel({ pool, entityA, entityB, playerA, playerB }) {
-  // The radar's legend and tooltips name the two players by last name.
-  const [chartNameA, chartNameB] = chartNames(playerA?.playerName ?? entityA.label, playerB?.playerName ?? entityB.label);
-  const axes = useMemo(
-    () =>
-      PROFILE_AXES.map((axis) => ({
-        label: axis.label,
-        a: rankPlayer(pool, entityA.id, axis, { qualifiedOnly: true }).percentile,
-        b: rankPlayer(pool, entityB.id, axis, { qualifiedOnly: true }).percentile,
-      })),
-    [pool, entityA.id, entityB.id],
-  );
-  const haveA = axes.some((axis) => axis.a !== null);
-  const haveB = axes.some((axis) => axis.b !== null);
-  return (
-    <Panel className="p-4">
-      <PanelHeader kicker="PERCENTILE 0-100" title="Profile" />
-      {haveA || haveB ? (
-        <>
-          <CompareRadar axes={axes} labelA={chartNameA} labelB={chartNameB} />
-          <div className="mt-2 flex flex-col gap-1">
-            <ProfileSummary name={chartNameA} summary={strongestAndWeakest(axes, "a")} side="a" />
-            <ProfileSummary name={chartNameB} summary={strongestAndWeakest(axes, "b")} side="b" />
-          </div>
-          {!haveA || !haveB ? <p className="muted mt-2 text-xs">One of the two has not played enough games to be ranked in this phase yet.</p> : null}
-        </>
-      ) : (
-        <p className="muted text-sm">Neither player has enough games to chart percentiles in this phase yet.</p>
-      )}
-    </Panel>
-  );
-}
-
-// ---- Season line ----
-
-// Every row shares this grid so the columns line up. Below sm a row is two lines: the stat name between the two places, then the two
-// numbers with a bar each. From sm it is one line: name, A's place, number and bar, B's bar, number and place.
-const LINE_GRID = "grid items-center gap-x-2 grid-cols-[3.25rem_1fr_1fr_3.25rem] sm:grid-cols-[3.5rem_2.75rem_3rem_1fr_1fr_3rem_2.75rem]";
-
-// One half of the butterfly: A's grows left from the middle, B's right. Its length is the player's percentile in the phase; the better
-// side is in its colour.
-function HalfBar({ percentile, side, better }) {
-  return (
-    <div aria-hidden="true" className="bg-base-300 h-2 min-w-0 overflow-hidden rounded-full">
-      <m.div
-        className={`h-full rounded-full ${better ? SIDE_BG[side] : "bg-base-content/45"} ${side === "a" ? "ml-auto" : ""}`}
-        style={{ width: `${Math.max(4, percentile ?? 0)}%`, originX: side === "a" ? 1 : 0 }}
-        {...barFill}
-      />
-    </div>
-  );
-}
-
-// The player's place among the qualified players, or a dash for one under the minimum games.
-function Place({ ranking, className }) {
-  if (ranking.rank) {
-    return (
-      <span className={`muted text-xs tabular-nums ${className}`} title={`${ordinal(ranking.rank)} of ${ranking.of}`}>
-        {ordinal(ranking.rank)}
-      </span>
-    );
+function PlayerSummary({ pool, entityA, entityB, playerA, playerB }) {
+  function measure(stat) {
+    const percent = stat.field === "trueShootingPercentage";
+    const label = percent ? "True shooting %" : stat.field === "pir" ? "PIR" : stat.title.replace(" per game", "");
+    return {
+      field: stat.field, label, percent,
+      tip: percent ? "Points per shooting possession, including threes and free throws" : stat.title,
+      low: stat.lowerIsBetter,
+      neutral: stat.field === "minutesPlayed",
+      a: rankPlayer(pool, entityA.id, stat, { qualifiedOnly: true }),
+      b: rankPlayer(pool, entityB.id, stat, { qualifiedOnly: true }),
+    };
   }
+  const rows = SEASON_LINE.map(measure);
+  const axes = PROFILE_AXES.map((def) => ({
+    ...(rows.find((row) => row.field === def.field) ?? measure(def)),
+    axis: PROFILE_LABELS[def.key],
+  }));
+  const edges = [
+    ...rows.filter((row) => !row.neutral),
+    axes.find((row) => row.percent),
+    measure({ title: "Turnovers per game", field: "turnovers", group: "traditional", lowerIsBetter: true }),
+  ];
   return (
-    <span className={`muted text-xs ${className}`} title={ranking.unqualified ? "Under the minimum games" : undefined}>
-      {ranking.unqualified ? (
-        <>
-          <span aria-hidden="true">&mdash;</span>
-          <span className="sr-only">Under the minimum games</span>
-        </>
-      ) : null}
-    </span>
-  );
-}
-
-function LineRow({ stat, a, b }) {
-  const neutral = stat.label === "MIN";
-  const better = neutral || a.value === null || b.value === null || a.value === b.value ? null : a.value > b.value ? "a" : "b";
-  const value = (ranking, side, className) => (
-    <span className={`font-semibold tabular-nums ${better === side ? `font-bold ${SIDE_TEXT[side]}` : ""} ${className}`}>{formatPerGame(ranking.value)}</span>
-  );
-  return (
-    <m.li variants={listItem} data-better={better ?? undefined} className={`${LINE_GRID} border-base-300 gap-y-0.5 border-b py-2 text-sm last:border-0`}>
-      <span className="col-span-2 col-start-2 row-start-1 text-center micro-label text-base-content sm:col-span-1 sm:col-start-1 sm:text-left">
-        <HeaderTip tip={stat.title}>{stat.label}</HeaderTip>
-      </span>
-      <Place ranking={a} className="col-start-1 row-start-1 sm:col-start-2" />
-      {value(a, "a", "col-start-1 row-start-2 text-right sm:col-start-3 sm:row-start-1")}
-      <div className="col-start-2 row-start-2 sm:col-start-4 sm:row-start-1">
-        <HalfBar percentile={a.percentile} side="a" better={better === "a"} />
-      </div>
-      <div className="col-start-3 row-start-2 sm:col-start-5 sm:row-start-1">
-        <HalfBar percentile={b.percentile} side="b" better={better === "b"} />
-      </div>
-      {value(b, "b", "col-start-4 row-start-2 text-left sm:col-start-6 sm:row-start-1")}
-      <Place ranking={b} className="col-start-4 row-start-1 text-right sm:col-start-7" />
-    </m.li>
-  );
-}
-
-function SeasonLinePanel({ pool, entityA, entityB, playerA, playerB }) {
-  const [nameA, nameB] = shortNames(entityA, entityB, playerA, playerB);
-  return (
-    <Panel className="p-4">
-      <PanelHeader kicker="PER GAME" title="Season line" />
-      <div aria-hidden="true" className={`${LINE_GRID} muted border-base-300 border-b pb-1 text-xs font-semibold`}>
-        <span className="col-span-2 col-start-1 text-center sm:col-start-3">
-          <span className={SIDE_TEXT.a}>{nameA}</span>
-        </span>
-        <span className="col-span-2 col-start-3 text-center sm:col-start-5">
-          <span className={SIDE_TEXT.b}>{nameB}</span>
-        </span>
-      </div>
-      <m.ul variants={listContainer} initial="hidden" animate="show">
-        {SEASON_LINE.map((stat) => (
-          <LineRow
-            key={stat.label}
-            stat={stat}
-            a={rankPlayer(pool, entityA.id, stat, { qualifiedOnly: true })}
-            b={rankPlayer(pool, entityB.id, stat, { qualifiedOnly: true })}
-          />
-        ))}
-      </m.ul>
-      <p className="muted mt-2 text-xs">The place is among the players with enough games; a bar is the player's percentile.</p>
-    </Panel>
+    <OverviewSummary
+      title="Season line"
+      names={shortNames(entityA, entityB, playerA, playerB)}
+      rows={rows}
+      edges={edges}
+      axes={axes}
+      note="Ranks include players with enough games in this phase."
+    />
   );
 }
 
 // ---- Recent form ----
-
-// The grid of a game row and its header: result, venue, opponent, then the four numbers.
-// Below sm the venue goes in the opponent's cell and the six number columns narrow, so a row fits at 320px.
-const GAME_GRID =
-  "grid items-center grid-cols-[1.5rem_minmax(0,1fr)_repeat(6,minmax(0,1.6rem))] gap-x-1 sm:grid-cols-[1.5rem_1.25rem_minmax(0,1fr)_repeat(6,1.9rem)] sm:gap-x-1.5";
 
 function Change({ value, season }) {
   if (value === null || season === null) return null;
@@ -271,34 +167,33 @@ function Change({ value, season }) {
   );
 }
 
-function FormList({ views, player, label, side, seasonCode }) {
-  const last = views.slice(-FORM_GAMES).reverse();
+function FormList({ views, player, label, side, seasonCode, count }) {
+  const last = views.slice(-count).reverse();
   const average = (key) => (last.length ? last.reduce((sum, view) => sum + view[key], 0) / last.length : null);
   return (
-    <div className="min-w-0">
+    <div className="overview-form min-w-0">
       <p className={`mb-1.5 font-semibold ${SIDE_TEXT[side]}`}>{label}</p>
       {last.length === 0 ? (
         <p className="muted text-sm">No games played yet.</p>
       ) : (
-        // The averages sit beneath the games below xl, where the six columns need the width, and beside them (two by three) from xl.
-        <div className="flex flex-col gap-3 xl:grid xl:grid-cols-[10rem_minmax(0,1fr)] xl:items-start xl:gap-4">
-          <dl className="order-last grid grid-cols-3 gap-2 sm:grid-cols-6 lg:grid-cols-3 xl:order-0 xl:grid-cols-2 xl:gap-y-3">
+        <div className="flex flex-col gap-3">
+          <dl>
             {LINE_STATS.map((stat) => (
               <div key={stat.key} className="min-w-0">
                 <dt className="muted text-xs">
                   <HeaderTip tip={`${stat.full} per game over these ${last.length} games, and the change on the season average`}>{stat.label}</HeaderTip>
                 </dt>
-                <dd className="flex items-baseline gap-1">
-                  <span className="inline-block min-w-12 text-right text-lg font-bold tabular-nums">{formatPerGame(average(stat.key))}</span>
+                <dd className="flex flex-wrap items-baseline gap-1">
+                  <span className="inline-block text-lg font-bold tabular-nums">{formatPerGame(average(stat.key))}</span>
                   <Change value={average(stat.key)} season={toNumber(player?.traditional?.[stat.field])} />
                 </dd>
               </div>
             ))}
           </dl>
           <div className="min-w-0">
-          <div aria-hidden="true" className={`${GAME_GRID} muted px-1 text-[0.65rem] sm:text-xs`}>
+          <div aria-hidden="true" className="player-form-row muted text-xs">
             {LINE_STATS.map((stat, index) => (
-              <span key={stat.key} className={`text-end ${index === 0 ? "col-start-3 sm:col-start-4" : ""}`}>
+              <span key={stat.key} className={`text-end ${index === 0 ? "col-start-3" : ""}`}>
                 {stat.label}
               </span>
             ))}
@@ -309,16 +204,15 @@ function FormList({ views, player, label, side, seasonCode }) {
                 <Link
                   to={gamePath(seasonCode, view.game)}
                   aria-label={`${view.won ? "Won" : view.won === false ? "Lost" : "Played"} ${view.home ? "vs" : "at"} ${shortTeamName(view.opponent)}: ${Math.round(view.pts)} points, ${Math.round(view.reb)} rebounds, ${Math.round(view.ast)} assists, ${Math.round(view.stl)} steals, ${Math.round(view.blk)} blocks, PIR ${Math.round(view.pir)}`}
-                  className={`${GAME_GRID} rounded-field hover:bg-base-200 -mx-1 px-2 py-0.5 text-sm max-sm:min-h-11`}
+                  className="player-form-row rounded-field hover:bg-base-200 text-sm"
                 >
                   <ResultBadge won={view.won ?? null} className="w-6" />
-                  <span className="muted text-xs max-sm:hidden">{view.home ? "vs" : "at"}</span>
-                  <span className="min-w-0 whitespace-nowrap">
-                    <span className="muted me-1 text-xs sm:hidden">{view.home ? "vs" : "at"}</span>
-                    <ShortLabel short={teamCode(view.opponent)} full={shortTeamName(view.opponent)} />
+                  <span className="form-opponent">
+                    <span className="muted me-1 text-xs">{view.home ? "vs" : "at"}</span>
+                    {teamCode(view.opponent)}
                   </span>
                   {LINE_STATS.map((stat) => (
-                    <span key={stat.key} className={`text-end tabular-nums ${stat.key === "pir" ? "font-semibold" : ""}`}>
+                    <span key={stat.key} data-label={stat.label} className={`form-figure text-end tabular-nums ${stat.key === "pir" ? "font-semibold" : ""}`}>
                       {Math.round(view[stat.key])}
                     </span>
                   ))}
@@ -333,16 +227,21 @@ function FormList({ views, player, label, side, seasonCode }) {
   );
 }
 
-function FormPanel({ games, entityA, entityB, playerA, playerB, seasonCode }) {
+function FormPanel({ games, phaseCode, entityA, entityB, playerA, playerB, seasonCode }) {
+  const [formWindow, setFormWindow] = useState("Last 5");
+  const count = formWindow === "Last 5" ? 5 : 10;
   return (
     <Panel className="p-4">
-      <PanelHeader kicker={`LAST ${FORM_GAMES} GAMES`} title="Recent form" />
+      <div className="summary-heading">
+        <h2 className="panel-title">Recent form</h2>
+        <OverviewSwitch label="Recent form" choices={["Last 5", "Last 10"]} value={formWindow} onChange={setFormWindow} />
+      </div>
       {games.status !== "ready" ? (
         <GamesState games={games} skeleton={<PlayerFormBodySkeleton />} />
       ) : (
         <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-2">
-          <FormList views={games.viewsA} player={playerA} label={nameOf(playerA, entityA.label)} side="a" seasonCode={seasonCode} />
-          <FormList views={games.viewsB} player={playerB} label={nameOf(playerB, entityB.label)} side="b" seasonCode={seasonCode} />
+          <FormList count={count} views={games.viewsA.filter(({ game }) => game.phaseCode === phaseCode)} player={playerA} label={nameOf(playerA, entityA.label)} side="a" seasonCode={seasonCode} />
+          <FormList count={count} views={games.viewsB.filter(({ game }) => game.phaseCode === phaseCode)} player={playerB} label={nameOf(playerB, entityB.label)} side="b" seasonCode={seasonCode} />
         </div>
       )}
     </Panel>
@@ -352,9 +251,6 @@ function FormPanel({ games, entityA, entityB, playerA, playerB, seasonCode }) {
 // ---- When they met ----
 
 const roundOf = (game) => game.roundName ?? (game.roundNumber ? `Round ${game.roundNumber}` : game.phaseName ?? "");
-
-// "21 · 6 · 1 · 2 · 0", the points, rebounds, assists, steals and blocks of a game.
-const lineOf = (view) => ["pts", "reb", "ast", "stl", "blk"].map((key) => Math.round(view[key])).join(" · ");
 
 // The games both played this season: as opponents (on different sides of the game) and as teammates (on the same side).
 function sharedGames(viewsA, viewsB) {
@@ -398,7 +294,7 @@ function UpcomingMeetings({ seasonCode, playerA, playerB, title }) {
             <li key={game.gameCode}>
               <Link
                 to={gamePath(seasonCode, game)}
-                className="rounded-field hover:bg-base-200 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 -mx-1 px-2 py-1.5 text-sm max-sm:min-h-11"
+                className="rounded-field hover:bg-base-200 flex min-h-11 flex-wrap items-center justify-between gap-x-3 px-1 py-1.5 text-sm"
               >
                 <span className="min-w-0">
                   <span className="block font-semibold">
@@ -443,38 +339,34 @@ function MeetingsPanel({ games, entityA, entityB, playerA, playerB, seasonCode }
               Met {met.length} {met.length === 1 ? "time" : "times"} &middot; {nameA}&rsquo;s side won {wonByA} &middot; PIR{" "}
               <span className={SIDE_TEXT.a}>{formatPerGame(pirOf("a"))}</span> vs <span className={SIDE_TEXT.b}>{formatPerGame(pirOf("b"))}</span>
             </p>
-            <p aria-hidden="true" className="muted text-center text-xs">PTS &middot; REB &middot; AST &middot; STL &middot; BLK &middot; PIR</p>
-            <div aria-hidden="true" className="grid grid-cols-2 gap-x-3 px-1 text-xs font-semibold sm:grid-cols-[minmax(0,1fr)_10rem_minmax(0,1fr)]">
-              <span className={`sm:text-end ${SIDE_TEXT.a}`}>{nameA}</span>
-              <span className="max-sm:hidden" />
-              <span className={`text-end sm:text-start ${SIDE_TEXT.b}`}>{nameB}</span>
-            </div>
             <ul className="divide-base-300 divide-y">
               {met.map(({ a, b }) => {
-                const higher = a.pir > b.pir ? "a" : b.pir > a.pir ? "b" : null;
                 const clubA = a.home ? a.game.localTeam : a.game.roadTeam;
                 const clubB = b.home ? b.game.localTeam : b.game.roadTeam;
-                const pir = (view, side) => <span className={`font-bold tabular-nums ${higher === side ? SIDE_TEXT[side] : ""}`}>{Math.round(view.pir)}</span>;
                 return (
-                  <li key={a.game.gameCode}>
-                    <Link to={gamePath(seasonCode, a.game)} className="rounded-field hover:bg-base-200 -mx-1 block px-2 py-1.5">
-                      <span className="muted block text-center text-xs">
-                        {formatDate(a.game.scheduledAt)} &middot; {roundOf(a.game)}
-                      </span>
-                      {/* Below sm the score sits on its own line over the two players' lines; from sm the three share one. */}
-                      <span className="grid grid-cols-2 items-center gap-x-3 text-sm sm:grid-cols-[minmax(0,1fr)_10rem_minmax(0,1fr)]">
-                        <span className="row-start-2 tabular-nums sm:row-start-1 sm:text-end">
-                          {lineOf(a)} &middot; {pir(a, "a")}
-                        </span>
-                        <span className="col-span-2 row-start-1 text-center font-semibold whitespace-nowrap tabular-nums sm:col-span-1 sm:col-start-2">
-                          <span className={a.won ? "font-bold" : "muted font-normal"}>{teamCode(clubA)}</span> <span className="inline-block w-[3ch] text-right">{a.clubScore}</span>-<span className="inline-block w-[3ch] text-left">{b.clubScore}</span>{" "}
-                          <span className={b.won ? "font-bold" : "muted font-normal"}>{teamCode(clubB)}</span>
-                        </span>
-                        <span className="row-start-2 text-end tabular-nums sm:col-start-3 sm:row-start-1 sm:text-start">
-                          {pir(b, "b")} &middot; {lineOf(b)}
-                        </span>
-                      </span>
+                  <li key={a.game.gameCode} className="py-2">
+                    <Link to={gamePath(seasonCode, a.game)} className="hover:bg-base-200 flex min-h-11 flex-wrap items-center justify-between gap-x-3 rounded-field px-1 text-sm">
+                      <span className="muted">{formatDate(a.game.scheduledAt)} · {roundOf(a.game)}</span>
+                      <b>{teamCode(clubA)} {a.clubScore}-{b.clubScore} {teamCode(clubB)}</b>
                     </Link>
+                    <div className="overflow-x-auto">
+                      <table className="meeting-lines">
+                        <caption className="sr-only">Player stats for {roundOf(a.game)}</caption>
+                        <thead>
+                          <tr><th scope="col">Player</th>{LINE_STATS.map(({ key, label }) => <th key={key} scope="col">{label}</th>)}</tr>
+                        </thead>
+                        <tbody>
+                          {[a, b].map((view, i) => (
+                            <tr key={i}>
+                              <th scope="row" className={i ? SIDE_TEXT.b : SIDE_TEXT.a}>{i ? nameB : nameA}</th>
+                              {LINE_STATS.map(({ key }) => (
+                                <td key={key} className={view[key] > (i ? a : b)[key] ? "font-bold" : "muted"}>{Math.round(view[key])}</td>
+                              ))}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
                   </li>
                 );
               })}
@@ -489,7 +381,7 @@ function MeetingsPanel({ games, entityA, entityB, playerA, playerB, seasonCode }
   }
   return (
     <Panel className="p-4">
-      <PanelHeader kicker="THIS SEASON" title="When they met" />
+      <PanelHeader title="When they met" />
       {body}
     </Panel>
   );
@@ -505,7 +397,7 @@ function HighValue({ view, stat, seasonCode, side }) {
       to={gamePath(seasonCode, view.game)}
       title={label}
       aria-label={label}
-      className={`rounded-field hover:bg-base-200 flex -mx-1 items-baseline gap-1.5 px-2 py-0.5 max-sm:min-h-11 max-sm:items-center ${side === "a" ? "justify-end" : ""}`}
+      className={`rounded-field hover:bg-base-200 flex flex-wrap items-baseline gap-1.5 px-1 py-0.5 max-sm:min-h-11 max-sm:items-center ${side === "a" ? "justify-end" : ""}`}
     >
       {side === "b" ? <span className={`text-lg font-bold tabular-nums ${SIDE_TEXT.b}`}>{Math.round(view[stat.key])}</span> : null}
       <span className="muted text-xs">
@@ -547,43 +439,29 @@ function HighsPanel({ games, entityA, entityB, playerA, playerB, seasonCode }) {
   }
   return (
     <Panel className="p-4">
-      <PanelHeader kicker="BEST GAMES" title="Season highs" />
+      <PanelHeader title="Season highs" />
       {body}
     </Panel>
   );
 }
 
-// The preview of two players: who they are, their percentiles on one radar beside the per-game line with league places, how each has
-// played lately, the games they met in, and their best games of the season.
 export default function ComparePlayerOverview({ seasonCode, phaseCode, entityA, entityB }) {
-  const leaderboard = useQuery({
-    queryKey: leaderboardQueryKey(seasonCode, phaseCode),
-    queryFn: () => fetchLeagueLeaderboard(seasonCode, phaseCode),
-    enabled: Boolean(phaseCode),
-  });
+  const { leaderboard, pool, playerA, playerB } = usePairStats(seasonCode, phaseCode, entityA, entityB);
   const games = usePairGames(seasonCode, entityA, entityB);
   if (leaderboard.isPending) return <AsyncState status="loading" label="Loading the players" skeleton={<PlayerOverviewSkeleton />} />;
   if (leaderboard.isError) return <AsyncState status="error" message="Could not load the players." onRetry={() => leaderboard.refetch()} />;
-  const pool = leaderboard.data;
-  const playerA = pool.find((player) => player.personKey === entityA.id) ?? null;
-  const playerB = pool.find((player) => player.personKey === entityB.id) ?? null;
-  const props = { pool, entityA, entityB, playerA, playerB, seasonCode };
   const gameProps = { games, entityA, entityB, playerA, playerB, seasonCode };
   return (
-    <m.div className="flex flex-col gap-6" variants={sectionContainer} initial="hidden" animate="show">
+    <m.div className="flex min-w-0 flex-col gap-4 wrap-anywhere" variants={sectionContainer} initial="hidden" animate="show">
       <m.div variants={sectionItem}>
-        <HeaderPanel {...props} />
-      </m.div>
-      <m.div variants={sectionItem} className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-        <ProfilePanel {...props} />
-        <SeasonLinePanel {...props} />
+        <PlayerSummary key={phaseCode} pool={pool} entityA={entityA} entityB={entityB} playerA={playerA} playerB={playerB} />
       </m.div>
       <m.div variants={sectionItem}>
-        <FormPanel {...gameProps} />
+        <FormPanel {...gameProps} phaseCode={phaseCode} />
       </m.div>
-      <m.div variants={sectionItem} className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-2">
-        <MeetingsPanel {...gameProps} />
+      <m.div variants={sectionItem} className="overview-secondary">
         <HighsPanel {...gameProps} />
+        <MeetingsPanel {...gameProps} />
       </m.div>
     </m.div>
   );

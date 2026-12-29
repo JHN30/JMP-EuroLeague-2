@@ -1,432 +1,381 @@
 import { useState } from "react";
+import IconArrowUpRight from "@tabler/icons-react/dist/esm/icons/IconArrowUpRight.mjs";
+import IconChevronDown from "@tabler/icons-react/dist/esm/icons/IconChevronDown.mjs";
 import { useQuery } from "@tanstack/react-query";
-import { m } from "motion/react";
 import { Link } from "react-router";
-import { getSeasons, getSeasonTeams, getTeamPlayersAdvanced, getTeamRoster } from "../lib/api";
+import { getSeasons, getTeamPlayersAdvanced, getTeamRoster } from "../lib/api";
 import AsyncState from "../lib/AsyncState";
-import { ImpactRowsSkeleton, RostersSkeleton } from "./CompareSkeleton";
 import EmptyText from "../lib/EmptyText";
-import HeaderTip from "../lib/HeaderTip";
-import { formatDecimal, formatPerGame } from "../lib/format";
-import { barFill, listContainer, listItem, tableBody, tableRow } from "../lib/motion";
-import Panel from "../lib/Panel";
-import PanelHeader from "../lib/PanelHeader";
-import ShortLabel from "../lib/ShortLabel";
-import { displayName, nameParts } from "../lib/playerName";
+import Crest from "../lib/Crest";
 import { Avatar } from "../leaders/LeaderParts";
-import { formatAdvancedValue } from "../leaders/leaderData";
 import { advancedScopeForPhase } from "../teams/teamLeague";
 import { fetchTeamRosterStats } from "../teams/teamRosterStats";
-import { ROSTER_SUMMARY_TIPS } from "./statTips";
 import { absentFromSeason } from "./teamCompare";
+import { OverviewSwitch } from "./OverviewSummary";
+import { ImpactRowsSkeleton, RostersSkeleton } from "./CompareSkeleton";
 import useClubEntities from "./useClubEntities";
-import Crest from "../lib/Crest";
-import { playerPath } from "../lib/pagePaths";
-import { toNumber } from "../lib/number";
+import { GAME_COLUMNS, IMPACT_COLUMNS, POSITIONS, formatStat, positionGroup, sortedBy, squad } from "./rosterComparison";
+import "./compareRosters.css";
 
 const ROSTER_LIMIT = 100;
+const sides = ["first-side", "second-side"];
 
-// One club's roster: each registered player with the season numbers, the biggest minutes first.
-function buildRows(registrations, statsByPersonKey) {
-  return registrations
-    .map((entry) => {
-      const stats = statsByPersonKey.get(entry.player?.personKey);
-      const traditional = stats?.traditional;
-      const games = toNumber(traditional?.gamesPlayed) ?? 0;
-      return {
-        key: entry.player?.personKey ?? `${entry.dorsal}-${entry.player?.name}`,
-        personKey: entry.player?.personKey,
-        name: entry.player?.name,
-        dorsal: entry.dorsal,
-        position: entry.positionName,
-        country: entry.player?.countryCode,
-        heightCm: toNumber(entry.player?.heightCm),
-        weightKg: toNumber(entry.player?.weightKg),
-        age: toNumber(stats?.playerAge),
-        imageUrl: stats?.playerImageUrl,
-        games,
-        minutes: games > 0 ? toNumber(traditional?.minutesPlayed) : null,
-        points: games > 0 ? toNumber(traditional?.pointsScored) : null,
-        rebounds: games > 0 ? toNumber(traditional?.totalRebounds) : null,
-        assists: games > 0 ? toNumber(traditional?.assists) : null,
-        pir: games > 0 ? toNumber(traditional?.pir) : null,
-      };
-    })
-    .map((row) => ({ ...row, totalMinutes: (row.minutes ?? 0) * row.games, totalPoints: (row.points ?? 0) * row.games }))
-    .sort((a, b) => (b.minutes ?? -1) - (a.minutes ?? -1) || a.dorsal - b.dorsal);
-}
-
-function average(values) {
-  const known = values.filter((value) => value !== null);
-  return known.length === 0 ? null : known.reduce((sum, value) => sum + value, 0) / known.length;
-}
-
-const sumOf = (rows, field) => rows.reduce((sum, row) => sum + row[field], 0);
-// A part of the club's total as a percentage; null when the club has none of it yet.
-const shareOf = (part, whole) => (whole > 0 ? (part / whole) * 100 : null);
-
-// `lastKeys` is the set of players registered with the club last season, or null when there is no last season to compare.
-function summarize(rows, lastKeys) {
-  const topScorers = rows
-    .map((row) => row.points)
-    .filter((value) => value !== null)
-    .sort((a, b) => b - a)
-    .slice(0, 3);
-  const byTotal = [...rows].sort((a, b) => b.totalPoints - a.totalPoints);
-  const points = sumOf(rows, "totalPoints");
-  return {
-    players: rows.length,
-    age: average(rows.map((row) => row.age)),
-    height: average(rows.map((row) => row.heightCm)),
-    weight: average(rows.map((row) => row.weightKg)),
-    nationalities: new Set(rows.map((row) => row.country).filter(Boolean)).size,
-    topThree: topScorers.length === 0 ? null : topScorers.reduce((sum, value) => sum + value, 0),
-    rotation: rows.filter((row) => (row.minutes ?? 0) >= 15).length,
-    topShare: shareOf(byTotal[0]?.totalPoints ?? 0, points),
-    topThreeShare: shareOf(sumOf(byTotal.slice(0, 3), "totalPoints"), points),
-    doubleFigures: rows.filter((row) => (row.points ?? 0) >= 10).length,
-    continuity: lastKeys ? shareOf(sumOf(rows.filter((row) => lastKeys.has(row.personKey)), "totalMinutes"), sumOf(rows, "totalMinutes")) ?? 0 : null,
-  };
-}
-
-// The rows and their group headers share this grid, so the columns line up: name, A's number and bar, B's bar and number. Below sm the
-// bars go and a row is the name and the two numbers, under the clubs' TV codes (the club code when a club has none).
-const ROW_GRID = "grid items-center gap-x-2 grid-cols-[minmax(0,1fr)_4rem_4rem] sm:grid-cols-[11rem_3.5rem_1fr_1fr_3.5rem]";
-
-function HalfBar({ share, side, better }) {
+function Team({ club, side }) {
   return (
-    <div aria-hidden="true" className="h-2 min-w-0 overflow-hidden rounded-full bg-base-300">
-      <m.div
-        className={`h-full rounded-full ${better ? "bg-primary" : "bg-base-content/45"} ${side === "a" ? "ml-auto" : ""}`}
-        style={{ width: `${share}%`, originX: side === "a" ? 1 : 0 }}
-        {...barFill}
-      />
-    </div>
+    <strong className={`club ${sides[side]}`}>
+      <Crest url={club.crestUrl} className="size-8" />
+      <span className="club-name">{club.label}</span>
+      <span className="club-code">{club.code}</span>
+    </strong>
   );
 }
 
-// One measure for both clubs. Only a "higher" measure has a better side; the bars are each a share of the bigger number.
-function ProfileRow({ row }) {
-  const [a, b] = row.raw;
-  const biggest = Math.max(a ?? 0, b ?? 0);
-  const better = row.direction === "higher" && a !== null && b !== null && a !== b ? (a > b ? "a" : "b") : null;
-  const share = (value) => (biggest > 0 && value !== null ? Math.max(4, (value / biggest) * 100) : 0);
-  const tip = ROSTER_SUMMARY_TIPS[row.label];
-  return (
-    <m.li variants={listItem} data-better={better ?? undefined} className={`${ROW_GRID} border-b border-base-300 py-1.5 text-sm last:border-0 sm:py-2`}>
-      <span className="min-w-0 font-medium">{tip ? <HeaderTip tip={tip}>{row.label}</HeaderTip> : row.label}</span>
-      <span className={`text-right font-semibold tabular-nums ${better === "a" ? "font-bold text-primary" : ""}`}>{row.show(a)}</span>
-      <div className="max-sm:hidden">
-        <HalfBar share={share(a)} side="a" better={better === "a"} />
-      </div>
-      <div className="max-sm:hidden">
-        <HalfBar share={share(b)} side="b" better={better === "b"} />
-      </div>
-      <span className={`font-semibold tabular-nums max-sm:text-right sm:text-left ${better === "b" ? "font-bold text-primary" : ""}`}>{row.show(b)}</span>
-    </m.li>
-  );
+function PlayerLink({ player, spotlight = false }) {
+  const name = player.name + (player.multi ? " *" : "");
+  return player.href ? <Link to={player.href}>{name}{spotlight && <IconArrowUpRight aria-hidden="true" size={20} />}</Link> : name;
 }
 
-function ProfileGroup({ title, rows, entityA, entityB }) {
+function CompareLink({ picks: [a, b], seasonCode, phaseCode }) {
+  if (!a?.personKey || !b?.personKey) return null;
+  if (a.personKey === b.personKey) return <small>Pick two different players.</small>;
+  const params = new URLSearchParams({ view: "players", playerA: a.personKey, playerB: b.personKey, phase: phaseCode });
   return (
-    <section aria-label={title}>
-      <div aria-hidden="true" className={`${ROW_GRID} micro-label border-b border-base-300 pb-1`}>
-        <h3 className="text-base-content text-sm tracking-normal normal-case">{title}</h3>
-        <span className="text-right sm:col-span-2 sm:text-center">
-          <ShortLabel short={entityA.tvCode ?? entityA.id} full={entityA.label} />
-        </span>
-        <span className="text-right sm:col-span-2 sm:text-center">
-          <ShortLabel short={entityB.tvCode ?? entityB.id} full={entityB.label} />
-        </span>
-      </div>
-      <m.ul variants={listContainer} initial="hidden" animate="show">
-        {rows.map((row) => (
-          <ProfileRow key={row.label} row={row} />
-        ))}
-      </m.ul>
-    </section>
-  );
-}
-
-const percent = (value) => (value === null ? "—" : `${Math.round(value)}%`);
-
-function RosterProfile({ a, b, entityA, entityB }) {
-  const squad = [
-    { label: "Players", raw: [a.players, b.players], show: (value) => value },
-    { label: "Average age", raw: [a.age, b.age], show: (value) => formatDecimal(value) },
-    { label: "Average height", raw: [a.height, b.height], show: (value) => (value === null ? "—" : `${Math.round(value)} cm`) },
-    { label: "Average weight", raw: [a.weight, b.weight], show: (value) => (value === null ? "—" : `${Math.round(value)} kg`) },
-    { label: "Nationalities", raw: [a.nationalities, b.nationalities], show: (value) => value },
-    { label: "Players on 15+ minutes", raw: [a.rotation, b.rotation], show: (value) => value },
-    ...(a.continuity !== null || b.continuity !== null ? [{ label: "Continuity", raw: [a.continuity, b.continuity], show: percent }] : []),
-  ];
-  const scoring = [
-    { label: "Points of the top 3 scorers", raw: [a.topThree, b.topThree], show: (value) => formatPerGame(value), direction: "higher" },
-    { label: "Top scorer's share", raw: [a.topShare, b.topShare], show: percent },
-    { label: "Top three's share", raw: [a.topThreeShare, b.topThreeShare], show: percent },
-    { label: "Players on 10+ points", raw: [a.doubleFigures, b.doubleFigures], show: (value) => value },
-  ];
-  return (
-    <Panel as="section" aria-label="Rosters compared" className="h-full p-4">
-      <PanelHeader compact level="h2" kicker="SQUADS" title="The two rosters" />
-      <div className="flex flex-col gap-5">
-        <ProfileGroup title="Squad" rows={squad} entityA={entityA} entityB={entityB} />
-        <ProfileGroup title="Scoring spread" rows={scoring} entityA={entityA} entityB={entityB} />
-      </div>
-    </Panel>
-  );
-}
-
-// A player's name in a pinned table cell: below sm the last name only (the full name stays for screen readers), from sm the full name.
-function PlayerName({ name, to }) {
-  const label = <ShortLabel short={nameParts(name).last} full={displayName(name)} />;
-  const className = "block leading-tight font-semibold max-sm:max-w-24 max-sm:wrap-break-word";
-  return to ? (
-    <Link to={to} className={`${className} hover:underline`}>
-      {label}
+    <Link className="compare-link" to={`/${seasonCode}/compare?${params}`} aria-label={`Compare players, ${a.name} and ${b.name}`}>
+      Compare players <span aria-hidden="true">→</span>
     </Link>
-  ) : (
-    <span className={className}>{label}</span>
   );
 }
 
-// ---- Position matchups ----
-
-const POSITIONS = [
-  { key: "Guard", title: "Guards" },
-  { key: "Forward", title: "Forwards" },
-  { key: "Center", title: "Centers" },
-];
-
-// A club's players at one position: the best of them by PIR per game among those who played, the group's share of the club's minutes and
-// points, and its average age and height over everyone registered there.
-function positionGroup(rows, position) {
-  const group = rows.filter((row) => row.position === position);
-  const best = group.filter((row) => row.games > 0 && row.pir !== null).sort((x, y) => y.pir - x.pir)[0] ?? null;
-  return {
-    count: group.length,
-    best,
-    minutes: shareOf(sumOf(group, "totalMinutes"), sumOf(rows, "totalMinutes")),
-    points: shareOf(sumOf(group, "totalPoints"), sumOf(rows, "totalPoints")),
-    age: average(group.map((row) => row.age)),
-    height: average(group.map((row) => row.heightCm)),
-    weight: average(group.map((row) => row.weightKg)),
-  };
-}
-
-function BestPlayer({ player, alignEnd }) {
-  if (!player) return <span className={`muted text-sm ${alignEnd ? "text-right" : ""}`}>—</span>;
+function Fact({ pair, label, values, highlight }) {
   return (
-    <span className={`flex min-w-0 items-center gap-2 ${alignEnd ? "flex-row-reverse text-right" : ""}`}>
-      <Avatar imageUrl={player.imageUrl} size="h-8 w-8 flex-none" />
-      <span className="min-w-0">
-        <span className="block text-sm leading-tight font-semibold wrap-break-word">{displayName(player.name)}</span>
-        <span className="muted block text-xs tabular-nums">{formatPerGame(player.pir)} PIR</span>
-      </span>
-    </span>
-  );
-}
-
-// The group's facts for both clubs, each between the two numbers.
-function PositionFacts({ a, b }) {
-  const facts = [
-    ["Players", a.count, b.count],
-    ["Share of minutes", percent(a.minutes), percent(b.minutes)],
-    ["Share of points", percent(a.points), percent(b.points)],
-    ["Average age", formatDecimal(a.age), formatDecimal(b.age)],
-    ["Average height", a.height === null ? "—" : `${Math.round(a.height)} cm`, b.height === null ? "—" : `${Math.round(b.height)} cm`],
-    ["Average weight", a.weight === null ? "—" : `${Math.round(a.weight)} kg`, b.weight === null ? "—" : `${Math.round(b.weight)} kg`],
-  ];
-  return (
-    <div className="col-span-2 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] gap-x-3 text-xs">
-      {facts.map(([label, valueA, valueB]) => (
-        <div key={label} className="contents">
-          <span className="text-right font-semibold tabular-nums">{valueA}</span>
-          <span className="muted text-center">{label}</span>
-          <span className="font-semibold tabular-nums">{valueB}</span>
-        </div>
+    <div className={highlight ? "fact highlight" : "fact"}>
+      <span>{label}</span>
+      {pair.map((club, i) => (
+        <b key={club.id} className={sides[i]}><span className="sr-only">{club.label} </span>{values[i]}</b>
       ))}
     </div>
   );
 }
 
-// Guards, forwards and centers side by side: each club's best player there (a link to their comparison when both have one) and how
-// much of the club the position carries.
-function PositionMatchups({ seasonCode, rowsA, rowsB }) {
-  return (
-    <Panel as="section" aria-label="Position matchups" className="h-full p-4">
-      <PanelHeader compact level="h2" kicker="BY POSITION" title="Position matchups" />
-      <p className="muted mb-2 text-xs">The best player at each position by PIR per game, over what the position group carries: its share of the club&apos;s minutes and points, its average age, height and weight.</p>
-      <m.ul className="flex flex-col" variants={listContainer} initial="hidden" animate="show">
-        {POSITIONS.map((position) => {
-          const a = positionGroup(rowsA, position.key);
-          const b = positionGroup(rowsB, position.key);
-          const body = (
-            <>
-              <span className="eyebrow col-span-2 block">{position.title}</span>
-              <BestPlayer player={a.best} />
-              <BestPlayer player={b.best} alignEnd />
-              <PositionFacts a={a} b={b} />
-            </>
-          );
-          const className = "grid grid-cols-2 gap-x-4 gap-y-1.5 rounded-field px-2 py-2.5";
-          return (
-            <m.li key={position.key} variants={listItem} className="border-b border-base-300 last:border-0">
-              {a.best && b.best ? (
-                <Link
-                  to={`/${seasonCode}/compare?view=players&playerA=${encodeURIComponent(a.best.personKey)}&playerB=${encodeURIComponent(b.best.personKey)}`}
-                  aria-label={`Compare ${displayName(a.best.name)} and ${displayName(b.best.name)}, the best ${position.title.toLowerCase()}`}
-                  className={`${className} hover:bg-base-200`}
-                >
-                  {body}
-                </Link>
-              ) : (
-                <div className={className}>{body}</div>
-              )}
-            </m.li>
-          );
-        })}
-      </m.ul>
-    </Panel>
-  );
+function measure(value, unit = "") {
+  if (value == null) return "—";
+  return unit === "decimal" ? value.toFixed(1) : Math.round(value) + unit;
 }
 
-// ---- The most impactful players ----
+function PositionMatchups({ pair, seasonCode, phaseCode, showShares }) {
+  const [position, setPosition] = useState(() =>
+    POSITIONS.find((role) => pair.every((club) => positionGroup(club, role).count)) ?? "All"
+  );
+  const [selections, setSelections] = useState({});
+  const groups = pair.map((club) => positionGroup(club, position));
+  const options = groups.map((group) => sortedBy(group.rows, "pir"));
+  const picks = options.map((players, i) => players.find((p) => p.key === selections[position]?.[i]) ?? players[0]);
+  const noun = position === "All" ? "player" : position.slice(0, -1).toLowerCase();
+  const facts = [
+    ["count", "Played"],
+    ...(position === "All" ? [] : [["minutes", "Min share", "%"], ["points", "Pts share", "%"]]),
+    ["height", "Avg height", " cm"], ["age", "Avg age", "decimal"], ["weight", "Avg weight", " kg"],
+  ];
+  const metrics = [["pir", "PIR"], ["minutes", "Minutes"], ["points", "Points"], ["rebounds", "Rebounds"], ["assists", "Assists"]];
+  if (showShares) metrics.push(["winShares", "Win Shares (total)"]);
 
-const IMPACT_SHOWN = 5;
-const IMPACT_COLUMNS = [
-  { key: "per", label: "PER", format: "decimal", tip: "Player efficiency rating; the league average is 15" },
-  { key: "winShares", label: "WS", format: "decimal2", tip: "Win Shares: how many of the team's wins the player is responsible for" },
-  { key: "winSharesPer40", label: "WS/40", format: "decimal3", tip: "Win Shares per 40 minutes; about 0.100 is average" },
-  { key: "usgPct", label: "USG%", format: "percent", tip: "Usage: the share of the team's possessions that end with the player" },
-  { key: "tsPct", label: "TS%", format: "percent", tip: "True shooting percentage" },
-  { key: "pie", label: "PIE", format: "pie", tip: "Player impact estimate" },
-];
-
-function ImpactTable({ seasonCode, entity, crestUrl, players, imageOf }) {
-  const top = players
-    .filter((player) => player.winShares !== null && player.winShares !== undefined)
-    .sort((x, y) => Number(y.winShares) - Number(x.winShares))
-    .slice(0, IMPACT_SHOWN);
-  const best = top.length ? Number(top[0].winShares) : 0;
   return (
-    <Panel className="p-3">
-      <div className="mb-2 flex items-center gap-2">
-        <Crest url={crestUrl} className="h-7 w-7 flex-none" />
-        <h3 className="subhead min-w-0">{entity.label}</h3>
-        <p className="muted ms-auto text-xs">Top {IMPACT_SHOWN} by Win Shares</p>
+    <section aria-label="Position matchups">
+      <div className="section-title">
+        <h2 className="panel-title">Position matchups</h2>
+        <OverviewSwitch label="Matchup position" choices={[...POSITIONS, "All"]} value={position} onChange={setPosition} />
       </div>
-      {top.length === 0 ? (
-        <p className="muted text-sm">No advanced numbers for this club yet.</p>
-      ) : (
-        <div className="overflow-x-auto overscroll-x-contain">
-          <table className="data-table-sticky table table-sm w-full [&_td]:py-1">
-            <thead>
-              <tr className="muted text-xs uppercase">
-                <th>Player</th>
-                {IMPACT_COLUMNS.map((column) => (
-                  <th key={column.key} className="text-right" title={column.tip}>
-                    {column.label}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <m.tbody variants={tableBody} initial="hidden" animate="show">
-              {top.map((player) => {
-                return (
-                  <m.tr key={player.personKey} variants={tableRow}>
-                    <td>
-                      <div className="flex min-w-0 items-center gap-2">
-                        <Avatar imageUrl={imageOf(player.personKey)} size="h-7 w-7 max-sm:hidden" />
-                        <div className="min-w-0 flex-1">
-                          <PlayerName name={player.playerName} to={playerPath(seasonCode, player.personKey, player.playerName)} />
-                          <div aria-hidden="true" className="mt-1 h-1 w-24 overflow-hidden rounded-full bg-base-300 max-sm:w-full">
-                            <div className="h-full rounded-full bg-primary" style={{ width: (best > 0 ? Math.max(6, (Number(player.winShares) / best) * 100) : 0) + "%" }} />
-                          </div>
-                        </div>
-                      </div>
-                    </td>
-                    {IMPACT_COLUMNS.map((column) => (
-                      <td key={column.key} className={"text-right tabular-nums " + (column.key === "winShares" ? "font-semibold" : "")}>
-                        {formatAdvancedValue(column, player[column.key])}
-                      </td>
-                    ))}
-                  </m.tr>
-                );
-              })}
-            </m.tbody>
-          </table>
+      <div className="panel">
+        <div className="spotlight">
+          {pair.map((club, i) => {
+            const player = picks[i];
+            return (
+              <div className={`spot ${sides[i]}`} key={club.id}>
+                <Team club={club} side={i} />
+                {player ? (
+                  <>
+                    <Avatar imageUrl={player.imageUrl} size="portrait" />
+                    <div className="player-name"><PlayerLink player={player} spotlight /></div>
+                    <small>{[player.games + " GP", player.heightCm && player.heightCm + " cm", player.age && player.age + " yrs"].filter(Boolean).join(" · ")}</small>
+                    <label className="pick">
+                      Change {noun} <IconChevronDown aria-hidden="true" size={16} />
+                      <select aria-label={`Choose a ${club.label} ${noun}`} value={player.key}
+                        onChange={(event) => setSelections({ ...selections, [position]: { ...selections[position], [i]: event.target.value } })}>
+                        {options[i].map((p) => <option key={p.key} value={p.key}>{p.name} · {formatStat(p, "pir")} PIR</option>)}
+                      </select>
+                    </label>
+                  </>
+                ) : <small>No appearances</small>}
+              </div>
+            );
+          })}
+          <div className="match-stats" aria-live="polite">
+            <small>{selections[position] ? "Selected players" : "Highest PIR per game"}</small>
+            {metrics.map(([key, label]) => (
+              <Fact key={key} pair={pair} label={label} values={picks.map((p) => formatStat(p, key))} highlight={key === "pir"} />
+            ))}
+            <CompareLink {...{ picks, seasonCode, phaseCode }} />
+          </div>
         </div>
-      )}
-    </Panel>
+        <div className={position === "All" ? "position-summary all-positions" : "position-summary"}>
+          <h3>All {noun}s</h3>
+          {facts.map(([key, label, unit]) => (
+            <Fact key={key} pair={pair} label={label} values={groups.map((g) => measure(g[key], unit))} />
+          ))}
+        </div>
+      </div>
+    </section>
   );
 }
 
-function RosterTable({ seasonCode, entity, crestUrl, rows }) {
-  const [showUnplayed, setShowUnplayed] = useState(false);
-  const unplayed = rows.filter((row) => row.games === 0).length;
-  const shown = showUnplayed ? rows : rows.filter((row) => row.games > 0);
+function Distribution({ pair, share }) {
   return (
-    <Panel className="p-3">
-      <div className="mb-2 flex items-center gap-2">
-        <Crest url={crestUrl} className="h-7 w-7 flex-none" />
-        <h3 className="subhead min-w-0">{entity.label}</h3>
-        <p className="muted ms-auto text-xs">{rows.length} players · per game</p>
+    <div className="panel distribution">
+      {pair.map((club, i) => {
+        const values = POSITIONS.map((position) => positionGroup(club, position)[share]);
+        return (
+          <div key={club.id} className={sides[i]}>
+            <div className="section-title">
+              <Team club={club} side={i} />
+              <small>{club.profile.rotation} players on 15+ min</small>
+            </div>
+            <div className="shares" aria-hidden="true">
+              {values.map((v, j) => <span key={j} style={{ width: (v ?? 0) + "%" }} />)}
+            </div>
+            <div className="legend">
+              {POSITIONS.map((label, j) => <span key={label}>{label} <b>{measure(values[j], "%")}</b></span>)}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function RankPlayer({ club, player, side, metric, maximum }) {
+  const value = player?.[metric];
+  return (
+    <span className={`rank-player ${sides[side]}`}>
+      <span className="sr-only">{club.label} </span>
+      {player ? (
+        <>
+          <span className="rank-name">
+            <Avatar imageUrl={player.imageUrl} size="size-11" />
+            <span><span className="team-prefix" aria-hidden="true">{club.code} · </span>{player.name}{player.multi && " *"}<small>{player.position}</small></span>
+          </span>
+          <span aria-hidden="true" className="track"><span style={{ width: Math.max(0, value / maximum) * 100 + "%" }} /></span>
+          <b>{formatStat(player, metric)}</b>
+        </>
+      ) : "—"}
+    </span>
+  );
+}
+
+function RankList({ pair, position, metric, seasonCode, phaseCode }) {
+  const [expanded, setExpanded] = useState(null);
+  const [all, setAll] = useState(false);
+  const rows = pair.map((club) => sortedBy(positionGroup(club, position).rows.filter((row) => row[metric] != null), metric));
+  const count = Math.max(...rows.map((group) => group.length));
+  const maximum = Math.max(0.01, ...rows.map((group) => group[0]?.[metric] ?? 0));
+  if (!count) return <EmptyText>No players with this stat in this group.</EmptyText>;
+  return (
+    <div className="panel ranks">
+      <div className="rank-line">
+        <Team club={pair[0]} side={0} />
+        <b>{[...GAME_COLUMNS, ...IMPACT_COLUMNS].find((column) => column.key === metric).label}</b>
+        <Team club={pair[1]} side={1} />
       </div>
-      <div className="overflow-x-auto overscroll-x-contain">
-        <table className="data-table-sticky table table-sm w-full [&_td]:py-1">
+      {Array.from({ length: all ? count : Math.min(count, 5) }, (_, index) => {
+        const picks = rows.map((group) => group[index]);
+        const open = index === expanded;
+        return (
+          <div className="rank-row" key={index}>
+            <button type="button" className="rank-line" aria-expanded={open} onClick={() => setExpanded(open ? null : index)}
+              onKeyDown={(event) => { if (event.key === "Escape") setExpanded(null); }}>
+              <RankPlayer club={pair[0]} player={picks[0]} side={0} metric={metric} maximum={maximum} />
+              <span className="rank-index"><span className="sr-only">Rank </span>{index + 1}<IconChevronDown aria-hidden="true" size={16} /></span>
+              <RankPlayer club={pair[1]} player={picks[1]} side={1} metric={metric} maximum={maximum} />
+            </button>
+            {open && (
+              <div className="rank-details">
+                {GAME_COLUMNS.map(({ key, label }) => (
+                  <Fact key={key} pair={pair} label={label} values={picks.map((p) => formatStat(p, key))} />
+                ))}
+                {picks.every(Boolean) ? <CompareLink {...{ picks, seasonCode, phaseCode }} /> : <PlayerLink player={picks[0] ?? picks[1]} />}
+              </div>
+            )}
+          </div>
+        );
+      })}
+      {count > 5 && (
+        <button type="button" className="show-all" aria-expanded={all} onClick={() => { setAll(!all); setExpanded(null); }}>
+          {all ? "Show top 5" : `Show all ${count} ranks`}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function Rotation({ pair, seasonCode, phaseCode, showShares }) {
+  const [rank, setRank] = useState("Minutes");
+  const [position, setPosition] = useState("All");
+  const metrics = { Minutes: "minutes", Points: "points", PIR: "pir" };
+  if (showShares) metrics["Win Shares"] = "winShares";
+  const metric = metrics[rank] ?? "minutes";
+  const share = metric === "points" ? "points" : "minutes";
+  return (
+    <section aria-label="Rotation depth">
+      <div className="section-title">
+        <h2 className="panel-title">Rotation depth</h2>
+        <OverviewSwitch label="Rank players by" choices={Object.keys(metrics)} value={metrics[rank] ? rank : "Minutes"} onChange={setRank} />
+      </div>
+      <Distribution pair={pair} share={share} />
+      <div className="section-title">
+        <OverviewSwitch label="Rotation position" choices={["All", ...POSITIONS]} value={position} onChange={setPosition} />
+        <small>Estimated share of {share} by position · Select a rank to compare</small>
+      </div>
+      <RankList key={position + metric} {...{ pair, position, metric, seasonCode, phaseCode }} />
+    </section>
+  );
+}
+
+function RosterTable({ club, side, columns, impact, sort, changeSort, include, active }) {
+  const eligible = impact ? club.rows.filter((row) => columns.some(({ key }) => row[key] != null)) : include ? club.rows : club.played;
+  const rows = sortedBy(eligible, sort.key, sort.desc);
+  return (
+    <div className={`panel squad ${sides[side]} ${active ? "active-squad" : ""}`}>
+      <div className="section-title">
+        <Team club={club} side={side} />
+        <small>{impact ? `${rows.length} with data` : `${club.played.length} played · ${club.rows.length} registered`}</small>
+      </div>
+      {rows.length ? (
+        <table aria-label={club.label + (impact ? " impact" : " per game")}>
           <thead>
-            <tr className="muted text-xs uppercase">
-              <th>Player</th>
-              <th className="text-right">GP</th>
-              <th className="text-right">MIN</th>
-              <th className="text-right">PTS</th>
-              <th className="text-right">REB</th>
-              <th className="text-right">AST</th>
-              <th className="text-right">PIR</th>
+            <tr>
+              <th scope="col">Player</th>
+              {columns.map(({ key, label, tip }) => (
+                <th key={key} scope="col" aria-sort={sort.key === key ? sort.desc ? "descending" : "ascending" : undefined}>
+                  <button type="button" aria-label={`Sort both teams by ${label}`} title={tip} onClick={() => changeSort(key)}>
+                    {label}{sort.key === key && (sort.desc ? " ↓" : " ↑")}
+                  </button>
+                </th>
+              ))}
             </tr>
           </thead>
-          <m.tbody variants={tableBody} initial="hidden" animate="show">
-            {shown.map((row) => {
-              const played = row.games > 0;
-              // A player who has not played is dimmed cell by cell: dimming the row would let the swiped numbers show through the pinned player.
-              return (
-                <m.tr key={row.key} variants={tableRow} className={played ? "" : "[&>td:not(:first-child)]:opacity-60"}>
-                  <td>
-                    <div className={`flex min-w-0 items-center gap-2 ${played ? "" : "opacity-60"}`}>
-                      <span className="muted w-6 flex-none text-right tabular-nums">{row.dorsal ?? "—"}</span>
-                      <Avatar imageUrl={row.imageUrl} size="h-7 w-7 max-sm:hidden" />
-                      <div className="min-w-0">
-                        <PlayerName name={row.name} to={row.personKey ? playerPath(seasonCode, row.personKey, row.name) : null} />
-                        <span className="muted block text-xs leading-tight max-sm:hidden">{[row.position, row.heightCm ? `${row.heightCm} cm` : null, row.weightKg ? `${row.weightKg} kg` : null].filter(Boolean).join(" · ")}</span>
-                      </div>
-                    </div>
+          <tbody>
+            {rows.map((p) => (
+              <tr key={p.key}>
+                <th scope="row">
+                  <div className="squad-player">
+                    <Avatar imageUrl={p.imageUrl} size="size-10" />
+                    <span><PlayerLink player={p} /><small>{[p.position, p.dorsal != null && "#" + p.dorsal, p.country].filter(Boolean).join(" · ")}</small></span>
+                  </div>
+                </th>
+                {columns.map(({ key, label }) => (
+                  <td key={key} className={sort.key === key ? "ordered" : ""}>
+                    <small>{label}</small>{formatStat(p, key)}
                   </td>
-                  <td className="text-right tabular-nums">{played ? row.games : "—"}</td>
-                  <td className="text-right tabular-nums">{formatPerGame(row.minutes)}</td>
-                  <td className="text-right font-semibold tabular-nums">{formatPerGame(row.points)}</td>
-                  <td className="text-right tabular-nums">{formatPerGame(row.rebounds)}</td>
-                  <td className="text-right tabular-nums">{formatPerGame(row.assists)}</td>
-                  <td className="text-right tabular-nums">{formatPerGame(row.pir)}</td>
-                </m.tr>
-              );
-            })}
-          </m.tbody>
+                ))}
+              </tr>
+            ))}
+          </tbody>
         </table>
-      </div>
-      {unplayed > 0 ? (
-        <button type="button" className="btn btn-ghost btn-sm mt-2 w-full" aria-expanded={showUnplayed} onClick={() => setShowUnplayed((open) => !open)}>
-          {showUnplayed ? `Hide the ${unplayed} who haven't played` : `Show ${unplayed} who haven't played`}
-        </button>
-      ) : null}
-    </Panel>
+      ) : <EmptyText>{impact ? "No impact data available." : "No appearances in this phase."}</EmptyText>}
+    </div>
   );
 }
 
-// The rosters of the two clubs side by side: a few facts about each squad, then every player with the season's numbers.
+function FullRosters({ pair, scope, queries }) {
+  const [mode, setMode] = useState("Per game");
+  const [sort, setSort] = useState({ key: "minutes", desc: true });
+  const [include, setInclude] = useState(false);
+  const [mobile, setMobile] = useState(0);
+  const impact = mode === "Impact";
+  const columns = impact ? IMPACT_COLUMNS : GAME_COLUMNS;
+  const pending = impact && queries.some((q) => q.isPending);
+  const failed = impact && queries.some((q) => q.isError);
+  const teams = pair.map((club) => club.label);
+
+  function changeSort(key) {
+    setSort({ key, desc: key !== sort.key || !sort.desc });
+  }
+
+  function changeMode(value) {
+    if (value === mode) return;
+    setMode(value);
+    setSort({ key: value === "Impact" ? "winShares" : "minutes", desc: true });
+  }
+
+  return (
+    <section aria-label="Full rosters">
+      <div className="section-title">
+        <h2 className="panel-title">Full rosters</h2>
+        {scope && <OverviewSwitch label="Roster numbers" choices={["Per game", "Impact"]} value={mode} onChange={changeMode} />}
+      </div>
+      <div className="section-title">
+        <small>Both teams sorted by {columns.find((col) => col.key === sort.key).label} {sort.desc ? "↓" : "↑"}</small>
+        {!impact && pair.some((club) => club.played.length < club.rows.length) && (
+          <label className="include"><input type="checkbox" checked={include} onChange={(e) => setInclude(e.target.checked)} /> Include players with no games</label>
+        )}
+        {impact && scope === "PS" && <strong>Impact covers the entire postseason.</strong>}
+      </div>
+      <div className="phone-controls">
+        <OverviewSwitch label="Show roster" choices={teams} value={teams[mobile]} onChange={(label) => setMobile(teams.indexOf(label))} />
+        <div className="sort-controls">
+          <select aria-label="Sort both rosters by" value={sort.key} onChange={(e) => changeSort(e.target.value)}>
+            {columns.map(({ key, label }) => <option key={key} value={key}>{label}</option>)}
+          </select>
+          <button type="button" onClick={() => changeSort(sort.key)}>{sort.desc ? "Highest first ↓" : "Lowest first ↑"}</button>
+        </div>
+      </div>
+      {pending ? <AsyncState status="loading" label="Loading impact" skeleton={<ImpactRowsSkeleton />} /> : failed ? (
+        <AsyncState status="error" compact message="Could not load the impact figures." onRetry={() => queries.forEach((q) => q.isError && q.refetch())} />
+      ) : (
+        <div className="squads">
+          {pair.map((club, side) => (
+            <RosterTable key={club.id} active={side === mobile} {...{ club, side, columns, impact, sort, changeSort, include }} />
+          ))}
+        </div>
+      )}
+      <details className="glossary">
+        <summary>{impact ? "Impact metrics" : "Roster stats"} explained</summary>
+        {columns.map(({ key, label, tip }) => <p key={key}><b>{label}</b> · {tip}</p>)}
+      </details>
+    </section>
+  );
+}
+
+const PROFILE = [
+  ["players", "Registered players"], ["played", "Made an appearance"], ["age", "Average age", "decimal"],
+  ["height", "Average height", " cm"], ["weight", "Average weight", " kg"], ["nationalities", "Nationalities"],
+  ["rotation", "Players averaging 15+ minutes"], ["continuity", "Returning minutes", "%"],
+  ["topThree", "Top 3 scorers combined · PPG", "decimal"], ["topShare", "Top scorer’s share", "%"],
+  ["topThreeShare", "Top 3 scoring share", "%"], ["doubleFigures", "Players averaging 10+ points"],
+];
+
+function Profile({ pair, history }) {
+  const failed = history.filter((q) => q.isError);
+  const loading = history.some((q) => q.isLoading);
+  return (
+    <details className="panel profile">
+      <summary>Squad size, returning minutes and scoring distribution</summary>
+      <section aria-label="Rosters compared">
+        <div className="section-title">{pair.map((club, side) => <Team key={club.id} club={club} side={side} />)}</div>
+        {PROFILE.map(([key, label, unit]) => (
+          <Fact key={key} pair={pair} label={label} values={pair.map((club) => measure(club.profile[key], unit))} />
+        ))}
+        <small>Age, height and weight use registered players with known values. Returning minutes are the share played by players registered with the same club last season. Shares are estimated from per-game averages.</small>
+        {loading && <small role="status">Loading last season’s rosters…</small>}
+        {!!failed.length && (
+          <AsyncState status="error" compact message="Could not load last season’s rosters." onRetry={() => failed.forEach((q) => q.refetch())} />
+        )}
+      </section>
+    </details>
+  );
+}
+
 export default function CompareRosters({ seasonCode, phaseCode, entityA: pickedA, entityB: pickedB }) {
   const [entityA, entityB] = useClubEntities(seasonCode, pickedA, pickedB);
-  const teamsQuery = useQuery({ queryKey: ["teams", seasonCode], queryFn: () => getSeasonTeams(seasonCode) });
   const rosterA = useQuery({ queryKey: ["team-roster", seasonCode, entityA.id], queryFn: () => getTeamRoster(seasonCode, entityA.id, { limit: ROSTER_LIMIT }) });
   const rosterB = useQuery({ queryKey: ["team-roster", seasonCode, entityB.id], queryFn: () => getTeamRoster(seasonCode, entityB.id, { limit: ROSTER_LIMIT }) });
   const statsA = useQuery({
@@ -459,8 +408,13 @@ export default function CompareRosters({ seasonCode, phaseCode, entityA: pickedA
   const lastB = useQuery(lastRoster(entityB.id));
 
   const scope = advancedScopeForPhase(phaseCode);
-  const impactA = useQuery({ queryKey: ["team-players-advanced", seasonCode, entityA.id, scope], queryFn: () => getTeamPlayersAdvanced(seasonCode, entityA.id, { scope }), enabled: Boolean(phaseCode) && scope !== null });
-  const impactB = useQuery({ queryKey: ["team-players-advanced", seasonCode, entityB.id, scope], queryFn: () => getTeamPlayersAdvanced(seasonCode, entityB.id, { scope }), enabled: Boolean(phaseCode) && scope !== null });
+  const impactQuery = (clubCode) => ({
+    queryKey: ["team-players-advanced", seasonCode, clubCode, scope],
+    queryFn: () => getTeamPlayersAdvanced(seasonCode, clubCode, { scope }),
+    enabled: Boolean(scope),
+  });
+  const impactA = useQuery(impactQuery(entityA.id));
+  const impactB = useQuery(impactQuery(entityB.id));
 
   const queries = [rosterA, rosterB, statsA, statsB];
   if (queries.some((query) => query.isPending)) return <AsyncState status="loading" label="Loading the rosters" skeleton={<RostersSkeleton />} />;
@@ -472,51 +426,23 @@ export default function CompareRosters({ seasonCode, phaseCode, entityA: pickedA
   const registrationsB = rosterB.data.registrations ?? [];
   if (registrationsA.length === 0 && registrationsB.length === 0) return <EmptyText>No roster is registered for these clubs yet.</EmptyText>;
 
-  const rowsA = buildRows(registrationsA, statsA.data);
-  const rowsB = buildRows(registrationsB, statsB.data);
-  const crestOf = (id) => (teamsQuery.data?.teams ?? []).find((team) => team.clubCode === id)?.crestUrl;
-
-  const imageByKey = new Map([...rowsA, ...rowsB].map((row) => [row.personKey, row.imageUrl]));
-  const imageOf = (personKey) => imageByKey.get(personKey);
-  // Continuity only once both of last season's rosters are in; a failed request leaves the row out.
-  const lastKeys = (query) => (previous && query.isSuccess ? new Set((query.data.registrations ?? []).map((entry) => entry.player?.personKey).filter(Boolean)) : null);
-  const bothLast = lastKeys(lastA) && lastKeys(lastB);
+  const pair = [
+    squad(entityA, seasonCode, rosterA.data, statsA.data, lastA.data, impactA.data),
+    squad(entityB, seasonCode, rosterB.data, statsB.data, lastB.data, impactB.data),
+  ];
+  const hasGames = pair.some((club) => club.played.length);
+  const showShares = scope && scope !== "PS" && pair.every((club) => club.played.some((p) => p.winShares != null));
   return (
-    <div className="flex flex-col gap-6">
-      {/* The squads beside the position matchups from xl, both ending on one line. */}
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-2">
-        <RosterProfile a={summarize(rowsA, bothLast ? lastKeys(lastA) : null)} b={summarize(rowsB, bothLast ? lastKeys(lastB) : null)} entityA={entityA} entityB={entityB} />
-        <PositionMatchups seasonCode={seasonCode} rowsA={rowsA} rowsB={rowsB} />
-      </div>
-      <section>
-        <div className="mb-3">
-          <p className="eyebrow mb-0.5">ADVANCED</p>
-          <h2 className="panel-title">Most impactful players</h2>
-          <p className="muted mt-1 text-sm">Running values after the latest round. Hover or tap a column for what it means.</p>
-        </div>
-        {impactA.isPending || impactB.isPending ? (
-          <AsyncState status="loading" label="Loading the advanced numbers" skeleton={<ImpactRowsSkeleton />} />
-        ) : impactA.isError || impactB.isError ? (
-          <AsyncState
-            status="error"
-            message="Could not load the advanced numbers."
-            inline
-            onRetry={() => {
-              impactA.refetch();
-              impactB.refetch();
-            }}
-          />
-        ) : (
-          <div className="grid grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-2">
-            <ImpactTable seasonCode={seasonCode} entity={entityA} crestUrl={crestOf(entityA.id)} players={impactA.data.players ?? []} imageOf={imageOf} />
-            <ImpactTable seasonCode={seasonCode} entity={entityB} crestUrl={crestOf(entityB.id)} players={impactB.data.players ?? []} imageOf={imageOf} />
-          </div>
-        )}
-      </section>
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-2">
-        <RosterTable seasonCode={seasonCode} entity={entityA} crestUrl={crestOf(entityA.id)} rows={rowsA} />
-        <RosterTable seasonCode={seasonCode} entity={entityB} crestUrl={crestOf(entityB.id)} rows={rowsB} />
-      </div>
+    <div className="roster-duel" key={[seasonCode, phaseCode, entityA.id, entityB.id].join("-")}>
+      {hasGames ? (
+        <>
+          <PositionMatchups {...{ pair, seasonCode, phaseCode, showShares }} />
+          <Rotation {...{ pair, seasonCode, phaseCode, showShares }} />
+        </>
+      ) : <EmptyText>Neither team has played in this phase.</EmptyText>}
+      <FullRosters pair={pair} scope={scope} queries={[impactA, impactB]} />
+      {pair.some((club) => club.rows.some((p) => p.multi)) && <small>* Stats for players who changed teams include games for all their clubs.</small>}
+      <Profile pair={pair} history={[seasonsQuery, lastA, lastB]} />
     </div>
   );
 }

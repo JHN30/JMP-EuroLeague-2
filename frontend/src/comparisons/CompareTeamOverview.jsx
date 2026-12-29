@@ -1,5 +1,7 @@
 import { TEAM_STAT_TIPS } from "./statTips";
-import HeaderTip from "../lib/HeaderTip";
+import { useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import OverviewSummary, { OverviewSwitch } from "./OverviewSummary";
 import { gameRoundLabel } from "../lib/phaseSummary";
 import ComparisonStatus from "./ComparisonStatus";
 import { useQuery } from "@tanstack/react-query";
@@ -16,9 +18,9 @@ import { displayName as fullName } from "../lib/playerName";
 import { isForfeit } from "../lib/forfeit";
 import ShortLabel from "../lib/ShortLabel";
 import { Avatar } from "../leaders/LeaderParts";
-import { useTeamRows } from "../leaders/teamData";
+import { statByKey, useTeamRows } from "../leaders/teamData";
 import { fetchTeamRosterStats } from "../teams/teamRosterStats";
-import { absentFromSeason, edgesBetween } from "./teamCompare";
+import { absentFromSeason, EDGE_KEYS, placeOn } from "./teamCompare";
 import useClubEntities from "./useClubEntities";
 import ResultBadge from "../lib/ResultBadge";
 import Crest from "../lib/Crest";
@@ -26,88 +28,57 @@ import { gamePath, playerPath } from "../lib/pagePaths";
 import { toNumber } from "../lib/number";
 
 const GAMES_LIMIT = 100;
-const EDGES_SHOWN = 3;
-// A gap of fewer places than this is not an edge worth naming.
-const MIN_EDGE_GAP = 3;
 
-// `action` sits beside the title, wrapping under it when there is no room.
-function PanelTitle({ kicker, title, note, action = null }) {
-  return (
-    <div className="mb-3 flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-      <div className="min-w-0">
-        <p className="eyebrow mb-0.5">{kicker}</p>
-        <h2 className="panel-title">{title}</h2>
-        {note ? <p className="muted mt-1 text-sm text-pretty">{note}</p> : null}
-      </div>
-      {action}
-    </div>
-  );
+const CORE = ["points", "oppPoints", "rebounds", "assists", "threePct", "turnovers", "ortg", "drtg"];
+const PROFILE = [
+  ["Offense", "ortg", "points"],
+  ["Shooting", "efgPct", "threePct"],
+  ["Assists", "assists"],
+  ["Defense", "drtg", "oppPoints"],
+  ["Off. boards", "orbPct", "offensiveRebounds"],
+  ["Ball security", "tovPct", "turnovers"],
+];
+
+function percentile(place) {
+  if (!place || place.of < 2) return place;
+  return { ...place, percentile: Math.round((place.of - place.rank) * 100 / (place.of - 1)) };
 }
 
-// ---- Matchup edges ----
-
-function EdgeColumn({ row, label, leads, edges, side }) {
+function TeamSummary({ source, phaseName, entityA, entityB }) {
+  const measures = new Map();
+  function measure(key) {
+    if (measures.has(key)) return measures.get(key);
+    const stat = statByKey(key);
+    const row = {
+      label: stat.label,
+      tip: stat.tip ?? TEAM_STAT_TIPS[key],
+      low: stat.lowerIsBetter,
+      percent: stat.kind === "percent",
+      a: percentile(placeOn(source.rows, stat, entityA.id)),
+      b: percentile(placeOn(source.rows, stat, entityB.id)),
+    };
+    measures.set(key, row);
+    return row;
+  }
+  // Some phases have traditional numbers only. Never borrow a rating from a broader postseason.
+  const rows = CORE.map(measure).filter((row) => row.a || row.b);
+  if (!rows.length) return <Panel className="muted p-4">No statistics for these clubs in this phase yet.</Panel>;
+  const edges = EDGE_KEYS.map(measure).filter((row) => row.a && row.b);
+  const axes = PROFILE.map(([axis, key, fallback]) => {
+    const row = measure(key);
+    return { ...(fallback && (!row.a || !row.b) ? measure(fallback) : row), axis };
+  });
+  const note = `${phaseName} rankings across ${source.rows.length} clubs on ${edges.length} measures.` +
+    (source.unadjusted ? " Clubs played in separate groups. Rankings are unadjusted for schedule." : "");
   return (
-    <div className="rounded-field bg-base-200/60 p-4">
-      <div className="mb-3 flex items-center gap-3">
-        <Crest url={row?.crestUrl} keepSlot className="h-10 w-10 flex-none" />
-        <div className="min-w-0">
-          <p className="font-bold">{label}</p>
-          <p className="muted text-xs">
-            <b className="text-base-content text-lg tabular-nums">{leads}</b> measures ranked higher
-          </p>
-        </div>
-      </div>
-      {edges.length === 0 ? (
-        <p className="muted text-sm">No big edge: the clubs sit close together in the league.</p>
-      ) : (
-        <ul className="flex flex-col gap-1.5">
-          {edges.map((edge) => {
-            const tip = edge.stat.tip ?? TEAM_STAT_TIPS[edge.stat.key];
-            const own = side === "a" ? edge.a : edge.b;
-            const other = side === "a" ? edge.b : edge.a;
-            return (
-              <li key={edge.stat.key} className="flex items-baseline justify-between gap-3 text-sm">
-                <span className="min-w-0">
-                  {tip ? <HeaderTip tip={tip}>{edge.stat.label}</HeaderTip> : edge.stat.label}
-                </span>
-                <span className="flex-none tabular-nums">
-                  <b className="text-primary inline-block min-w-[3ch] text-right">#{own.rank}</b> <span className="muted text-xs">vs #{other.rank}</span>
-                </span>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </div>
-  );
-}
-
-function EdgesPanel({ source, phaseName, entityA, entityB }) {
-  const rowA = source.rows.find((row) => row.clubCode === entityA.id);
-  const rowB = source.rows.find((row) => row.clubCode === entityB.id);
-  const edges = edgesBetween(source.rows, entityA.id, entityB.id);
-  if (!rowA || !rowB || edges.length === 0) return null;
-  const aLeads = edges.filter((edge) => edge.gap > 0);
-  const bLeads = edges.filter((edge) => edge.gap < 0);
-  const tied = edges.length - aLeads.length - bLeads.length;
-  const biggest = (list, sign) =>
-    list
-      .filter((edge) => Math.abs(edge.gap) >= MIN_EDGE_GAP)
-      .sort((x, y) => sign * (y.gap - x.gap))
-      .slice(0, EDGES_SHOWN);
-  return (
-    <Panel className="p-4">
-      <PanelTitle
-        kicker="MATCHUP EDGES"
-        title="Where each club is stronger"
-        note={`${phaseName} rankings across ${source.rows.length} clubs on ${edges.length} measures${tied ? ` (${tied} level)` : ""}.${source.unadjusted ? " The clubs played in separate groups, so these are raw numbers, not adjusted for schedule." : ""}`}
-      />
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2">
-        <EdgeColumn row={rowA} label={entityA.label} leads={aLeads.length} edges={biggest(aLeads, 1)} side="a" />
-        <EdgeColumn row={rowB} label={entityB.label} leads={bLeads.length} edges={biggest(bLeads, -1)} side="b" />
-      </div>
-    </Panel>
+    <OverviewSummary
+      title="Where each club is stronger"
+      names={[entityA.label, entityB.label]}
+      rows={rows}
+      edges={edges}
+      axes={axes}
+      note={note}
+    />
   );
 }
 
@@ -128,19 +99,6 @@ function venueRecord(games, clubCode, home) {
   const results = games.map((game) => resultFor(game, clubCode)).filter((result) => result.home === home);
   const wins = results.filter((result) => result.won).length;
   return { wins, losses: results.length - wins };
-}
-
-function ClubHeading({ club, suffix = "", extra = null }) {
-  return (
-    <p className="mb-2 flex items-center gap-2 font-semibold">
-      <Crest url={club?.crestUrl} keepSlot className="h-6 w-6 flex-none" />
-      <span>
-        {club.label}
-        {suffix}
-      </span>
-      {extra}
-    </p>
-  );
 }
 
 // The run of the same result the club is on, from its latest game back: "W5", "L1".
@@ -167,51 +125,62 @@ function VenueRecord({ label, record }) {
   );
 }
 
-function FormList({ games, club, seasonCode }) {
+function FormList({ games, club, seasonCode, count }) {
   const clubCode = club.id;
-  const last = games.slice(-5).reverse();
+  const last = games.slice(-count).reverse();
   const streak = currentStreak(games.map((game) => resultFor(game, clubCode)));
   const home = venueRecord(games, clubCode, true);
   const away = venueRecord(games, clubCode, false);
+  const results = last.map((game) => resultFor(game, clubCode));
+  const wins = results.filter((game) => game.won).length;
+  const margins = results.filter((_, i) => !isForfeit(last[i])).map(({ own, other }) => own - other);
+  const margin = margins.length ? margins.reduce((sum, diff) => sum + diff, 0) / margins.length : null;
   return (
     <div>
-      <ClubHeading club={club} suffix=": last 5" extra={streak ? <StreakBadge streak={streak} /> : null} />
+      <div className="flex flex-wrap items-center gap-1">
+        <strong>{club.label}</strong>
+        {streak && <StreakBadge streak={streak} />}
+      </div>
+      {last.length > 0 && (
+        <p className="my-2 flex flex-wrap items-center gap-x-2">
+          <b className="font-display text-3xl">{wins}–{last.length - wins}</b>
+          {margin != null && <span className="muted text-xs">{margin > 0 ? "+" : ""}{margin.toFixed(1)} avg margin</span>}
+        </p>
+      )}
       {last.length === 0 ? (
         <p className="muted text-sm">No games played yet.</p>
       ) : (
-        <ul className="flex flex-col gap-1.5">
-          {last.map((game) => {
-            const result = resultFor(game, clubCode);
+        <ul className="divide-base-300 divide-y border-y border-base-300">
+          {last.map((game, index) => {
+            const result = results[index];
             return (
               <li key={game.gameCode}>
                 <Link
                   to={gamePath(seasonCode, game)}
-                  className="-mx-1 flex items-center gap-2 rounded-field px-2 py-0.5 text-sm hover:bg-base-200"
+                  className="overview-result"
+                  aria-label={`${result.won ? "Won" : "Lost"} ${result.home ? "vs" : "at"} ${shortTeamName(result.opponent)} ${result.own}-${result.other}${isForfeit(game) ? " by forfeit" : ""}`}
                 >
-                  <ResultBadge won={result.won} className="w-6 flex-none" />
-                  <span className="muted flex-none text-xs">{result.home ? "vs" : "at"}</span>
-                  <Crest url={result?.opponent?.crestUrl} keepSlot className="h-5 w-5 flex-none" />
-                  <span className="min-w-0 flex-1">
-                    <ShortLabel short={teamCode(result.opponent)} full={shortTeamName(result.opponent)} />
+                  <Crest url={result.opponent?.crestUrl} animate={false} className="h-6 w-6 flex-none" />
+                  <span>{result.home ? "vs" : "at"} <span className="result-team">{shortTeamName(result.opponent)}</span><b className="result-code">{teamCode(result.opponent)}</b></span>
+                  <span className="ms-auto font-semibold">
+                    {isForfeit(game) && <small className="muted block">Forfeit</small>}
+                    {result.own}–{result.other}
                   </span>
-                  <span className="flex-none tabular-nums">
-                    {isForfeit(game) ? <span className="muted me-1 text-xs">Forfeit</span> : null}
-                    {result.own}-{result.other}
-                  </span>
+                  <ResultBadge won={result.won} />
                 </Link>
               </li>
             );
           })}
         </ul>
       )}
-      <p className="muted mt-2 px-1 text-sm">
-        <VenueRecord label="Home" record={home} /> · <VenueRecord label="Away" record={away} />
+      <p className="muted mt-3 flex flex-wrap gap-x-3 text-sm">
+        <VenueRecord label="Home" record={home} /> <VenueRecord label="Away" record={away} />
       </p>
     </div>
   );
 }
 
-function FormPanel({ seasonCode, phaseCode, entityA, entityB }) {
+function FormPanel({ seasonCode, phaseCode, entityA, entityB, formWindow, setFormWindow }) {
   const gamesA = useQuery({ queryKey: ["team-games", seasonCode, entityA.id], queryFn: () => getTeamGames(seasonCode, entityA.id, { limit: GAMES_LIMIT, order: "asc" }) });
   const gamesB = useQuery({ queryKey: ["team-games", seasonCode, entityB.id], queryFn: () => getTeamGames(seasonCode, entityB.id, { limit: GAMES_LIMIT, order: "asc" }) });
   if (gamesA.isPending || gamesB.isPending) return <Panel className="h-full p-4"><AsyncState status="loading" label="Loading recent form" skeleton={<TeamFormBodySkeleton />} /></Panel>;
@@ -225,58 +194,43 @@ function FormPanel({ seasonCode, phaseCode, entityA, entityB }) {
   const playedA = playedGames(gamesA.data.games ?? [], phaseCode);
   const playedB = playedGames(gamesB.data.games ?? [], phaseCode);
   return (
-    <Panel className="h-full p-4">
-      <PanelTitle kicker="FORM" title="Recent results" note="Home and away records follow the fixture listings." />
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 sm:grid-cols-2">
-        <FormList games={playedA} club={entityA} seasonCode={seasonCode} />
-        <FormList games={playedB} club={entityB} seasonCode={seasonCode} />
+    <Panel className="summary-panel">
+      <div className="summary-heading">
+        <h2 className="panel-title">Recent results</h2>
+        <OverviewSwitch label="Recent results" choices={["Last 5", "Last 10"]} value={formWindow} onChange={setFormWindow} />
       </div>
+      <div className="overview-results">
+        {[entityA, entityB].map((club, i) => (
+          <FormList key={club.id} games={i ? playedB : playedA} club={club} seasonCode={seasonCode} count={formWindow === "Last 5" ? 5 : 10} />
+        ))}
+      </div>
+      <p className="muted mt-4 text-xs">Latest first · Home and away records cover the selected phase.</p>
     </Panel>
   );
 }
 
-// ---- Players to watch ----
+const LEADER_FIELD = { PTS: "pointsScored", REB: "totalRebounds", AST: "assists" };
 
-function topScorers(statsByPersonKey) {
-  return [...statsByPersonKey.values()]
-    .filter((player) => (toNumber(player.traditional?.gamesPlayed) ?? 0) > 0)
-    .sort((a, b) => (toNumber(b.traditional?.pointsScored) ?? 0) - (toNumber(a.traditional?.pointsScored) ?? 0))
+function leaders(stats, field) {
+  return [...stats.values()]
+    .filter(({ traditional }) => Number(traditional?.gamesPlayed) > 0 && toNumber(traditional[field]) != null)
+    .sort((a, b) => b.traditional[field] - a.traditional[field])
     .slice(0, 3);
 }
 
-const displayName = (player) => fullName(player.playerName);
-
-function ScorerList({ players, seasonCode, club }) {
+function Leader({ player, seasonCode, field }) {
+  if (!player) return <span className="muted">—</span>;
   return (
-    <div>
-      <ClubHeading club={club} />
-      {players.length === 0 ? (
-        <p className="muted text-sm">No one has played yet.</p>
-      ) : (
-        <ul className="flex flex-col gap-1.5">
-          {players.map((player) => (
-            <li key={player.personKey}>
-              <Link to={playerPath(seasonCode, player.personKey, player.playerName)} className="-mx-1 flex items-center gap-3 rounded-field px-2 py-1 hover:bg-base-200">
-                <Avatar imageUrl={player.playerImageUrl} size="h-8 w-8 flex-none" />
-                <span className="min-w-0 flex-1">
-                  <span className="block font-semibold">{displayName(player)}</span>
-                  <span className="muted block text-xs tabular-nums">
-                    {Number(player.traditional.assists).toFixed(1)} AST · {Number(player.traditional.totalRebounds).toFixed(1)} REB
-                  </span>
-                </span>
-                <span className="flex-none text-right">
-                  <b className="tabular-nums">{Number(player.traditional.pointsScored).toFixed(1)}</b> <span className="muted text-xs">PTS</span>
-                </span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
+    <Link className="overview-leader" to={playerPath(seasonCode, player.personKey, player.playerName)}>
+      <Avatar imageUrl={player.playerImageUrl} size="size-11 flex-none" />
+      <span>{fullName(player.playerName)}</span>
+      <b>{Number(player.traditional[field]).toFixed(1)}</b>
+    </Link>
   );
 }
 
 function WatchPanel({ seasonCode, phaseCode, entityA, entityB }) {
+  const [stat, setStat] = useState("PTS");
   const statsA = useQuery({ queryKey: ["team-roster-stats", seasonCode, phaseCode, entityA.id], queryFn: () => fetchTeamRosterStats(seasonCode, phaseCode, entityA.id), enabled: Boolean(phaseCode) });
   const statsB = useQuery({ queryKey: ["team-roster-stats", seasonCode, phaseCode, entityB.id], queryFn: () => fetchTeamRosterStats(seasonCode, phaseCode, entityB.id), enabled: Boolean(phaseCode) });
   if (statsA.isPending || statsB.isPending) return <Panel className="p-4"><AsyncState status="loading" label="Loading the players" skeleton={<TeamWatchBodySkeleton />} /></Panel>;
@@ -287,28 +241,46 @@ function WatchPanel({ seasonCode, phaseCode, entityA, entityB }) {
       </Panel>
     );
   }
-  const playersA = topScorers(statsA.data);
-  const playersB = topScorers(statsB.data);
-  if (playersA.length === 0 && playersB.length === 0) return null;
-  const lead = playersA[0] && playersB[0] ? [playersA[0], playersB[0]] : null;
+  const field = LEADER_FIELD[stat];
+  const playersA = leaders(statsA.data, field);
+  const playersB = leaders(statsB.data, field);
+  const count = Math.max(playersA.length, playersB.length);
+  if (!count) return null;
   return (
-    <Panel className="p-4">
-      <PanelTitle
-        kicker="PLAYERS TO WATCH"
-        title="Top scorers"
-        note="Top three scorers per team by points per game"
-        action={
-          lead ? (
-            <Link to={`/${seasonCode}/compare?view=players&playerA=${encodeURIComponent(lead[0].personKey)}&playerB=${encodeURIComponent(lead[1].personKey)}`} className="btn btn-outline btn-sm h-auto max-w-full py-1.5 text-center whitespace-normal">
-              Compare {displayName(lead[0])} and {displayName(lead[1])}
-            </Link>
-          ) : null
-        }
-      />
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 sm:grid-cols-2">
-        <ScorerList players={playersA} seasonCode={seasonCode} club={entityA} />
-        <ScorerList players={playersB} seasonCode={seasonCode} club={entityB} />
+    <Panel className="summary-panel">
+      <div className="summary-heading">
+        <h2 className="panel-title">Team leaders</h2>
+        <OverviewSwitch label="Leader category" choices={Object.keys(LEADER_FIELD)} value={stat} onChange={setStat} />
       </div>
+      <div className="summary-names">
+        <strong className="text-primary">{entityA.label}</strong>
+        <strong className="text-secondary">{entityB.label}</strong>
+      </div>
+      <ul>
+        {Array.from({ length: count }, (_, i) => {
+          const a = playersA[i];
+          const b = playersB[i];
+          const compare = a && b && a.personKey !== b.personKey;
+          return (
+            <li className="leader-pair" key={i}>
+              <Leader player={a} seasonCode={seasonCode} field={field} />
+              {compare && (
+                <Link
+                  to={`/${seasonCode}/compare?view=players&playerA=${encodeURIComponent(a.personKey)}&playerB=${encodeURIComponent(b.personKey)}&phase=${encodeURIComponent(phaseCode)}`}
+                  className="text-primary"
+                  aria-label={`Compare ${fullName(a.playerName)} and ${fullName(b.playerName)}`}
+                >
+                  Compare
+                </Link>
+              )}
+              <Leader player={b} seasonCode={seasonCode} field={field} />
+            </li>
+          );
+        })}
+      </ul>
+      <p className="summary-note">
+        {stat === "PTS" ? "Top three scorers per team by points per game" : `Top three per team by ${stat === "REB" ? "rebounds" : "assists"} per game`}
+      </p>
     </Panel>
   );
 }
@@ -335,7 +307,7 @@ function MeetingList({ seasonCode, title, meetings, entityA, entityB, gameCode =
           const current = gameCode != null && String(game.gameCode) === String(gameCode);
           return (
             <li key={game.gameCode} className="border-b border-base-300 last:border-0">
-              <Link to={gamePath(seasonCode, game)} className="-mx-1 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-field px-2 py-2 hover:bg-base-200">
+              <Link to={gamePath(seasonCode, game)} className="flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-field px-1 py-2 hover:bg-base-200">
                 <span className="muted text-sm">
                   {gameRoundLabel(game)} · {formatShortDate(game.scheduledAt)}
                   {current && game.played ? thisGame : null}
@@ -357,7 +329,7 @@ function MeetingList({ seasonCode, title, meetings, entityA, entityB, gameCode =
 
 // This season's meetings, then last season's: the season before this one in the catalog, where club A may not have played (a
 // 404 there means no meetings, not a failure). Last season's list waits quietly; this season's shows as soon as it is known.
-function MeetingsPanel({ seasonCode, entityA, entityB, gameCode }) {
+function MeetingsPanel({ seasonCode, entityA, entityB, gameCode, stacked }) {
   const gamesA = useQuery({ queryKey: ["team-games", seasonCode, entityA.id], queryFn: () => getTeamGames(seasonCode, entityA.id, { limit: GAMES_LIMIT, order: "asc" }) });
   const seasonsQuery = useQuery({ queryKey: ["seasons"], queryFn: getSeasons });
   const seasons = seasonsQuery.data?.seasons ?? [];
@@ -378,9 +350,9 @@ function MeetingsPanel({ seasonCode, entityA, entityB, gameCode }) {
   const lastMeetings = meetingsOf(lastGamesA.data?.games, entityB.id);
   if (meetings.length === 0 && lastMeetings.length === 0) return null;
   return (
-    <Panel className="h-full p-4">
-      <PanelTitle kicker="MEETINGS" title={lastMeetings.length ? "This season and last" : "This season"} />
-      <div className="flex flex-col gap-4">
+    <Panel className="meetings-panel col-span-full p-4 wrap-anywhere">
+      <h2 className="panel-title mb-3">MEETINGS</h2>
+      <div className={`grid grid-cols-1 gap-5 ${!stacked && meetings.length && lastMeetings.length ? "lg:grid-cols-2" : ""}`}>
         {meetings.length ? <MeetingList seasonCode={seasonCode} title="This season" meetings={meetings} entityA={entityA} entityB={entityB} gameCode={gameCode} /> : null}
         {lastMeetings.length ? (
           <MeetingList seasonCode={previous.seasonCode} title={formatSeasonLabel(previous.seasonCode)} meetings={lastMeetings} entityA={entityA} entityB={entityB} />
@@ -390,37 +362,54 @@ function MeetingsPanel({ seasonCode, entityA, entityB, gameCode }) {
   );
 }
 
-// The preview of a pairing: where each club is stronger in the league, how they have been playing, who to watch and how
-// they have met this season and last. From lg the first two sit beside the last two, both columns ending on one line. `gameCode` is the game it was opened from, if any.
 export default function CompareTeamOverview({ seasonCode, phaseCode, phaseName, entityA: pickedA, entityB: pickedB, gameCode }) {
   const [entityA, entityB] = useClubEntities(seasonCode, pickedA, pickedB);
   const source = useTeamRows(seasonCode, phaseCode, { separatePostseason: true });
+  const pair = { seasonCode, phaseCode, entityA, entityB };
+  const [formWindow, setFormWindow] = useState("Last 5");
+  const stacked = formWindow === "Last 10";
+  const requestedWindow = useRef(formWindow);
+
+  function changeWindow(next) {
+    // A second click can arrive before the browser captures the first change.
+    if (next === requestedWindow.current) return;
+    requestedWindow.current = next;
+    if (!document.startViewTransition || !CSS.supports("selector(:active-view-transition-type(compare-results))")
+      || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setFormWindow(next);
+      return;
+    }
+    // Capture the final grid in one React commit, including the two season lists.
+    const transition = document.startViewTransition({
+      types: ["compare-results"],
+      update: () => flushSync(() => setFormWindow(next)),
+    });
+    // Superseding a pending snapshot cancels its animation, not the state update.
+    transition.ready.catch((error) => {
+      if (error.name !== "AbortError") throw error;
+    });
+  }
+
   return (
-    <m.div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-2" variants={sectionContainer} initial="hidden" animate="show">
-      <div className="flex min-w-0 flex-col gap-6">
+    <m.div className="flex min-w-0 flex-col gap-4" variants={sectionContainer} initial="hidden" animate="show">
+      <m.div variants={sectionItem}>
         {source.isLoading ? (
           <AsyncState status="loading" label="Loading the matchup" skeleton={<TeamMatchupSkeleton />} />
         ) : source.isError ? (
           <AsyncState status="error" message="Could not load the matchup." onRetry={source.refetch} />
         ) : (
-          <m.div variants={sectionItem}>
-            <ComparisonStatus ratings={source.phaseRatings}>
-              <EdgesPanel source={source} phaseName={phaseName} entityA={entityA} entityB={entityB} />
-            </ComparisonStatus>
-          </m.div>
+          <ComparisonStatus ratings={source.phaseRatings}>
+            <TeamSummary key={phaseCode} source={source} phaseName={phaseName} entityA={entityA} entityB={entityB} />
+          </ComparisonStatus>
         )}
-        <m.div variants={sectionItem} className="lg:flex-1">
-          <FormPanel seasonCode={seasonCode} phaseCode={phaseCode} entityA={entityA} entityB={entityB} />
-        </m.div>
-      </div>
-      <div className="flex min-w-0 flex-col gap-6">
-        <m.div variants={sectionItem}>
-          <WatchPanel seasonCode={seasonCode} phaseCode={phaseCode} entityA={entityA} entityB={entityB} />
-        </m.div>
-        <m.div variants={sectionItem} className="lg:flex-1">
-          <MeetingsPanel seasonCode={seasonCode} entityA={entityA} entityB={entityB} gameCode={gameCode} />
-        </m.div>
-      </div>
+      </m.div>
+      <m.div variants={sectionItem} className={`overview-secondary team-history ${stacked ? "lg:items-start" : ""}`}>
+        <FormPanel {...pair} formWindow={formWindow} setFormWindow={changeWindow} />
+        <div className={stacked ? "stacked-meetings contents lg:flex lg:min-w-0 lg:flex-col lg:gap-4" : "contents"}>
+          <WatchPanel {...pair} />
+          <MeetingsPanel {...pair} gameCode={gameCode} stacked={stacked} />
+        </div>
+      </m.div>
     </m.div>
   );
 }

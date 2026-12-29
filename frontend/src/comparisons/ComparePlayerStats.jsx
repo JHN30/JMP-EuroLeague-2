@@ -1,10 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { m } from "motion/react";
 import { getLeagueTeamStats, getPlayerAdvanced, getPlayerSeasonStats, getSeasonStandings } from "../lib/api";
 import AsyncState from "../lib/AsyncState";
-import { PlayerStatsSkeleton } from "./CompareSkeleton";
-import HeaderTip from "../lib/HeaderTip";
-import { barFill, listContainer, listItem } from "../lib/motion";
 import Panel from "../lib/Panel";
 import { ADVANCED_STATS } from "../leaders/leaderDefs";
 import { formatAdvancedValue } from "../leaders/leaderData";
@@ -15,10 +11,19 @@ import { chartNames } from "./playerLabels";
 import PlayerPairHeader from "./PlayerPairHeader";
 import { PLAYER_STAT_TIPS } from "./statTips";
 import { toNumber } from "../lib/number";
+import usePlayerRows from "./usePlayerRows";
+import { comparisonRow } from "./comparisonRow";
+import ComparisonStats from "./ComparisonStats";
 
-// Each player's colour, as on the Overview's radar: A is the primary colour, B the accent.
-const SIDE_TEXT = { a: "text-primary", b: "text-accent" };
-const SIDE_BG = { a: "bg-primary", b: "bg-accent" };
+export function PlayerStatsHeader({ title, seasonCode, phaseCode, entityA, entityB }) {
+  const [rowA, rowB] = usePlayerRows(seasonCode, phaseCode, entityA, entityB);
+  return (
+    <Panel className="overview-players mb-4 p-4">
+      <h1 className="sr-only">{title}</h1>
+      <PlayerPairHeader compact seasonCode={seasonCode} entityA={entityA} entityB={entityB} rowA={rowA} rowB={rowB} />
+    </Panel>
+  );
+}
 
 // The on/off figure of a player is shown only from this many minutes on the floor, as on the player's Advanced tab.
 const ON_OFF_MIN_SECONDS = 300 * 60;
@@ -29,119 +34,19 @@ const RATES_IN_BOX_SCORE = new Set(["tsPct", "efgPct", "trbPct", "orbPct", "drbP
 // Usage is a role, not a level of quality.
 const STYLE_ADVANCED = new Set(["usgPct"]);
 
-// Every row and group header share this grid, so the columns line up down the tab. Below sm a row is two lines: the stat name
-// between the two places, then the two numbers with a bar each. From sm it is one line: name, A's place, number and bar, B's bar,
-// number and place.
-const ROW_GRID =
-  "grid items-center gap-x-2 grid-cols-[3.25rem_1fr_1fr_3.25rem] sm:grid-cols-[9rem_2.75rem_3.75rem_1fr_1fr_3.75rem_2.75rem]";
-
-// The percentile of a place among `of` players, the length of its bar.
-const percentileOf = (place) => (place?.rank && place.of > 1 ? ((place.of - place.rank) / (place.of - 1)) * 100 : place?.rank ? 100 : null);
-
-// "a", "b" or null: the side with the better number, for a stat that has a better end.
-function betterSide(a, b, direction) {
-  if (direction === "none" || direction === "style" || a === null || b === null || a === b) return null;
-  return (direction === "lower" ? a < b : a > b) ? "a" : "b";
-}
-
-function HalfBar({ percentile, side, better }) {
-  return (
-    <div aria-hidden="true" className="bg-base-300 h-2 min-w-0 overflow-hidden rounded-full">
-      {percentile === null ? null : (
-        <m.div
-          className={`h-full rounded-full ${better ? SIDE_BG[side] : "bg-base-content/45"} ${side === "a" ? "ml-auto" : ""}`}
-          style={{ width: `${Math.max(4, percentile)}%`, originX: side === "a" ? 1 : 0 }}
-          {...barFill}
-        />
-      )}
-    </div>
-  );
-}
-
-// The player's place, a dash for one under the minimum games, or nothing for a row that is not ranked.
-function Place({ place, className }) {
-  if (place?.rank) {
-    return (
-      <span className={`muted text-xs tabular-nums ${className}`} title={`${ordinal(place.rank)} of ${place.of}`}>
-        {ordinal(place.rank)}
-      </span>
-    );
-  }
-  return (
-    <span className={`muted text-xs ${className}`} title={place?.unqualified ? "Under the minimum games" : undefined}>
-      {place?.unqualified ? (
-        <>
-          <span aria-hidden="true">&mdash;</span>
-          <span className="sr-only">Under the minimum games</span>
-        </>
-      ) : null}
-    </span>
-  );
-}
-
-// One stat of the two players on one line: `row` is { key, label, tip, direction, a, b } with each side { value, shown, place }.
-function StatRow({ row }) {
-  const better = betterSide(row.a.value, row.b.value, row.direction);
-  // A row without league places (games played, the club's rows) has no bars, only its two numbers.
-  const ranked = Boolean(row.a.place || row.b.place);
-  const value = (side, className) => (
-    <span className={`font-semibold tabular-nums ${better === side ? `font-bold ${SIDE_TEXT[side]}` : ""} ${className}`}>{row[side].shown}</span>
-  );
-  return (
-    <m.li variants={listItem} data-better={better ?? undefined} className={`${ROW_GRID} border-base-300 gap-y-0.5 border-b py-1.5 text-sm last:border-0`}>
-      <span className="col-span-2 col-start-2 row-start-1 text-center micro-label text-base-content sm:col-span-1 sm:col-start-1 sm:text-left sm:text-sm sm:font-medium sm:tracking-normal sm:normal-case">
-        <HeaderTip tip={row.tip}>{row.label}</HeaderTip>
-        {row.direction === "lower" ? (
-          <span className="muted ms-1 font-normal" title="Lower is better">
-            <span aria-hidden="true">&darr;</span>
-            <span className="sr-only"> (lower is better)</span>
-          </span>
-        ) : null}
-      </span>
-      <Place place={row.a.place} className="col-start-1 row-start-1 sm:col-start-2" />
-      {value("a", "col-start-1 row-start-2 text-right sm:col-start-3 sm:row-start-1")}
-      <div className="col-start-2 row-start-2 sm:col-start-4 sm:row-start-1">
-        {ranked ? <HalfBar percentile={percentileOf(row.a.place)} side="a" better={better === "a"} /> : null}
-      </div>
-      <div className="col-start-3 row-start-2 sm:col-start-5 sm:row-start-1">
-        {ranked ? <HalfBar percentile={percentileOf(row.b.place)} side="b" better={better === "b"} /> : null}
-      </div>
-      {value("b", "col-start-4 row-start-2 text-left sm:col-start-6 sm:row-start-1")}
-      <Place place={row.b.place} className="col-start-4 row-start-1 text-right sm:col-start-7" />
-    </m.li>
-  );
-}
-
-// A group's title over the two players' names, then its rows; `body` replaces the rows while the group's data loads or fails.
-function StatGroup({ title, rows, names, body }) {
-  return (
-    <section aria-label={title} className="mb-4">
-      <div className={`${ROW_GRID} muted border-base-300 gap-y-0.5 border-b pb-1 text-xs font-semibold`}>
-        <h2 className="subhead text-base-content col-span-4 sm:col-span-1">{title}</h2>
-        <span aria-hidden="true" className={`col-span-2 col-start-1 text-center sm:col-start-3 ${SIDE_TEXT.a}`}>{names[0]}</span>
-        <span aria-hidden="true" className={`col-span-2 col-start-3 text-center sm:col-start-5 ${SIDE_TEXT.b}`}>{names[1]}</span>
-      </div>
-      {body ?? (
-        <m.ul variants={listContainer} initial="hidden" animate="show">
-          {rows.map((row) => (
-            <StatRow key={row.key} row={row} />
-          ))}
-        </m.ul>
-      )}
-    </section>
-  );
-}
-
-// ---- The box score (the player page's stat sheet) ----
+const ATTEMPTS = { twoPct: "twoPointersAttempted", threePct: "threePointersAttempted", ftPct: "freeThrowsAttempted" };
 
 function boxScoreGroups(rowA, rowB, league, mode) {
   return STAT_GROUPS.map((group) => ({
     title: group.title,
-    column: group.column,
     rows: group.stats.map((stat) => {
+      const attempts = ATTEMPTS[stat.key];
+      const noAttempts = (entry) => attempts && toNumber(entry?.traditional?.[attempts]) === 0;
+      const pool = attempts ? league?.filter((entry) => !noAttempts(entry)) : league;
       const side = (entry) => {
+        if (noAttempts(entry)) return { value: null, shown: "—", reason: "No attempts" };
         const value = entry ? statValue(stat, entry, mode) : null;
-        return { value, shown: formatSheetValue(stat, value, mode), place: entry && league ? leagueStanding(stat, league, entry, mode) : null };
+        return { value, shown: formatSheetValue(stat, value, mode), place: entry && pool ? leagueStanding(stat, pool, entry, mode) : null };
       };
       const perGameTip = PLAYER_STAT_TIPS[stat.field];
       return {
@@ -185,6 +90,7 @@ function advancedRows(family, dataA, dataB) {
       key: stat.key,
       label: family === "Per 100 possessions" ? `${stat.label} per 100` : stat.label,
       tip: stat.tip,
+      scale: stat.format === "percent" || stat.format === "pie" ? 100 : 1,
       direction: STYLE_ADVANCED.has(stat.key) ? "style" : stat.lowerIsBetter ? "lower" : "higher",
       a: side(dataA),
       b: side(dataB),
@@ -238,8 +144,6 @@ function clubRows(rowA, rowB, standings, teamStats) {
   ];
 }
 
-// Every statistic of two players on one tab: the box score of the player page's stat sheet with places among the qualified players,
-// the advanced numbers with their own places, and the players' clubs. The groups sit in two columns from xl.
 export default function ComparePlayerStats({ seasonCode, phaseCode, mode, entityA, entityB }) {
   const scope = advancedScopeForPhase(phaseCode);
   const statsFor = (entity) => ({
@@ -252,6 +156,7 @@ export default function ComparePlayerStats({ seasonCode, phaseCode, mode, entity
     queryFn: () => getPlayerAdvanced(seasonCode, entity.id, { scope, extended: true }),
     enabled: Boolean(phaseCode) && scope !== null,
   });
+  const [perGameA, perGameB] = usePlayerRows(seasonCode, phaseCode, entityA, entityB);
   const statsA = useQuery(statsFor(entityA));
   const statsB = useQuery(statsFor(entityB));
   const league = useQuery({ queryKey: leaderboardQueryKey(seasonCode, phaseCode, mode), queryFn: () => fetchLeagueLeaderboard(seasonCode, phaseCode, mode), enabled: Boolean(phaseCode) });
@@ -260,7 +165,7 @@ export default function ComparePlayerStats({ seasonCode, phaseCode, mode, entity
   const standings = useQuery({ queryKey: ["standings", seasonCode, phaseCode], queryFn: () => getSeasonStandings(seasonCode, phaseCode), enabled: Boolean(phaseCode) });
   const teamStats = useQuery({ queryKey: ["league-team-stats", seasonCode, phaseCode], queryFn: () => getLeagueTeamStats(seasonCode, phaseCode), enabled: Boolean(phaseCode) });
 
-  if (statsA.isPending || statsB.isPending || league.isPending) return <AsyncState status="loading" label="Loading the comparison" skeleton={<PlayerStatsSkeleton />} />;
+  if (statsA.isPending || statsB.isPending || league.isPending) return <ComparisonStats key={phaseCode} loading />;
   if (statsA.isError || statsB.isError) {
     return (
       <AsyncState
@@ -301,32 +206,32 @@ export default function ComparePlayerStats({ seasonCode, phaseCode, mode, entity
   const advancedData = advancedBody ? [null, null] : [advancedA.data, advancedB.data];
   const advanced = (title, family) => ({ title, rows: advancedBody ? [] : advancedRows(family, ...advancedData), body: advancedBody });
 
-  // The club rows need the standings and the team totals; without them the group is left out.
-  const club = standings.isSuccess && teamStats.isSuccess ? { title: "The club", rows: clubRows(rowA, rowB, standings.data.standings ?? [], teamStats.data.teams ?? []) } : null;
-
-  // The two columns from xl. Groups are never split, so the columns cannot end level; measured on real pairs, this split leaves
-  // them one or two rows apart, closer than any other order that keeps related groups together.
-  const left = [...box.filter((group) => group.column === "left"), advanced("Impact", "Overall"), advanced("Per 100 possessions", "Per 100 possessions")];
-  const right = [...box.filter((group) => group.column !== "left"), ...(club ? [club] : []), advanced("Rates", "Rates")];
-  const column = (groups) => (
-    <div className="flex min-w-0 flex-col">
-      {groups.map((group) => (
-        <StatGroup key={group.title} title={group.title} rows={group.rows} body={group.body} names={names} />
-      ))}
-    </div>
-  );
+  // Shares compare per-game figures even when the box score shows accumulated totals.
+  let clubBody;
+  if (standings.isError || teamStats.isError) {
+    clubBody = (
+      <AsyncState status="error" inline message="Could not load club statistics."
+        onRetry={() => { standings.refetch(); teamStats.refetch(); }} />
+    );
+  } else if (standings.isPending || teamStats.isPending) {
+    clubBody = <p className="muted py-2 text-sm" role="status">Loading club statistics…</p>;
+  }
+  const club = {
+    title: "The club",
+    rows: clubBody ? [] : clubRows(perGameA, perGameB, standings.data.standings ?? [], teamStats.data.teams ?? []),
+    body: clubBody,
+  };
+  const groups = [
+    ...box, advanced("Impact", "Overall"), advanced("Per 100 possessions", "Per 100 possessions"), advanced("Rates", "Rates"), club,
+  ].filter((group) => group.body || group.rows.length)
+    .map((group) => ({ ...group, rows: group.rows.map(comparisonRow) }));
+  const [a, b] = names.map((name) => ({ name, short: name }));
 
   return (
-    <Panel className="p-4">
-      <PlayerPairHeader compact seasonCode={seasonCode} entityA={entityA} entityB={entityB} rowA={rowA} rowB={rowB} />
-      <p className="muted border-base-300 mt-3 mb-4 border-t pt-2 text-center text-xs">
-        Beside each value: the place among players with enough games. Hover or tap a name for what it means.
-        {league.isError ? " The league places could not be loaded." : ""}
-      </p>
-      <div className="grid grid-cols-[minmax(0,1fr)] xl:grid-cols-2 xl:gap-x-8">
-        {column(left)}
-        {column(right)}
-      </div>
-    </Panel>
+    <ComparisonStats key={phaseCode} groups={groups} pair={{ a, b }} unit="players">
+      {league.isError && <AsyncState status="error" compact message="Could not load player ranks." onRetry={league.refetch} />}
+      {(!rowA || !rowB) && <p className="muted text-sm">No statistics in this phase for {names.filter((_, i) => !(i ? rowB : rowA)).join(" or ")}.</p>}
+      {mode === "accumulated" && <p className="muted text-sm">Totals apply to the box score. Club shares use per-game averages.</p>}
+    </ComparisonStats>
   );
 }

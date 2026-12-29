@@ -540,6 +540,38 @@ test("Compare shows a newly published result over a cached round after the seaso
   expect(await page.evaluate(() => window.feeds.length)).toBe(0);
 });
 
+test("Compare keeps the clubs, score and live state in one pick, including a missing score", async ({ page }) => {
+  const { year, rows, scores } = await fixtures(page, 4);
+  await page.setViewportSize({ width: 390, height: 950 });
+  Object.assign(scores[0], { score: [62, 58], period: "Q3", clock: "04:12" });
+  Object.assign(scores[1], { score: [77, 77], period: "Q4", clock: "00:41" });
+  rows[2].scheduledAt = new Date(now + 3600_000).toISOString();
+  rows[3].scheduledAt = new Date(now + 7200_000).toISOString();
+  await page.goto(`/${year}/compare`);
+  const picks = page.getByRole("button", { name: /^Compare .+ and / });
+  await expect(picks).toHaveCount(4);
+  for (const [index, clock] of ["04:12", "00:41"].entries()) {
+    const pick = picks.nth(index);
+    await expect(pick).toContainText(rows[index].localTeam.abbreviatedName);
+    await expect(pick).toContainText(rows[index].roadTeam.abbreviatedName);
+    await expect(pick).toContainText(scores[index].score.join("-"));
+    await expect(pick).toContainText(clock);
+    await expect(pick.locator("a")).toHaveCount(0);
+    await expect(card(page, index + 1)).toHaveAccessibleName(new RegExp(clock));
+  }
+  await expect(page.getByRole("heading", { name: "Live now" })).toBeVisible();
+
+  Object.assign(scores[0], { score: null, period: null, clock: null, revision: 2 });
+  await page.reload();
+  await expect(picks.first()).toContainText("Awaiting update");
+  await expect(picks.first()).toContainText(rows[0].localTeam.abbreviatedName);
+  await expect(picks.first()).toContainText(rows[0].roadTeam.abbreviatedName);
+  await expect(picks.nth(1)).toContainText("77-77");
+  await page.getByRole("tab", { name: "Players" }).click();
+  await expect(picks.nth(1)).toContainText("77-77");
+  await expect(picks.nth(1)).toContainText("PIR");
+});
+
 test("Compare keeps its picker and game link separate, validates the requested pair and retains home order", async ({ page }) => {
   const { year, rows, calls } = await fixtures(page, 2);
   const [game, other] = rows;
@@ -563,6 +595,10 @@ test("Compare keeps its picker and game link separate, validates the requested p
   await openAndReturn(page, selected, "Compare");
   await page.goto(comparison(away, home));
   await expect(selected).toContainText("85 - 82");
+  await expect(selected.locator(".score-clubs > b")).toHaveText([
+    game.localTeam.tvCode ?? game.localTeam.abbreviatedName ?? home,
+    game.roadTeam.tvCode ?? game.roadTeam.abbreviatedName ?? away,
+  ]);
   const requested = calls.length;
   await page.goto(comparison(home, other.roadTeam.clubCode));
   await expect(page.getByRole("link", { name: "All-time head-to-head" })).toBeVisible();

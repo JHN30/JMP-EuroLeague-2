@@ -1,11 +1,12 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { m, useReducedMotion } from "motion/react";
 import { useLocation, useParams, useSearchParams } from "react-router";
 import { useAnalysisTab } from "../lib/useAnalysisTab";
 import AsyncState from "../lib/AsyncState";
 import LabelledSelect from "../lib/LabelledSelect";
-import Panel from "../lib/Panel";
+import { formatSeasonLabel } from "../lib/format";
+import "./compareLanding.css";
 import { EASE_OUT } from "../lib/motion";
 import ShortLabel from "../lib/ShortLabel";
 import PageHeader from "../lib/PageHeader";
@@ -21,8 +22,8 @@ import CompareSuggestions from "./CompareSuggestions";
 import PickerPanel, { PickerImage, PickerOption } from "./PickerPanel";
 import TeamPairHeader from "./TeamPairHeader";
 import CompareRosters from "./CompareRosters";
-import ComparePlayerStats from "./ComparePlayerStats";
-import ComparePlayerOverview from "./ComparePlayerOverview";
+import ComparePlayerStats, { PlayerStatsHeader } from "./ComparePlayerStats";
+import ComparePlayerOverview, { PlayerOverviewHeader } from "./ComparePlayerOverview";
 import CompareTeamOverview from "./CompareTeamOverview";
 import CompareTeamTrends from "./CompareTeamTrends";
 import ComparePlayerTrends from "./ComparePlayerTrends";
@@ -118,7 +119,7 @@ function TeamPicker({ label, allTeams, teamsPending, selected, excludeId, onSele
 
   return (
     <div ref={rootRef} className="relative">
-      <span id={labelId} className="label">
+      <span id={labelId} className="sr-only">
         {label}
       </span>
       <button
@@ -133,11 +134,11 @@ function TeamPicker({ label, allTeams, teamsPending, selected, excludeId, onSele
         disabled={teamsPending}
         onClick={() => (open ? setOpen(false) : openList())}
         onKeyDown={handleKeyDown}
-        className="input input-bordered input-sm flex w-full cursor-pointer items-center gap-2 text-left"
+        className="input h-12 w-full text-base cursor-pointer gap-2 text-left"
       >
         {chosen ? <PickerImage src={chosen.crestUrl} className="h-5 w-5" /> : null}
         <span className={`min-w-0 flex-1 truncate ${chosen ? "font-semibold" : "muted"}`}>
-          {chosen ? <ShortLabel short={chosen.tvCode ?? chosen.clubCode} full={chosen.name ?? chosen.clubCode} /> : "Select a team"}
+          {chosen ? <ShortLabel short={chosen.tvCode ?? chosen.clubCode} full={chosen.name ?? chosen.clubCode} /> : <><span className="sr-only">Select a team · </span>{label}</>}
         </span>
         <m.span aria-hidden="true" animate={{ rotate: open ? 180 : 0 }} transition={{ duration: 0.18, ease: EASE_OUT }} className="muted flex-none text-xs">
           ▾
@@ -168,6 +169,15 @@ function PlayerPicker({ seasonCode, label, selected, excludeId, onSelect, player
   const baseId = useId();
   const listId = `${baseId}-list`;
   const optionId = (index) => `${baseId}-option-${index}`;
+  const input = useRef(null);
+  const changing = useRef(false);
+  useLayoutEffect(() => {
+    if (changing.current && !selected) {
+      changing.current = false;
+      input.current?.focus();
+    }
+  }, [selected]);
+
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
@@ -178,18 +188,23 @@ function PlayerPicker({ seasonCode, label, selected, excludeId, onSelect, player
   const searchQuery = useQuery({
     queryKey: ["player-picker-search", seasonCode, debounced],
     queryFn: () => getSeasonPlayers(seasonCode, { search: debounced, limit: 8 }),
-    enabled: open && searching,
-    placeholderData: keepPreviousData,
+    enabled: open && searching && typed === debounced,
+    retry: false,
   });
   const suggestionQuery = useQuery({
     queryKey: ["player-picker-top", seasonCode],
     queryFn: () => getLeaderStats(seasonCode, { phase: "RS", mode: "perGame", sort: "pointsScored", order: "desc", limit: 9 }),
-    enabled: open && !searching,
+    enabled: open && !typed,
+    retry: false,
     staleTime: 5 * 60 * 1000,
   });
 
   const choose = (personKey, name) => {
     onSelect({ id: personKey, label: name ?? personKey });
+    if (!excludeId) {
+      const fields = input.current.closest(".compare-pickers").querySelectorAll("input");
+      Array.from(fields).find((field) => field !== input.current)?.focus();
+    }
     setSearch("");
     setOpen(false);
   };
@@ -197,13 +212,14 @@ function PlayerPicker({ seasonCode, label, selected, excludeId, onSelect, player
   if (selected) {
     return (
       <div>
-        <span className="label">{label}</span>
-        <div className="input input-bordered input-sm flex w-full items-center justify-between gap-2">
-          <span className="truncate font-semibold">{selected.label}</span>
+        <span className="sr-only">{label}</span>
+        <div className="input h-auto min-h-12 w-full flex-wrap justify-between gap-1 py-1">
+          <span className="min-w-0 flex-1 wrap-anywhere font-semibold">{selected.label}</span>
           <button
             type="button"
-            className="btn btn-xs"
+            className="btn btn-ghost btn-sm text-primary"
             onClick={() => {
+              changing.current = true;
               onSelect(null);
               setSearch("");
             }}
@@ -233,13 +249,16 @@ function PlayerPicker({ seasonCode, label, selected, excludeId, onSelect, player
         sub: player.clubName,
         subShort: (player.clubTvCodes ?? player.clubCode)?.replaceAll(";", "/"),
       }));
-  const visible = rows.filter((row) => row.key !== excludeId).slice(0, 8);
-  const waiting = isSearchResult ? typed !== debounced || searchQuery.isPending : suggestionQuery.isPending;
-  const showList = open && (isSearchResult || suggestionQuery.isPending || visible.length > 0);
+  // Do not let Enter or a pointer commit a previous search during the debounce.
+  const query = isSearchResult ? searchQuery : suggestionQuery;
+  const waiting = (isSearchResult && typed !== debounced) || query.isPending;
+  const failed = !waiting && query.isError && !query.data;
+  const visible = waiting || failed ? [] : rows.filter((row) => row.key !== excludeId).slice(0, 8);
+  const showList = open && !failed && (isSearchResult || waiting || visible.length > 0);
   const unresolved = playerId && lookup.isFetched;
   const missing = lookup.error?.response?.status === 404 || lookup.isSuccess;
   const current = Math.min(active, visible.length - 1);
-  const note = waiting && visible.length === 0 ? (isSearchResult ? "Searching..." : "Loading...") : visible.length === 0 ? "No players match." : null;
+  const note = waiting ? (isSearchResult ? "Searching..." : "Loading...") : visible.length === 0 ? "No players match." : null;
 
   function handleKeyDown(event) {
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -262,11 +281,12 @@ function PlayerPicker({ seasonCode, label, selected, excludeId, onSelect, player
         if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
       }}
     >
-      <label className="label" htmlFor={`player-picker-${label}`}>
+      <label className="sr-only" htmlFor={baseId}>
         {label}
       </label>
       <input
-        id={`player-picker-${label}`}
+        ref={input}
+        id={baseId}
         aria-describedby={unresolved ? `${baseId}-error` : undefined}
         type="search"
         role="combobox"
@@ -274,9 +294,9 @@ function PlayerPicker({ seasonCode, label, selected, excludeId, onSelect, player
         aria-expanded={showList}
         aria-controls={listId}
         aria-activedescendant={showList && current >= 0 ? optionId(current) : undefined}
-        placeholder="Search by name"
+        placeholder={`Search ${label}`}
         autoComplete="off"
-        className="input input-bordered input-sm w-full"
+        className="input h-12 w-full text-base"
         value={search}
         onFocus={() => setOpen(true)}
         onKeyDown={handleKeyDown}
@@ -286,6 +306,21 @@ function PlayerPicker({ seasonCode, label, selected, excludeId, onSelect, player
           setOpen(true);
         }}
       />
+      {open && failed && (
+        <div role="alert" className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+          {isSearchResult ? "Could not search for players." : "Could not load top scorers."}
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => {
+              input.current?.focus();
+              query.refetch();
+            }}
+          >
+            Retry
+          </button>
+        </div>
+      )}
       {unresolved && (
         <div role="alert" className="mt-2 text-sm [overflow-wrap:anywhere]">
           <p id={`${baseId}-error`}>
@@ -392,7 +427,10 @@ function ComparisonsBody({
 
   const entityA = view === "teams" ? selectedTeam(teamA) : selectedPlayer(playerA, location.state?.pickedA, resolveAQuery.data?.player);
   const duplicateTeam = view === "teams" && entityA && teamA === teamB;
-  const entityB = view === "teams" ? selectedTeam(duplicateTeam ? null : teamB) : selectedPlayer(playerB, location.state?.pickedB, resolveBQuery.data?.player);
+  const duplicatePlayer = view === "players" && entityA && playerA === playerB;
+  const entityB = view === "teams"
+    ? selectedTeam(duplicateTeam ? null : teamB)
+    : duplicatePlayer ? null : selectedPlayer(playerB, location.state?.pickedB, resolveBQuery.data?.player);
 
   const gameQuery = useQuery({
     queryKey: ["game", seasonCode, requestedGame],
@@ -442,7 +480,7 @@ function ComparisonsBody({
   }
 
   function handleSelectA(next) {
-    persistEntities(view, next, duplicateTeam ? null : undefined);
+    persistEntities(view, next, duplicateTeam || duplicatePlayer ? null : undefined);
   }
 
   function handleSelectB(next) {
@@ -484,71 +522,69 @@ function ComparisonsBody({
     return <AsyncState status="loading" label="Loading players" skeleton={<CompareSkeleton />} />;
   }
   const teamPickers = (
-    <div className="grid items-start gap-4 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
+    <div className="compare-pickers">
       <TeamPicker label="Team A" allTeams={allTeams} teamsPending={false} selected={entityA} excludeId={entityB?.id} onSelect={handleSelectA} />
-      <button type="button" className="btn btn-outline btn-square btn-sm mx-auto sm:mt-7" aria-label="Swap teams" disabled={!entityA && !entityB} onClick={handleSwap}>
-        &#8646;
+      <button type="button" className="btn btn-square compare-swap" aria-label="Swap teams" disabled={!entityA && !entityB} onClick={handleSwap}>
+        <span aria-hidden="true">&#8646;</span>
       </button>
       <TeamPicker label="Team B" allTeams={allTeams} teamsPending={false} selected={entityB} excludeId={entityA?.id} onSelect={handleSelectB} />
     </div>
   );
   const playerPickers = (
-    <div className="grid items-start gap-4 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
+    <div className="compare-pickers">
       <PlayerPicker seasonCode={seasonCode} label="Player A" playerId={playerA} lookup={resolveAQuery} selected={entityA} excludeId={entityB?.id} onSelect={handleSelectA} />
-      <button type="button" className="btn btn-outline btn-square btn-sm mx-auto sm:mt-7" aria-label="Swap players" disabled={!entityA && !entityB} onClick={handleSwap}>
-        &#8646;
+      <button type="button" className="btn btn-square compare-swap" aria-label="Swap players" disabled={!entityA && !entityB} onClick={handleSwap}>
+        <span aria-hidden="true">&#8646;</span>
       </button>
-      <PlayerPicker seasonCode={seasonCode} label="Player B" playerId={playerB} lookup={resolveBQuery} selected={entityB} excludeId={entityA?.id} onSelect={handleSelectB} />
+      <PlayerPicker seasonCode={seasonCode} label="Player B" playerId={duplicatePlayer ? null : playerB} lookup={resolveBQuery} selected={entityB} excludeId={entityA?.id} onSelect={handleSelectB} />
     </div>
   );
 
   // Keep the pickers in place while the suggested comparisons load below.
   if (!bothSelected) {
     return (
-      <m.div initial={reducedMotion ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: EASE_OUT }}>
-        <PageHeader kicker="HEAD-TO-HEAD" title="Compare" />
-        <TabStrip
-          scrolling
-          ariaLabel="Comparison type"
-          level={1}
-          panelId="comparison-panel"
-          activeKey={view}
-          onChange={handleViewChange}
-          className="mb-6 w-fit"
-          tabs={[
-            { key: "teams", label: "Teams" },
-            { key: "players", label: "Players" },
-          ]}
-        />
-        <div id="comparison-panel" className="mb-6">
+      <m.div initial={reducedMotion ? false : { opacity: 0.85, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: EASE_OUT }}>
+        <header className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <h1 className="page-title uppercase sm:text-5xl">Compare</h1>
+          <TabStrip
+            ariaLabel="Comparison type"
+            level={1}
+            panelId="comparison-panel"
+            activeKey={view}
+            onChange={handleViewChange}
+            className="compare-switch"
+            tabs={[
+              { key: "teams", label: "Teams" },
+              { key: "players", label: "Players" },
+            ]}
+          />
+        </header>
+        <TabPanel id="comparison-panel" className="mb-6 flex flex-col gap-6">
+          <div>
+            <h2 className="sr-only">Compare any two {view}</h2>
+            {view === "teams" && [[teamA, entityA, "A"], [teamB, entityB, "B"]].map(([code, team, side]) =>
+              code && !team && !duplicateTeam ? (
+                <p key={side} role="status" className="mb-3 text-sm wrap-anywhere">
+                  Team {side} ({code}) is unavailable this season. Choose another club.
+                </p>
+              ) : null
+            )}
+            {duplicateTeam || duplicatePlayer ? (
+              <p role="status" className="mb-3 text-sm">Both picks were {entityA.label}. Choose a different opponent for {duplicateTeam ? "Team" : "Player"} B.</p>
+            ) : null}
+            <div className="flex flex-wrap items-start justify-between gap-3 lg:flex-nowrap">
+              {view === "teams" ? teamPickers : playerPickers}
+              <span className="muted hidden max-w-xs flex-none py-3 text-right text-sm font-semibold lg:block">
+                {formatSeasonLabel(seasonCode)} · {view === "players" ? "Regular season" : phases.find((phase) => phase.code === phaseCode)?.name ?? "EuroLeague"}
+              </span>
+            </div>
+          </div>
           {view === "teams" ? (
-            <div className="flex flex-col gap-6">
-              <Panel className="p-4">
-                <h2 className="panel-title mb-3">Compare any two teams</h2>
-                {[[teamA, entityA, "A"], [teamB, entityB, "B"]].map(([code, team, side]) =>
-                  code && !team && !duplicateTeam ? (
-                    <p key={side} role="status" className="mb-3 text-sm wrap-anywhere">
-                      Team {side} ({code}) is unavailable this season. Choose another club.
-                    </p>
-                  ) : null
-                )}
-                {duplicateTeam ? (
-                  <p role="status" className="mb-3 text-sm">Both picks were {entityA.label}. Choose a different opponent for Team B.</p>
-                ) : null}
-                {teamPickers}
-              </Panel>
-              <CompareFixtures seasonCode={seasonCode} onPick={handlePickGame} />
-            </div>
+            <CompareFixtures seasonCode={seasonCode} onPick={handlePickGame} />
           ) : (
-            <div className="flex flex-col gap-6">
-              <Panel className="p-4">
-                <h2 className="panel-title mb-3">Compare any two players</h2>
-                {playerPickers}
-              </Panel>
-              <CompareSuggestions seasonCode={seasonCode} onPick={handlePickPlayers} />
-            </div>
+            <CompareSuggestions seasonCode={seasonCode} onPick={handlePickPlayers} />
           )}
-        </div>
+        </TabPanel>
       </m.div>
     );
   }
@@ -578,9 +614,13 @@ function ComparisonsBody({
         <BackLink to={`/${seasonCode}/compare?view=${view}`} action={view === "teams" ? "Choose teams" : "Choose players"} onBack={handleBack} />
       )}
       {headerTeams ? (
-        <TeamPairHeader seasonCode={seasonCode} phaseCode={phaseCode} phaseName={phaseName} kicker="HEAD-TO-HEAD" teamA={headerTeams[0]} teamB={headerTeams[1]}>
-          <ComparisonContext seasonCode={seasonCode} game={game} headToHeadTo={headToHeadTo} centred />
+        <TeamPairHeader overview seasonCode={seasonCode} phaseCode={phaseCode} phaseName={phaseName} kicker="HEAD-TO-HEAD" teamA={headerTeams[0]} teamB={headerTeams[1]}>
+          <ComparisonContext seasonCode={seasonCode} game={game} headToHeadTo={headToHeadTo} centred overview={section === "overview"} />
         </TeamPairHeader>
+      ) : (section === "statistics" || section === "trends") && view === "players" ? (
+        <PlayerStatsHeader title={section === "trends" ? "Compare player trends" : "Compare player statistics"} seasonCode={seasonCode} phaseCode={phaseCode} entityA={entityA} entityB={entityB} />
+      ) : section === "overview" && view === "players" ? (
+        <PlayerOverviewHeader seasonCode={seasonCode} phaseCode={phaseCode} entityA={entityA} entityB={entityB} />
       ) : (
         <PageHeader
           kicker="HEAD-TO-HEAD"
@@ -589,7 +629,7 @@ function ComparisonsBody({
         />
       )}
 
-      <div className="mb-6 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+      <div className="overview-tabs mb-6 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
         <TabStrip
           ariaLabel="Comparison section"
           level={1}
@@ -633,9 +673,9 @@ function ComparisonsBody({
           <CompareRosters seasonCode={seasonCode} phaseCode={phaseCode} entityA={entityA} entityB={entityB} />
         ) : (
           view === "teams" ? (
-            <CompareTeamTrends seasonCode={seasonCode} phaseCode={phaseCode} entityA={entityA} entityB={entityB} />
+            <CompareTeamTrends phaseName={phaseName} seasonCode={seasonCode} phaseCode={phaseCode} entityA={entityA} entityB={entityB} />
           ) : (
-            <ComparePlayerTrends seasonCode={seasonCode} phaseCode={phaseCode} entityA={entityA} entityB={entityB} />
+            <ComparePlayerTrends phaseName={phaseName} seasonCode={seasonCode} phaseCode={phaseCode} entityA={entityA} entityB={entityB} />
           )
         )}
       </TabPanel>
@@ -655,7 +695,7 @@ export default function ComparisonsPage() {
   const game = searchParams.get("game");
   // Reset local controls for a new pair, but preserve picker focus and in-place phase changes.
   const [a, b] = view === "players" ? [playerA, playerB] : [teamA, teamB];
-  const comparisonKey = a && b ? JSON.stringify([view, a, b, game]) : "picker";
+  const comparisonKey = a && b && a !== b ? JSON.stringify([view, a, b, game]) : "picker";
   const previousKey = useRef(comparisonKey);
   useLayoutEffect(() => {
     // The links from Top scorers and Rosters change only the query, so ScrollToTop keeps the old scroll position.

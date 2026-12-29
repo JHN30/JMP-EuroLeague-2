@@ -211,6 +211,14 @@ With `DB_TARGET=local` the API reads `LOCAL_DB_URL` and accepts every season the
 
 The Render manifest runs Express and serves the built frontend on the same origin. Provide `DB_URL` through the service settings. Before enabling native scores on a host, review the [collector handover and fallback](LIVE_READINESS.md#switch-and-fallback).
 
+### Live database startup
+
+For the existing Render service, check **Settings > Build & Deploy** on the revision that includes the migration runner. Keep the build command as `npm run install:ci && npm run build`. Set the start command to `npm run db:migrate && npm start`. The repository manifest uses the same sequence. Plain `npm start` and `npm run dev` still start without applying migrations.
+
+Run `npm run db:migrate` from the root after building with the normal backend environment. It uses the same database as the API. The default target is Neon (`DB_URL`). For a local database, explicitly set `DB_TARGET=local` and `LOCAL_DB_URL`. Only the reviewed SQL in `backend/drizzle/live` runs. The runner locks the upgrade in a transaction and checks the demo's `live.__drizzle_migrations` history before applying pending files. It leaves warehouse data alone.
+
+The database role needs permission to apply the Live schema changes. An existing demo through 0004 receives only 0005, which adds `live.games.correction_due`. A current journal reports zero applied. A failed migration or conflicting history stops startup. Check the selected database, role and migration history before retrying. Preserve the existing journal.
+
 The frontend reads one optional variable, `VITE_API_URL` (default `http://localhost:3000/api` in development and `/api` in a production build, which the API serves on the same origin). It is public, so it must never hold a secret.
 
 ---

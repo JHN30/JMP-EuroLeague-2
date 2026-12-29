@@ -36,6 +36,8 @@ npm run test:browser -- --workers=4
 
 Review the screenshots under `frontend/test-results`. Verify focus after Back, keyboard selection, readable charts and missing-data messages, pinned score placement and that updates do not move focus. Check the build output under `frontend/dist/assets` for accidental Replay lab, Source health or recording content.
 
+To test the compiled migration command after building, run `node --import tsx scripts/check-live-migrations.ts` from `backend` with the same scratch settings on a separate, empty disposable cluster. It creates a test database and simulates an incompatible journal. Stop and dispose of that cluster after the check.
+
 ## 42n baseline on Windows, Node 24 and Chromium
 
 These measurements describe the earlier development preview based on `live` at `7567d74`, before the production route changed.
@@ -116,7 +118,8 @@ A second run used the real collector, hub and router for ten simulated minutes w
 ### Before changing traffic
 
 - Record the intended native revision and the **actual last working redirect release** from deployment history, including its frontend, API, demo revision and required configuration. Keep rollback settings in the host's configuration store. Local `master` at `0b85fdd` contains the redirect handlers. Its deployment status is unknown. The 42n base also exposes native collection routes, so a redirect UI alone does not prove the native collector is disabled.
-- Verify that the target database has compatible `live` tables, migration history through `0005_correction_deadlines` in `backend/drizzle/live`, lease fencing and the required privileges. Confirm compatibility with any data the demo left behind. Missing or conflicting history blocks rollout. Do not initialize, drop or migrate a hosted schema as part of this rehearsal.
+- Verify the target database, Live schema, existing demo history, lease fencing and required privileges before deployment. Preserve existing data. Missing history for existing tables or conflicting history blocks rollout. Do not migrate a hosted schema during a rehearsal.
+- For the approved deployment, use `npm run db:migrate && npm start` as the Render start command. Confirm `live.__drizzle_migrations` reaches `0005_correction_deadlines` and `live.games.correction_due` exists. The migration lock protects database upgrades only. The collector handover below is still required.
 - Confirm the Render service builds both apps, serves them with `npm start`, uses the public origin as `FRONTEND_URL`, serves the API on that same origin and checks `/api/health`. Check that the public edge bypasses caching and buffering on native Live routes. Preserve existing warehouse cache policy. The native release ignores the old demo variables. Retain the old release's required HTTPS `LIVE_URL` for fallback.
 - Choose a quiet window. Identify every process capable of polling, including direct demo sessions and overlapping deploy instances. Establish an approved way to prevent new work and restarts on the outgoing service. Verify that request logs, lease state and database activity can demonstrate the handover. Do not assume that the independent demo uses the native lease.
 

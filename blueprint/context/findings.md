@@ -21,7 +21,7 @@
 **Found:** 2026-11-19 by /audit independent (scope: current; lenses: quality, security, performance, tests)
 **Why it matters:** The fixture keys `A-STARTER`, `A-DNP` and `A-LONG` contain a hyphen, which real keys never do (`[A-Z0-9]+`). So the expected links `/players/sam-starter-a-starter` (game-box-score.spec.js:58, game-overview.spec.js:160), `/players/sid-sitter-a-dnp` (game-box-score.spec.js:59) and `...-a-long` (game-box-score-layout.spec.js:116) read back as `STARTER`, `DNP` and `LONG`. Opening any of them would show "Player not found". The assertions pass but lock in links that are broken for these fixtures. progressive-disclosure.spec.js was already moved to the hyphen-free `PLAYER1` for this reason.
 **Suggested fix:** Rename these fixture keys to hyphen-free forms (for example `ASTARTER`, `ADNP`, `ALONG`) and update the expected hrefs. Keep game-shooting specs that use the key consistent. No product change; no current requirement lost.
-**Resolution:** At 95ac90f the shared fixture still uses A-STARTER and game-overview.spec.js:202 still checks the hyphenated suffix.
+**Resolution:** At 95ac90f and ea50f57 the shared fixture still uses A-STARTER and game-overview.spec.js:202 still checks the hyphenated suffix.
 
 ### F-10 [P2] open - Record caching bypasses the requested season's existence check
 
@@ -61,7 +61,7 @@
 **Found:** 2026-12-23 by /audit independent (scope: current, lens: performance)
 **Why it matters:** The adapter accepts every nonnegative safe integer as a game minute. The chart builds one guide per minute and searches all period boundaries for each one. With two synthetic observations at 0 and 3600, the adapter and chart scale accepted 3600. The chart's enumeration produced 716 period labels, 2885 minute guides and 2322345 comparisons. This would run again on chart updates. Only feed data or a developer recording can supply this value. No such game-night input or browser slowdown was observed.
 **Suggested fix:** Reject impossible game minutes in the adapter using the existing six-hour game limit and retain the previous valid series. Guard chart generation against out-of-range restored data. Cover an outlier and a valid overtime.
-**Resolution:** Still open at 03818fb. The adapter accepts arbitrary nonnegative integer minutes and Evolution uses the maximum to generate guides. At 95ac90f the adapter still accepts unbounded minutes, and Evolution.jsx:54 still creates periods up to the maximum minute. Confirmed at 0deedaa and 8f926ba in adapters.ts:233 and Evolution.jsx:54,83.
+**Resolution:** Still open at 03818fb. The adapter accepts arbitrary nonnegative integer minutes and Evolution uses the maximum to generate guides. At 95ac90f the adapter still accepts unbounded minutes, and Evolution.jsx:54 still creates periods up to the maximum minute. Confirmed at 0deedaa and 8f926ba in adapters.ts:233 and Evolution.jsx:54,83. At ea50f57 adapters.ts:239 still accepts unbounded minutes and the chart still enumerates them.
 
 ### F-38 [P3] open - Several imported Live helpers have no callers
 
@@ -69,4 +69,4 @@
 **Found:** 2026-12-23 by /audit independent (scope: current, lens: quality)
 **Why it matters:** The new modules include unused event grouping, lead, gain, foul and timeout calculations. Project searches found only the definitions of eventRows, biggestLeads, scoreGains, periodFouls and timeoutsLeft. Maintaining a second set of score calculations makes it harder to identify where to fix corrections.
 **Suggested fix:** Remove the unused functions and their private dependencies. The active views already use pbpRows, gameFlow, timeoutsTaken and Header foul totals. No current requirement would be lost.
-**Resolution:** Still open at 03818fb. Searching frontend/src for all five names returned their definitions only. At 95ac90f only eventRows and biggestLeads remain unused. Keep scoreGains, periodFouls and timeoutsLeft, which have callers in ScoreGain.jsx and LiveScoreboard.jsx. Confirmed the two unused definitions at 0deedaa and 8f926ba in events.js:119 and scoring.js:222.
+**Resolution:** Still open at 03818fb. Searching frontend/src for all five names returned their definitions only. At 95ac90f only eventRows and biggestLeads remain unused. Keep scoreGains, periodFouls and timeoutsLeft, which have callers in ScoreGain.jsx and LiveScoreboard.jsx. Confirmed the two unused definitions at 0deedaa and 8f926ba in events.js:119 and scoring.js:222. At ea50f57 only their definitions remain at events.js:119 and scoring.js:232.

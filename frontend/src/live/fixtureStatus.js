@@ -26,6 +26,7 @@ export function fixtureStatus(view) {
   if (view.done) return "Awaiting result";
   if (view.phase === "finalizing") return "Finalizing";
   if (view.phase === "pregame" && !view.delayed) return "Pregame";
-  if (view.phase !== "in-progress" || !view.validAt || !view.score) return "Awaiting update";
+  if (!view.score || view.phase === "pregame") return null;
+  if (view.phase !== "in-progress" || !view.validAt) return "Last score";
   return ["Live", gameSituation(view)].filter(Boolean).join(" · ");
 }

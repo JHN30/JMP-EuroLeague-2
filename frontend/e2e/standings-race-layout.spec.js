@@ -30,3 +30,14 @@ test("with Reduce Motion on, a phone still shows Play and plays the race", async
   await page.getByRole("button", { name: "Pause" }).click();
   await expect(button).toHaveText("Play season");
 });
+
+test("the accessible round history stays inside the viewport", async ({ page }) => {
+  await openRace(page);
+  const history = page.getByRole("table", { name: "Position after each round" });
+  await expect(history.getByRole("columnheader", { name: "Round", exact: true })).toHaveCount(1);
+  await expect(history.getByRole("rowheader").first()).toHaveText(/Round/);
+  for (const width of [320, 390, 768, 1024]) {
+    await page.setViewportSize({ width, height: HEIGHT });
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+});

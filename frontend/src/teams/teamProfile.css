@@ -29,7 +29,7 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.fixture-time {
+.team-fixture-time {
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
@@ -37,7 +37,7 @@
   column-gap: .625rem;
   text-align: right;
 }
-.fixture-time > :last-child {
+.team-fixture-time > :last-child {
   min-width: 5ch;
   white-space: nowrap;
 }
@@ -54,7 +54,7 @@
     margin-inline: -.375rem;
     padding-inline: .5rem;
   }
-  .fixture-time {
+  .team-fixture-time {
     font-size: .75rem;
     column-gap: .5rem;
   }
@@ -102,11 +102,11 @@
     border: 0;
   }
 }
-.profile-highlight .fixture-time {
+.profile-highlight .team-fixture-time {
   flex-direction: column;
   align-items: end;
 }
-.profile-highlight .fixture-time > :last-child {
+.profile-highlight .team-fixture-time > :last-child {
   min-width: 0;
   font: 700 1.75rem/1.15 "Barlow Condensed", sans-serif;
 }
@@ -1340,7 +1340,7 @@
 .games-list > li + li {
   border-top: 1px solid var(--color-base-300);
 }
-.games-row {
+.team-game-row {
   display: grid;
   grid-template-columns: 3.75rem auto minmax(0, 1fr) auto;
   align-items: center;
@@ -1350,7 +1350,7 @@
   margin-inline: -.5rem;
   border-radius: var(--radius-field);
 }
-.games-row.is-next {
+.team-game-row.is-next {
   background: color-mix(in srgb, var(--color-primary) 7%, transparent);
 }
 .games-when,
@@ -1385,19 +1385,19 @@
 }
 .games-step,
 .games-action,
-.games-row,
+.team-game-row,
 .margin-bars a,
 .recent-games button {
   transition: background-color .14s ease-out;
 }
 @media (hover: hover) {
-  :is(.games-step:not([aria-disabled="true"]), .games-action, .games-row, .margin-bars a, .recent-games button):hover {
+  :is(.games-step:not([aria-disabled="true"]), .games-action, .team-game-row, .margin-bars a, .recent-games button):hover {
     background-color: var(--color-base-200);
   }
 }
 /* Score over the result and margin, so the opponent's name keeps its room. */
 @container games-list (max-width: 24rem) {
-  .games-row {
+  .team-game-row {
     grid-template-columns: 3.25rem auto minmax(0, 1fr) auto;
     gap: .5rem;
   }
@@ -1420,7 +1420,7 @@
   }
 }
 @container games-list (max-width: 18rem) {
-  .games-row {
+  .team-game-row {
     grid-template-columns: 2.875rem auto minmax(0, 1fr) auto;
     gap: .375rem;
   }
@@ -1432,7 +1432,7 @@
   }
 }
 @container games-list (max-width: 13rem) {
-  .games-row {
+  .team-game-row {
     grid-template-columns: auto minmax(0, 1fr);
   }
   .games-when,

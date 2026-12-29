@@ -55,7 +55,7 @@ export function groupFor(game, view, now) {
   if (published(game) || view?.phase === "final") return "Finished";
   if (view?.scheduled || (view?.phase === "pregame" && !view.delayed)) return "Upcoming";
   if (stale(view)) return "Awaiting update";
-  if (view?.phase === "in-progress" && !view.done) return "Live";
+  if (view?.phase === "in-progress" && view.validAt && view.score && !view.done) return "Live";
   if (view?.phase === "finalizing" || Date.parse(game.scheduledAt) <= now) return "Awaiting update";
   return "Upcoming";
 }

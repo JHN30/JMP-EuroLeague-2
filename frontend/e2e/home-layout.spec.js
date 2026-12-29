@@ -2,10 +2,10 @@ import { test, expect } from "@playwright/test";
 import { HEIGHT } from "./support/layout";
 import { textContrast } from "./support/contrast";
 
-test("first-place numerals contrast with the gold tint in both themes", async ({ page }) => {
-  for (const route of ["/2026/home", "/2025/standings"]) {
+test("first-place numerals have sufficient contrast on Home and Standings in both themes", async ({ page }) => {
+  for (const [route, selector] of [["/2026/home", ".rank.rank-1"], ["/2025/standings", ".club-line .pos b"]]) {
     await page.goto(route);
-    const leader = page.locator(".rank.rank-1").first();
+    const leader = page.locator(selector).first();
     await expect(leader).toHaveText("1");
     // Measure the final palette, avoiding intermediate colors during a theme change.
     await page.addStyleTag({ content: "* { transition: none !important; }" });
@@ -155,4 +155,23 @@ test("Round movement connects a verified win to two snapshots and respects group
   await page.reload();
   await expect(review.getByTestId("round-standout")).toContainText("John Smith");
   await expect(review).not.toContainText("climbed");
+});
+
+// Route styles stay loaded after navigation. A hard reload between pages hides these collisions.
+test("Team and Postseason visits preserve the Home grid and Standings tiers", async ({ page }) => {
+  await page.setViewportSize({ width: 1900, height: 1020 });
+  await page.goto("/2026/teams/ULK");
+  const nav = page.getByRole("navigation", { name: "Sections" });
+  await expect(page.locator('[data-fixture-place="team-chip"]')).toBeVisible({ timeout: 15000 });
+  await nav.getByRole("link", { name: "Home", exact: true }).click();
+  const cards = page.locator("#upcoming-games-list > .match-card");
+  await expect(cards.nth(4)).toBeVisible();
+  const widths = await cards.evaluateAll(items => items.map(item => item.offsetWidth));
+  expect.soft(Math.max(...widths) - Math.min(...widths)).toBeLessThanOrEqual(1);
+  await nav.getByRole("link", { name: "Postseason" }).click();
+  await expect(page.getByText("How the postseason works", { exact: true })).toBeAttached();
+  await nav.getByRole("link", { name: "Standings" }).click();
+  const tier = page.locator("tr.tier-row-postseason th").first();
+  await expect(tier).toBeVisible();
+  expect(await tier.evaluate(cell => cell.offsetWidth / cell.closest("table").offsetWidth)).toBeGreaterThan(0.98);
 });

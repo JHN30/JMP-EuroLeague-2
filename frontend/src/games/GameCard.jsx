@@ -69,7 +69,7 @@ function labelFor({ game, view, status, state, tip }, cancelled) {
   }
   if (cancelled) return "Not played";
   if (unavailable(game)) return game.status === "postponed" ? "Postponed" : "Cancelled";
-  if (state === "pending") return status || "Score unavailable";
+  if (state === "pending") return status || (tip ? "Scheduled" : "Time to be confirmed");
   return status || (tip ? "Upcoming" : "Time to be confirmed");
 }
 
@@ -82,7 +82,7 @@ export default function GameCard({ row, featured, standings, cancelled, showGrou
   const decided = score?.every(Number.isFinite) && score[0] !== score[1];
   const situation = (state === "live" || state === "last") && gameSituation(view);
   const label = labelFor(row, cancelled);
-  const time = tip && (upcoming || final) ? formatTimeOfDay(tip) : null;
+  const time = tip && (upcoming || final || label === "Scheduled") ? formatTimeOfDay(tip) : null;
   const teams = [game.localTeam, game.roadTeam];
   const action = final || cancelled ? "Overview" : upcoming && !row.open ? "Preview" : "Game details";
   const clubs = teams.map((team, i) => (

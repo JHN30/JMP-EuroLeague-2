@@ -17,7 +17,7 @@ export function FixtureTime({ tip }) {
   if (!tip) return <span className="muted text-sm">TBD</span>;
   const date = new Date(tip).toLocaleDateString(undefined, { day: "numeric", month: "short" });
   return (
-    <time dateTime={tip} className="fixture-time text-sm tabular-nums">
+    <time dateTime={tip} className="team-fixture-time text-sm tabular-nums">
       <span className="sub sr-only">{formatDateTime(tip)}</span>
       <span aria-hidden="true" className="muted">{date}</span>
       <span aria-hidden="true" className="font-semibold">{formatTimeOfDay(tip)}</span>

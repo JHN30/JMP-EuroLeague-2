@@ -80,7 +80,7 @@ export function fixtureDetails(game, season, list, view, expanded = false) {
   };
   let status = fixtureStatus(view);
   if (list?.season && unavailable(game)) status = game.status === "postponed" ? "Postponed" : "Cancelled";
-  if (open && !view) status = level === "saved" ? "Awaiting result" : "Awaiting update";
+  if (!view && level === "saved") status = "Awaiting result";
   // Before tip-off the schedule is still the best information, also when collection has stopped.
   if (status?.startsWith("Awaiting") && Date.parse(tip) > list.now) status = null;
   return { link, view, tip, status, eligible, open };

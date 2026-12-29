@@ -21,7 +21,7 @@
 **Found:** 2026-11-19 by /audit independent (scope: current; lenses: quality, security, performance, tests)
 **Why it matters:** The fixture keys `A-STARTER`, `A-DNP` and `A-LONG` contain a hyphen, which real keys never do (`[A-Z0-9]+`). So the expected links `/players/sam-starter-a-starter` (game-box-score.spec.js:58, game-overview.spec.js:160), `/players/sid-sitter-a-dnp` (game-box-score.spec.js:59) and `...-a-long` (game-box-score-layout.spec.js:116) read back as `STARTER`, `DNP` and `LONG`. Opening any of them would show "Player not found". The assertions pass but lock in links that are broken for these fixtures. progressive-disclosure.spec.js was already moved to the hyphen-free `PLAYER1` for this reason.
 **Suggested fix:** Rename these fixture keys to hyphen-free forms (for example `ASTARTER`, `ADNP`, `ALONG`) and update the expected hrefs. Keep game-shooting specs that use the key consistent. No product change; no current requirement lost.
-**Resolution:**
+**Resolution:** At 95ac90f the shared fixture still uses A-STARTER and game-overview.spec.js:202 still checks the hyphenated suffix.
 
 ### F-10 [P2] open - Record caching bypasses the requested season's existence check
 
@@ -47,14 +47,6 @@
 **Suggested fix:** Preserve unaffected metrics and show a retryable error for the metrics whose source failed.
 **Resolution:**
 
-### F-15 [P3] open - Games silently selects the final round after a next-game lookup fails
-
-**File:** frontend/src/games/FixturesPage.jsx:71
-**Found:** 2026-12-02 by /audit (scope: full; lens: quality)
-**Why it matters:** The same fallback handles a healthy empty schedule and a failed next-game request. A transient failure during the season can send a user with no round selected to the last round without explanation.
-**Suggested fix:** Keep explicitly selected rounds usable and offer a retry when the default round cannot be determined.
-**Resolution:**
-
 ### F-17 [P3] open - Traditional game records limit rows before removing NULL values
 
 **File:** backend/src/db/season-records.ts:323
@@ -69,7 +61,7 @@
 **Found:** 2026-12-23 by /audit independent (scope: current, lens: performance)
 **Why it matters:** The adapter accepts every nonnegative safe integer as a game minute. The chart builds one guide per minute and searches all period boundaries for each one. With two synthetic observations at 0 and 3600, the adapter and chart scale accepted 3600. The chart's enumeration produced 716 period labels, 2885 minute guides and 2322345 comparisons. This would run again on chart updates. Only feed data or a developer recording can supply this value. No such game-night input or browser slowdown was observed.
 **Suggested fix:** Reject impossible game minutes in the adapter using the existing six-hour game limit and retain the previous valid series. Guard chart generation against out-of-range restored data. Cover an outlier and a valid overtime.
-**Resolution:** Still open at 03818fb. The adapter accepts arbitrary nonnegative integer minutes and Evolution uses the maximum to generate guides.
+**Resolution:** Still open at 03818fb. The adapter accepts arbitrary nonnegative integer minutes and Evolution uses the maximum to generate guides. At 95ac90f the adapter still accepts unbounded minutes, and Evolution.jsx:54 still creates periods up to the maximum minute. Confirmed at 0deedaa and 8f926ba in adapters.ts:233 and Evolution.jsx:54,83.
 
 ### F-38 [P3] open - Several imported Live helpers have no callers
 
@@ -77,20 +69,4 @@
 **Found:** 2026-12-23 by /audit independent (scope: current, lens: quality)
 **Why it matters:** The new modules include unused event grouping, lead, gain, foul and timeout calculations. Project searches found only the definitions of eventRows, biggestLeads, scoreGains, periodFouls and timeoutsLeft. Maintaining a second set of score calculations makes it harder to identify where to fix corrections.
 **Suggested fix:** Remove the unused functions and their private dependencies. The active views already use pbpRows, gameFlow, timeoutsTaken and Header foul totals. No current requirement would be lost.
-**Resolution:** Still open at 03818fb. Searching frontend/src for all five names returned their definitions only.
-
-### F-39 [P2] fixed - Career tests use obsolete season addresses
-
-**File:** frontend/e2e/player-career-layout.spec.js:11
-**Found:** 2026-12-25 by /audit (scope: frontend/e2e, lens: tests)
-**Why it matters:** Three cases use /2025-26/players/ and reach an unavailable season before checking career statistics. LIVE_READINESS.md records the same failures.
-**Suggested fix:** Open the players under /2025/players/ and retain the checks for totals and stage selection.
-**Resolution:** Updated both player addresses. All five career tests passed against the local database, including the three previously blocked cases.
-
-### F-40 [P3] fixed - Duplicate browser scenarios and unused fixtures
-
-**File:** frontend/e2e/all-seasons.spec.js:54, frontend/e2e/support/layout.js:36, frontend/e2e/game-flow-layout.spec.js:9
-**Found:** 2026-12-25 by /audit (scope: frontend/e2e, lens: tests)
-**Why it matters:** Broad page sweeps repeat focused bracket and navigation checks. Unused swipe helpers and a scoring generator for an empty play log obscure which cases run.
-**Suggested fix:** Keep the distinct format, accessibility and data checks in focused tests and remove unused setup and repeated visits.
-**Resolution:** Removed redundant visits, cosmetic checks and unused fixture code. Kept the archive fallback, stage, navigation and pagination assertions in focused cases. The targeted Playwright runs covered 220 distinct tests and passed after correcting the error check for the 404 page.
+**Resolution:** Still open at 03818fb. Searching frontend/src for all five names returned their definitions only. At 95ac90f only eventRows and biggestLeads remain unused. Keep scoreGains, periodFouls and timeoutsLeft, which have callers in ScoreGain.jsx and LiveScoreboard.jsx. Confirmed the two unused definitions at 0deedaa and 8f926ba in events.js:119 and scoring.js:222.

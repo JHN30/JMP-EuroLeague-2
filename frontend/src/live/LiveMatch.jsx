@@ -45,11 +45,11 @@ export function LiveMatch({ game, view, now, large = false, showContext = false 
     : finished ? (game.gameStatus === "Walkover" ? "Forfeit" : "Final")
     : held ? "Last score" : playing ? "Live" : view?.phase === "finalizing" ? "Finalizing"
     : upcoming && view?.phase === "pregame" ? "Pregame" : !scheduled ? "Time to be confirmed"
-    : upcoming ? "Upcoming" : view?.done ? "Awaiting result" : "Awaiting update";
+    : upcoming ? "Upcoming" : view?.done ? "Awaiting result" : score ? "Last score" : "Scheduled";
   const clock = (playing || held) && gameSituation(view);
   const context = matchContext(game);
   const updated = view?.delayed && score && !published(game) ? view.validAt : null;
-  const time = upcoming && scheduled ? formatTimeOfDay(scheduled) : null;
+  const time = (upcoming || status === "Scheduled") && scheduled ? formatTimeOfDay(scheduled) : null;
   const overtime = finished && view?.period?.startsWith("OT") && view.period;
 
   if (!large) {

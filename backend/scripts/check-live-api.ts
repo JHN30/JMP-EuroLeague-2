@@ -17,8 +17,9 @@ function fake(restoredFinal: number | null = null) {
   let now = start, reads = 0, restores = 0;
   const fixtures = [{ key, startAt: start, eligible: true, finalAt: null }];
   const levels: string[] = [];
-  const session: Pick<LiveSession, "status" | "games" | "tick" | "close" | "effective"> = {
+  const session: Pick<LiveSession, "status" | "games" | "snapshot" | "tick" | "close" | "effective"> = {
     effective: f => f,
+    snapshot: f => session.games.get(f.key),
     games: new Map<string, TrackedGame>(), status: "idle", async close() {},
     async tick(selected, demand) {
       session.status = selected.length ? "active" : "idle";
@@ -40,6 +41,54 @@ function fake(restoredFinal: number | null = null) {
       return { state: session.games.get(key)?.state ?? newGame(key, now), finalAt: restoredFinal }; }, () => now);
   return { hub, session, levels, fixtures, time: (offset: number) => { now = start + offset; },
     counts: () => [reads, restores] };
+}
+
+async function retrySnapshot() {
+  const { hub, session, time, fixtures } = fake();
+  try {
+    fixtures.push({ ...fixtures[0]!, key: "E2026:67" });
+    const [first] = await hub.read([key], "full");
+    const messages: (number[] | null)[] = [];
+    const leave = hub.watch(key, view => messages.push(view?.score ?? null));
+    let attempts = 0;
+    session.tick = async () => {
+      attempts++;
+      session.status = "unavailable";
+      session.games.clear();
+    };
+    // The catalog expires during the collector cooldown.
+    time(56_000);
+    await hub.pulse();
+    time(60_000);
+    for (const level of ["score", "full"] as const) {
+      const [held] = await hub.read([key], level);
+      assert.deepEqual([held.score, held.validAt, held.delayed, held.serverTime],
+        [first.score, first.validAt, true, start + 60_000]);
+    }
+    await assert.rejects(hub.read(["E2026:99"], "score"), { status: 404 });
+    const batch = await hub.read([key, "E2026:67"], "score");
+    assert.deepEqual(batch.map(view => view.score), [first.score, null]);
+    assert.equal(attempts, 1);
+    const state = newGame(key, start + 66_000);
+    session.tick = async () => {
+      session.status = "active";
+      session.games.set(key, { fixture: fixtures[0]!, state });
+    };
+    time(66_000);
+    const [pending] = await hub.read([key], "score");
+    assert.deepEqual([pending.score, pending.validAt, pending.delayed], [first.score, first.validAt, true]);
+    time(67_000);
+    observe(state, { endpoint: "header", at: start + 67_000, httpStatus: 200, data: { ...header, ScoreA: 13 } });
+    const [corrected] = await hub.read([key], "full");
+    assert.deepEqual([corrected.score, corrected.delayed], [[13, 21], false]);
+    assert.deepEqual(messages.at(-1), corrected.score);
+    assert(!messages.includes(null));
+    leave();
+    fixtures[0]!.eligible = false;
+    time(120_001);
+    await assert.rejects(hub.read([key], "score"), { status: 404 });
+    console.log("Collector cooldown, reconnects, empty recovery and score correction passed.");
+  } finally { await hub.close(); }
 }
 
 async function lifecycle() {
@@ -481,4 +530,4 @@ async function savedFinal() {
   } finally { await hub.close(); }
 }
 
-void lifecycle().then(restoredScore).then(savedFinal).then(() => freshness(403)).then(() => freshness(429)).then(http).then(changedFeeds).then(lateFinal);
+void lifecycle().then(retrySnapshot).then(restoredScore).then(savedFinal).then(() => freshness(403)).then(() => freshness(429)).then(http).then(changedFeeds).then(lateFinal);

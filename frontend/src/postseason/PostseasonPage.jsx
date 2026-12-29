@@ -200,7 +200,12 @@ function MatchupDialog({ slot, seasonCode, returnContext, close }) {
     return () => dialog.close();
   }, []);
   return (
-    <dialog ref={ref} aria-label={"Matchup details · " + slot.label} onCancel={close}
+    <dialog ref={ref} aria-label={"Matchup details · " + slot.label}
+      onCancel={event => {
+        // Let navigation unmount the dialog before the bracket accepts another selection.
+        event.preventDefault();
+        close();
+      }}
       onClick={event => { if (event.target === ref.current) close(); }}>
       <div className="scroll-mt-28">
         <button className="close" aria-label="Close matchup" onClick={close}><IconX size={20} /></button>
@@ -410,7 +415,7 @@ export default function PostseasonPage() {
     const phase = bracket.projected ? regularStep.sub : bracket.champion ? "Complete" :
       steps.find(step => step.state === "live" && step !== regularStep)?.title ?? "Postseason";
     return (
-      <div className="postseason">
+      <div className="postseason-page">
         <header><h1>Postseason</h1><span>{seasonLabel} · {phase}</span></header>
         {hasLoadingIssues(format) && <p className="muted text-sm">{LOADING_ISSUES_NOTE}</p>}
         {bracket.projected ? showRace ? (

@@ -9,6 +9,15 @@ type Demand = () => readonly ViewerDemand[];
 type Owned = { id: string; until: number; timer?: NodeJS.Timeout };
 type Baseline = { stored: boolean; rows: GameRows | null; openedAt: number; detailed: boolean };
 
+// A later stats write or a failed poll can move sourceTime without confirming a score.
+function preferRecent(recent: GameState, stored: GameState) {
+  if (!recent.data.header || !stored.data.header) return !!recent.data.header;
+  const recentAt = recent.sources.header.validAt ?? recent.sources.header.changedAt;
+  const storedAt = stored.sources.header.validAt ?? stored.sources.header.changedAt;
+  if (recentAt || storedAt) return !!recentAt && (!storedAt || Date.parse(recentAt) >= Date.parse(storedAt));
+  return Date.parse(recent.sourceTime) >= Date.parse(stored.sourceTime);
+}
+
 // The caller supplies current demand on each pass. Only the owner can poll or publish writes.
 // No timer or database activity on construction or after the last active pass.
 export class LiveSession {
@@ -45,6 +54,16 @@ export class LiveSession {
 
   effective(fixture: Fixture) { return this.engine.effective(fixture); }
   get games() { return this.engine.games; }
+
+  snapshot(fixture: Fixture) {
+    const active = this.games.get(fixture.key);
+    if (active) return active;
+    // Reacquiring for a different game drops expired finals from the poll queue.
+    // The hub still needs the result revalidated during handoff.
+    const saved = this.recent.get(fixture.key);
+    if (!saved || saved.finalAt === null || saved.start !== fixture.startAt) return;
+    return { state: saved.state, fixture: { ...fixture, finalAt: saved.finalAt } };
+  }
 
   private markHandoff() {
     for (const [key, item] of this.recent) {
@@ -130,10 +149,11 @@ export class LiveSession {
     // the other owner may still change the result while the correction window is open.
     for (const f of fixtures) {
       if (!this.handedOff.has(f.key)) continue;
-      const prior = this.recent.get(f.key)?.finalAt;
-      if (prior == null || this.now() < prior + 600_000 || liveCoverage(f, demand(), this.now()).level === "off") continue;
+      const cached = this.recent.get(f.key);
+      if (!cached || cached.finalAt === null || this.now() < cached.finalAt + 600_000 ||
+          liveCoverage(f, demand(), this.now()).level === "off") continue;
       const saved = await restore(this.pool, f.key, true, this.now());
-      if (saved) {
+      if (saved && !preferRecent(cached.state, saved.state)) {
         const finalAt = saved.lifecycle.finalSince;
         this.recent.set(f.key, { state: saved.state, finalAt, start: f.startAt! });
         this.games.set(f.key, { state: saved.state, fixture: { ...f, finalAt } });
@@ -173,7 +193,7 @@ export class LiveSession {
         const saved = await restore(this.pool, key, detail, this.now());
         const rows = saved && detail ? rowsOf(saved.state, saved.lifecycle) : null;
         const cached = this.recent.get(key);
-        const reuse = cached && (!saved || Date.parse(cached.state.sourceTime) >= Date.parse(saved.state.sourceTime));
+        const reuse = cached && (!saved || preferRecent(cached.state, saved.state));
         const finalAt = reuse ? cached.finalAt : saved ? saved.lifecycle.finalSince : fixture.finalAt;
         const entry = this.engine.track({ ...fixture, finalAt }, reuse ? cached.state : saved?.state);
         if (saved && finalAt !== null) {

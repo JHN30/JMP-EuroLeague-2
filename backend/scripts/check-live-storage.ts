@@ -33,27 +33,34 @@ import { Pool } from "pg";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { LiveSession } from "../src/live/storage/session";
+import { LiveHub } from "../src/live/hub";
 import { restore, RETENTION, save, type LivePool } from "../src/live/storage/postgres";
 import { type ViewerDemand } from "../src/live/coverage";
 
-async function scoreOnlyFinal() {
+function memoryPool() {
   // Keep just the games row in memory, exercising the real session, diff and restore.
   const games: StoredRows["games"] = [];
-  let writes = 0, queries = 0;
-  const query = async (sql: string | { text: string; values: unknown[] }) => {
-    queries++;
+  const stats = { writes: 0, queries: 0, failWrites: false };
+  const query = async (sql: string | { text: string; values: unknown[] }, params?: unknown[]) => {
+    stats.queries++;
     if (typeof sql !== "string") {
       const columns = /^insert into "live"\."games" \(([^)]+)\)/.exec(sql.text);
       assert(columns, "unexpected detail write");
+      if (stats.failWrites) throw Error("Game write unavailable");
       games[0] = Object.fromEntries([...columns[1].matchAll(/"(\w+)"/g)].map((m, i) => [m[1], sql.values[i]]));
-      writes++;
+      stats.writes++;
     } else if (sql.startsWith("select * from")) {
       assert(sql.startsWith('select * from live."games"'), "unexpected detail read");
-      return { rows: games };
+      return { rows: games.filter(row => row.season === params?.[0] && row.game === params?.[1]) };
     }
     return { rowCount: 1, rows: [] };
   };
   const pool = { query, connect: async () => ({ query, on() {}, off() {}, release() {} }) } as unknown as LivePool;
+  return { pool, games, stats };
+}
+
+async function scoreOnlyFinal() {
+  const { pool, games, stats } = memoryPool();
   let now = start;
   let current = header;
   const calls: string[] = [];
@@ -68,11 +75,11 @@ async function scoreOnlyFinal() {
   const tick = () => session.tick(fixtures, cards);
   try {
     await tick();
-    assert.equal(writes, 0);
+    assert.equal(stats.writes, 0);
     now += 15_000;
     current = { ...header, Live: false, GameTime: "40:00", ScoreA: 81, ScoreB: 78 };
     await tick();
-    assert.equal(writes, 1);
+    assert.equal(stats.writes, 1);
     assert.deepEqual(games[0].data_endpoints, ["header"]);
     const firstFinal = now;
     await session.close();
@@ -104,10 +111,10 @@ async function scoreOnlyFinal() {
     assert.equal(games[0].final_since, null);
     assert.equal(games[0].phase, "in-progress");
     assert.equal((await restore(pool, key, false, now))?.state.sources.header.changedAt, new Date(now).toISOString());
-    const before = writes;
+    const before = stats.writes;
     now += 15_000;
     await tick();
-    assert.equal(writes, before, "An unchanged in-progress Header must not trigger a write");
+    assert.equal(stats.writes, before, "An unchanged in-progress Header must not trigger a write");
     now += 15_000;
     current = { ...current, GameTime: "45:00", ScoreB: 83 };
     await tick();
@@ -115,10 +122,10 @@ async function scoreOnlyFinal() {
     now += 600_000;
     await tick();
     assert.equal(session.status, "idle");
-    const idle = queries;
+    const idle = stats.queries;
     now += 24 * 3600_000;
     await tick();
-    assert.equal(queries, idle);
+    assert.equal(stats.queries, idle);
     assert.equal(calls.length, 7);
     assert(calls.every(path => path.includes("Header")));
     const saved = await restore(pool, key, false, now);
@@ -129,6 +136,87 @@ async function scoreOnlyFinal() {
   } finally {
     await session.close();
   }
+}
+
+async function failedFinalWrite(outcome: "stale" | "overtime" | "mixed") {
+  const { pool, games, stats } = memoryPool();
+  const at = (minute: number) => start + minute * 60_000;
+  let now = at(120), polls = 0, otherPolls = 0;
+  const otherKey = "E2026:67";
+  const fixtures = [key, otherKey].map((key, index) => ({ key, startAt: at(index * 60), eligible: true, finalAt: null }));
+  const hub = new LiveHub(async () => fixtures, season => new LiveSession(pool, season, async input => {
+    if (String(input).includes("/games")) return Response.json({ data: [{ gameCode: 66, utcDate: new Date(start).toISOString() }] });
+    if (new URL(String(input)).searchParams.get("gamecode") === "67") {
+      otherPolls++;
+      return Response.json(header);
+    }
+    polls++;
+    if (outcome === "overtime" && now >= at(130)) return new Response(null, { status: 503 });
+    return Response.json({ ...header, Live: false, GameTime: "40:00", ScoreA: now === at(120) ? 85 : 84, ScoreB: 82 });
+  }, () => now), async (id, detail, time) => {
+    const saved = await restore(pool, id, detail, time);
+    return saved ? { state: saved.state, finalAt: saved.lifecycle.finalSince } : undefined;
+  }, () => now);
+  const read = async (minute: number, level: "score" | "full" = "score") => {
+    now = at(minute);
+    return (await hub.read([key], level))[0];
+  };
+  try {
+    assert.deepEqual((await read(120)).score, [85, 82]);
+    stats.failWrites = true;
+    for (let minute = 122; minute < (outcome === "mixed" ? 129 : 130); minute++) {
+      // A later write to stats alone is not a newer observation of the score.
+      if (minute === 123) games[0].updated_at = new Date(at(123));
+      assert.deepEqual((await read(minute)).score, [84, 82]);
+    }
+    assert.equal(games[0].home_score, 85);
+    stats.failWrites = false;
+    if (outcome === "mixed") {
+      now = at(129);
+      const second = new LiveSession(pool, "E2026", async input => String(input).includes("/games")
+        ? Response.json({ data: [{ gameCode: 66, utcDate: new Date(start).toISOString() }] })
+        : Response.json({ ...header, Live: false, GameTime: "40:00", ScoreA: 83, ScoreB: 82 }), () => now);
+      try {
+        await second.tick([fixtures[0]], () => [{ key, level: "score", endedAt: null }]);
+        assert.equal(games[0].home_score, 83);
+      } finally { await second.close(); }
+      const before = polls;
+      for (const minute of [130, 131, 151, 359, 360]) {
+        now = at(minute);
+        const [final, active] = await hub.read([key, otherKey], "score");
+        assert.deepEqual([final.score, final.finalAt, final.done], [[83, 82], at(120), true]);
+        assert.deepEqual([active.score, active.done], [[27, 24], false]);
+      }
+      assert.equal(otherPolls, 5);
+      assert.equal(polls, before);
+      console.log("Mixed batch retains a second owner's final and polls only the active game.");
+      return;
+    }
+    if (outcome === "overtime") {
+      // Another owner withdrew the final while this session could not write.
+      const other = newGame(key, start);
+      observe(other, { endpoint: "header", httpStatus: 200, at: at(129) + 1000,
+        data: { ...header, Quarter: "OT", GameTime: "41:00", ScoreA: 84, ScoreB: 84 } });
+      await save(pool, "other", null, rowsOf(other, { collection: "collecting", finalSince: null, openedAt: start }), at(129) + 1000);
+      const restored = await read(130);
+      assert.deepEqual([restored.score, restored.phase, restored.finalAt, restored.done], [[84, 84], "in-progress", null, false]);
+      console.log("Newer overtime withdrawal supersedes the unsaved final.");
+      return;
+    }
+    const before = polls;
+    for (const minute of [130, 360, 361]) {
+      const view = await read(minute, minute === 361 ? "full" : "score");
+      assert.deepEqual([view.score, view.phase, view.finalAt, view.done], [[84, 82], "final", at(120), true]);
+      assert(Date.parse(view.validAt!) >= at(122));
+    }
+    // A later Header from another owner can supersede the in-memory correction.
+    games[0].home_score = 83;
+    games[0].updated_at = new Date(at(131));
+    games[0].correction_due = { headerChangedAt: new Date(at(131)).toISOString() };
+    assert.deepEqual((await read(362)).score, [83, 82]);
+    assert.equal(polls, before);
+    console.log("Failed final write, correction expiry, archive and newer saved Header passed.");
+  } finally { await hub.close(); }
 }
 
 async function postgres(port: number, password: string) {
@@ -426,7 +514,10 @@ async function postgres(port: number, password: string) {
   }
 }
 
-void scoreOnlyFinal().then(() => {
+void scoreOnlyFinal().then(async () => {
+  await failedFinalWrite("stale");
+  await failedFinalWrite("overtime");
+  await failedFinalWrite("mixed");
   if (process.env.LIVE_SCRATCH_PORT && process.env.LIVE_SCRATCH_PASSWORD) {
     return postgres(Number(process.env.LIVE_SCRATCH_PORT), process.env.LIVE_SCRATCH_PASSWORD);
   }

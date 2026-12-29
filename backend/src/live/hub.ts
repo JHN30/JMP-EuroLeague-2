@@ -4,7 +4,7 @@ import type { GameState } from "./model";
 import type { LiveSession } from "./storage/session";
 
 type Saved = { state: GameState; finalAt: number | null };
-type Session = Pick<LiveSession, "games" | "tick" | "close" | "status" | "effective">;
+type Session = Pick<LiveSession, "snapshot" | "tick" | "close" | "status" | "effective">;
 type Level = ViewerDemand["level"];
 type Listener = (view: LiveView | null) => void;
 export class SelectionError extends Error {
@@ -40,6 +40,7 @@ export function summary({ data: _data, sources: _sources, ...score }: LiveView) 
 export class LiveHub {
   private fixtures = new Map<string, Fixture>();
   private expires = 0;
+  private catalogRetry = 0;
   private loading?: Promise<void>;
   private session?: Session;
   private season?: string;
@@ -66,17 +67,21 @@ export class LiveHub {
   get status() { return this.retry > this.now() ? "unavailable" : this.session?.status ?? "idle"; }
 
   private async catalog() {
-    if (this.stopped || this.retry > this.now()) throw new SelectionError(503);
+    if (this.stopped) throw new SelectionError(503);
+    // Refresh eligibility on schedule, even while the collector is backing off.
     if (this.expires > this.now()) return;
+    if (this.catalogRetry > this.now()) throw new SelectionError(503);
     this.loading ??= this.load(this.now()).then(rows => {
+      const previous = this.fixtures;
       this.fixtures = new Map(rows.filter(f => f.eligible && f.startAt !== null).map(f => [f.key, f]));
       this.expires = this.now() + 60_000;
-      for (const key of this.views.keys()) if (!this.fixtures.has(key)) {
+      for (const key of this.views.keys()) if (this.fixtures.get(key)?.startAt !== previous.get(key)?.startAt) {
         this.views.delete(key);
         this.finals.delete(key);
       }
     }).catch(() => {
-      this.retry = this.now() + 10_000;
+      this.catalogRetry = this.now() + 10_000;
+      this.retry = this.catalogRetry;
       throw new SelectionError(503);
     }).finally(() => { this.loading = undefined; });
     await this.loading;
@@ -158,7 +163,13 @@ export class LiveHub {
     const views = await Promise.all(selection.map(async f => {
       const view = this.views.get(f.key);
       if (active.includes(f)) {
-        if (!view || !this.fixtures.has(f.key)) throw new SelectionError(503);
+        if (!this.fixtures.has(f.key)) throw new SelectionError(503);
+        // A new game in the same batch must not hide the other games' scores.
+        if (!view && this.retry > this.now()) {
+          const effective = this.session?.effective(f) ?? f;
+          return project(f.key, effective.startAt ?? f.startAt!, now, "unavailable", undefined, false, ++this.revision);
+        }
+        if (!view) throw new SelectionError(503);
         if (view.done && view.phase === "final" && level === "full" && !view.data.playbyplay) {
           const stored = await this.archived(f, true);
           return { ...view, data: { ...stored.data, ...view.data } };
@@ -167,7 +178,10 @@ export class LiveHub {
       }
       if (now < f.startAt! - 300_000) return project(f.key, f.startAt!, now, "idle", undefined, false, ++this.revision);
       const stored = await this.archived(f, level === "full");
-      return stored.score || !view ? stored : { ...view, done: true, status: "idle" as const, delayed: view.phase !== "final" };
+      // A failed write can leave the archive behind the last confirmed Header.
+      const newer = view?.score && view.validAt && (!stored.validAt || Date.parse(view.validAt) > Date.parse(stored.validAt));
+      if (!view || (stored.score && !newer)) return stored;
+      return { ...view, data: { ...stored.data, ...view.data }, done: true, status: "idle" as const, delayed: view.phase !== "final" };
     }));
     // A first read can reuse a revision that was emitted to existing viewers much earlier.
     // Stamp the response after any archive reads without changing the shared stream revision.
@@ -199,7 +213,7 @@ export class LiveHub {
     await session.tick(fixtures, this.viewers);
     if (session.status === "standby" || session.status === "unavailable") this.retry = this.now() + 10_000;
     for (const f of fixtures) {
-      const entry = session.games.get(f.key);
+      const entry = session.snapshot(f);
       if (entry) {
         if (entry.fixture.finalAt === null) this.finals.delete(f.key);
         else this.finals.set(f.key, entry.fixture.finalAt);
@@ -210,8 +224,10 @@ export class LiveHub {
       const done = session.status === "halted" || !effective.eligible ||
         this.now() >= stopTime(start, finalAt ?? null);
       const old = this.views.get(f.key);
-      const view = !entry && old && effective.eligible && this.now() >= start - 300_000
-        ? { ...old, revision: this.revision + 1, status: session.status, done, delayed: !(done && old.phase === "final") }
+      // A new collector may have an empty game until its first successful Header.
+      const view = old?.score && (!entry || (entry.state.key === f.key && !entry.state.data.header)) && effective.eligible &&
+        old.opensAt === start - 300_000 && this.now() >= old.opensAt
+        ? { ...old, serverTime: this.now(), revision: this.revision + 1, status: session.status, done, delayed: !(done && old.phase === "final") }
         : project(f.key, start, this.now(), session.status, effective.eligible && this.now() >= start - 300_000 ? entry?.state : undefined,
           done, this.revision + 1, entry?.fixture.finalAt);
       if (!old || old.done !== done || old.delayed !== view.delayed || old.status !== view.status ||
@@ -235,6 +251,7 @@ export class LiveHub {
     this.running = (async () => {
       do {
         this.again = false;
+        if (this.retry > this.now()) break;
         try { await this.pass(); }
         catch {
           this.retry = this.now() + 10_000;

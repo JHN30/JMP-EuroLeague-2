@@ -86,10 +86,16 @@ async function fixtures(page, count = 6) {
 
 test("Home only requests visible cards and renders score corrections and delays", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 940 });
-  const { year, calls, scores } = await fixtures(page);
+  const { year, calls, scores, rows } = await fixtures(page);
+  const pending = [];
+  await page.route("**/api/live/games?*", route => pending.push(route), { times: 1 });
   await page.goto(`/${year}/home`);
   const list = page.locator("#upcoming-games-list");
   await list.scrollIntoViewIfNeeded();
+  await expect.poll(() => pending.length).toBe(1);
+  await expect(card(page, 1).locator("time.face-off-center")).toHaveAttribute("datetime", rows[0].scheduledAt);
+  await expect(card(page, 1)).not.toContainText("Awaiting update");
+  await pending[0].fallback();
   await expect(card(page, 1)).toContainText("Live · OT1 · 02:18");
   await expect(card(page, 1).locator(".score")).toHaveText(["85", "82"]);
   await expect(card(page, 6)).toBeHidden();
@@ -563,7 +569,8 @@ test("Compare keeps the clubs, score and live state in one pick, including a mis
 
   Object.assign(scores[0], { score: null, period: null, clock: null, revision: 2 });
   await page.reload();
-  await expect(picks.first()).toContainText("Awaiting update");
+  await expect(picks.first().locator(".matchup-tip")).toHaveText(/^(18:00|0?6:00\s*PM)$/i);
+  await expect(picks.first()).not.toContainText("Awaiting update");
   await expect(picks.first()).toContainText(rows[0].localTeam.abbreviatedName);
   await expect(picks.first()).toContainText(rows[0].roadTeam.abbreviatedName);
   await expect(picks.nth(1)).toContainText("77-77");
@@ -721,6 +728,37 @@ test("a halt before tip-off keeps the scheduled time on the cards", async ({ pag
   }
 });
 
+test("Season Overview keeps long club names intact beside a live result at 320px", async ({ page }) => {
+  const { year, rows, scores } = await fixtures(page, 1);
+  rows[0].localTeam.abbreviatedName = "Fenerbahce";
+  rows[0].roadTeam.abbreviatedName = "Panathinaikos";
+  scores[0].score = [101, 103];
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto(`/${year}/overview`);
+  const link = placement(page, "season-overview");
+  await expect(link).toContainText("101 - 103");
+  await expect(link).toContainText("OT1");
+  await page.evaluate(() => document.fonts.ready);
+  for (const name of ["Fenerbahce", "Panathinaikos"]) {
+    const club = link.getByText(name, { exact: true });
+    await expect(club).toBeVisible();
+    expect(await club.evaluate(el => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return range.getClientRects().length;
+    })).toBe(1);
+  }
+  expect(await link.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await expect(link.locator(".leading-score")).toHaveText("103");
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+  const score = await link.locator(".update-score").boundingBox();
+  for (const club of await link.locator(".update-club").all()) {
+    const side = await club.boundingBox();
+    expect(side.y + side.height <= score.y || side.y >= score.y + score.height).toBe(true);
+  }
+  expect(await link.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
+
 test("Season Overview starts at the opening boundary and keeps the recap independent of live changes", async ({ page }) => {
   const { year, rows, calls, scores } = await fixtures(page, 1);
   const game = rows[0];
@@ -743,6 +781,7 @@ test("Season Overview starts at the opening boundary and keeps the recap indepen
   await expect(count(page)).toHaveCount(0);
   await link.evaluate(el => { el.style.display = ""; });
   await expect(link).toContainText("80 - 82");
+  await expect(link.locator(".leading-score")).toHaveText("82");
   await expect(page.locator("main h1")).toHaveText(before);
   await expect(recap).toBeVisible();
   await openAndReturn(page, link, "Overview");
@@ -838,6 +877,7 @@ test("Postseason selected series checks the actual home side and keeps live lead
   await page.keyboard.press("Escape");
   await page.getByRole("group", { name: "4 v 5", exact: true }).getByRole("button").first().click();
   await expect(action).toHaveAttribute("data-fixture-code", "9002");
+  await expect(page.getByRole("dialog", { name: /4 v 5/ })).toBeVisible();
   await action.scrollIntoViewIfNeeded();
   await expect(action).toContainText("85 - 82");
   expect(calls.at(-1)).toEqual([2]);
@@ -917,7 +957,9 @@ test("Team keeps its ordinary controls on a denied Header and prefers a newly pu
   await page.goto(`/${year}/teams/${club}`);
   const link = placement(page, "team-upcoming");
   await link.scrollIntoViewIfNeeded();
-  await expect(link).toContainText("Awaiting update");
+  await expect.poll(() => denied.length).toBeGreaterThan(0);
+  await expect(link.locator("time")).toHaveAttribute("datetime", game.scheduledAt);
+  await expect(link).not.toContainText("Awaiting update");
   await expect(page.locator("main")).not.toContainText("private provider error");
   // Check the browser retains the modified click without opening an unmocked tab.
   const modified = await link.evaluate(el => {

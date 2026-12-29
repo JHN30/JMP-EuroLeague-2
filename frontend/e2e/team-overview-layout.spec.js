@@ -185,3 +185,21 @@ test("Overview shows each qualified leader once, keeps ties and ignores missing 
   await page.getByRole("button", { name: "Roster", exact: true }).click();
   await expect(page.getByRole("tab", { name: "Roster", exact: true })).toHaveAttribute("aria-selected", "true");
 });
+
+test("visiting Games keeps dates and times separate on the team page", async ({ page }) => {
+  const { slug, team, rival } = await liveTeam(page);
+  await mockGames(page, gamesFor(team, rival));
+  await page.goto(`/${slug}/teams/${team.clubCode}`);
+  const time = page.locator('[data-fixture-place="team-upcoming"] time').first();
+  await expect(time).toBeVisible();
+  const typography = () => time.evaluate(el => {
+    const style = getComputedStyle(el);
+    return [style.display, style.fontSize, style.fontFamily, style.columnGap];
+  });
+  const before = await typography();
+  await page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "Games", exact: true }).click();
+  await expect(page.locator(".fixture-card").first()).toBeVisible();
+  await page.goBack();
+  await expect(time).toBeVisible();
+  expect(await typography()).toEqual(before);
+});

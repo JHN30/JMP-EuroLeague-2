@@ -572,7 +572,8 @@ import { gameDay, groupFor, inWindow, scoreWindow } from "../src/live/gameDay.js
   assert(inWindow(slate[0], midnight + 55 * 60_000));
   assert(!inWindow(row(7, 0, "cancelled"), midnight));
   assert.equal(groupFor(slate[2], undefined, midnight), "Awaiting update");
-  assert.equal(groupFor(slate[2], { phase: "in-progress" }, midnight), "Live");
+  assert.equal(groupFor(slate[2], { phase: "in-progress" }, midnight), "Awaiting update");
+  assert.equal(groupFor(slate[2], game(a), midnight), "Live");
   const later = [row(9, 1440), row(8, 1440), { ...row(10, 1450), phaseCode: "PO" }];
   assert.deepEqual(gameDay([slate[5], ...later], midnight).next.map(g => g.gameCode), [8, 9]);
   assert.deepEqual(gameDay([row(3, -1, "completed"), ...later], midnight).next, []);
@@ -999,7 +1000,9 @@ console.log("Interruptions keep the last view until expiry, then recover with co
 
 assert.equal(fixtureStatus({ ...game(a), period: "OT1", clock: "02:01" }), "Live · OT1 · 02:01");
 assert.equal(fixtureStatus({ ...game(a), scheduled: true }), null);
-assert.equal(fixtureStatus({ ...game(a), validAt: null }), "Awaiting update");
+assert.equal(fixtureStatus({ ...game(a), validAt: null }), "Last score");
+assert.equal(fixtureStatus({ ...game(a), score: null }), null);
+assert.equal(fixtureStatus({ phase: "waiting", delayed: true }), null);
 assert.equal(fixtureStatus({ ...game(a), delayed: true }), "Last score");
 assert.equal(fixtureStatus({ ...game(a), done: true, phase: "final" }), "Final");
 // The clock can still hold a period's last seconds in a break, or already the next period's full time.

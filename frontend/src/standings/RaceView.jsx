@@ -114,29 +114,31 @@ function Plot({ rows, lines, rounds, roundLabel, index, focus, rival, choose, on
           </span>
         )}
       </div>
-      <table className="sr-only">
-        <caption>Position after each round</caption>
-        <thead>
-          <tr>
-            <th scope="col">Round</th>
-            {named.map((r) => (
-              <th key={r.id} scope="col">
-                {r.clubName}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rounds.slice(0, index + 1).map(({ round }, i) => (
-            <tr key={round}>
-              <th scope="row">Round {roundLabel(i)}</th>
+      <div className="sr-only">
+        <table>
+          <caption>Position after each round</caption>
+          <thead>
+            <tr>
+              <th scope="col">Round</th>
               {named.map((r) => (
-                <td key={r.id}>{r.track[i] ?? "Not available"}</td>
+                <th key={r.id} scope="col">
+                  {r.clubName}
+                </th>
               ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {rounds.slice(0, index + 1).map(({ round }, i) => (
+              <tr key={round}>
+                <th scope="row">Round {roundLabel(i)}</th>
+                {named.map((r) => (
+                  <td key={r.id}>{r.track[i] ?? "Not available"}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

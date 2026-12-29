@@ -160,7 +160,7 @@ function GameRow({ link, entry, tip = entry.game.scheduledAt, highlighted = fals
   const { game, home, opponent } = entry;
   return (
     <li>
-      <Link {...link} className={`games-row ${highlighted ? "is-next" : ""}`}>
+      <Link {...link} className={`team-game-row ${highlighted ? "is-next" : ""}`}>
         <span className="games-when">
           <span className="sr-only">{formatDateTime(tip)}</span>
           <strong aria-hidden="true">{tip ? new Date(tip).toLocaleDateString(undefined, { day: "numeric", month: "short" }) : "TBD"}</strong>

@@ -16,7 +16,7 @@ import { Dot, Empty, Panel, PanelTitle, TeamName } from "./ui.jsx";
 /** The status chip: the scoreboard's tones, with the period and clock while play is on. */
 function status(game, h, plays, reference) {
   if (notStarted(game)) {
-    return { label: !overdue(game, reference) ? "Not started" : game.done ? "Awaiting result" : "Awaiting update", tone: "end" };
+    return { label: !overdue(game, reference) ? "Not started" : game.done ? "Awaiting result" : "Scheduled", tone: "end" };
   }
   const pause = breakLabel(h);
   // Nothing is confirming this situation now, so it cannot look live.

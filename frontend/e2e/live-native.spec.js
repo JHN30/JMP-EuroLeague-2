@@ -1702,6 +1702,82 @@ test("a free throw can both take the lead and extend an away run on mobile", asy
   await expect(page.getByTestId("pbp-tag").filter({ hasText: "run" })).toHaveCount(0);
 });
 
+for (const theme of ["light-euroleague", "dark-euroleague"]) {
+  test(`live play-by-play keeps scoring details across filters in ${theme}`, async ({ page }, info) => {
+    await page.addInitScript(value => localStorage.setItem("euroleague-theme", value), theme);
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    const data = analysisData();
+    const [first] = data.playbyplay.plays;
+    const plays = [];
+    const add = (clock, type, score, description = "", team = "OLY", player = "SMITH, J") => {
+      const order = plays.length + 1;
+      plays.push({ ...first, id: String(order), order, clock, type, score, description, team, player });
+    };
+    add("09:40", "3FGM", [3, 0], "", "RMB", "JONES, C");
+    add("09:12", "3FGM", [3, 3], "Three Pointer (1/1 - 3 pt)");
+    add("09:00", "FTM", [3, 4], "Free Throw (1/1 - 4 pt)");
+    add("09:00", "FTM", [3, 5], "Free Throw (2/2 - 5 pt)");
+    add("08:52", "2FGA", null, "", "RMB", "JONES, C");
+    add("08:49", "TOUT", null, "", "RMB", "");
+    data.playbyplay.plays = plays;
+    data.header.score = [3, 5];
+    const year = await openAnalysis(page, "play-by-play", data);
+    const rows = page.getByTestId("pbp-row");
+    const badges = rows.getByTestId("pbp-tag").filter({ visible: true });
+    await expect(rows).toHaveCount(5);
+    await expect(badges).toHaveText(["Timeout", "5–0 run", "Lead change", "Tied"]);
+    await expect(rows.first()).toContainText("3–5");
+    const update = async revision => {
+      data.header.score = plays.filter(p => p.score).at(-1).score;
+      await send(page, year, view(1, { revision, data, period: "Q1", clock: plays.at(-1).clock, score: data.header.score }), revision - 1);
+    };
+    add("08:31", "2FGM", [3, 7], "Two Pointer (1/1 - 7 pt)");
+    add("08:31", "AS", null, "Assist (2)", "OLY", "EVANS, K");
+    await update(2);
+    await expect(rows.first()).toContainText("J. Smith hits a two · assist K. Evans");
+    await expect(rows.first()).toContainText("7 pts · 1/1 2PT · 2nd assist");
+    await expect(badges).toHaveText(["7–0 run", "Timeout", "Lead change", "Tied"]);
+    await expect(page.getByTestId("pbp-pending")).toHaveCount(0);
+
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 1000 });
+      if (width === 390) await page.getByTestId("pbp-filters-button").click();
+      for (const show of ["Key moments", "All", "Scoring"]) {
+        if (width === 390) await page.getByTestId("pbp-show-select").selectOption(show);
+        else await page.getByTestId("pbp-shows").getByRole("button", { name: show, exact: true }).click();
+        const scores = page.locator('[data-testid="pbp-row"][data-level="score"]');
+        await expect(scores.getByTestId("pbp-centre")).toHaveText([/3–7\+2/, /3–5\+1/, /3–4\+1/, /3–3\+3/, /3–0\+3/]);
+        await expect(scores.getByTestId("pbp-tag").filter({ visible: true })).toHaveText(["7–0 run", "Lead change", "Tied"]);
+        await expect(scores.nth(1)).toContainText("5 pts · 2/2 FT");
+        await expect(scores.nth(3)).toContainText("3 pts · 1/1 3PT");
+        await expect(rows).toHaveCount(show === "All" ? 7 : show === "Scoring" ? 5 : 6);
+        if (show === "All") await expect(rows.filter({ hasText: "misses" })).not.toContainText("+");
+        if (show === "Key moments") {
+          await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+          expect(await rows.evaluateAll(nodes => nodes.every(el => el.scrollWidth <= el.clientWidth))).toBe(true);
+          await page.screenshot({ path: info.outputPath(`plays-${width}.png`), fullPage: true, animations: "disabled" });
+        }
+      }
+    }
+    await page.getByTestId("pbp-show-select").selectOption("Key moments");
+    await page.getByTestId("pbp-search").fill("lead change");
+    await expect(rows).toHaveCount(1);
+    await expect(rows).toContainText("3–4+1");
+    await page.getByTestId("pbp-search").fill("");
+    add("08:12", "2FGM", [5, 7], "", "RMB", "JONES, C");
+    await update(3);
+    await expect(rows.first()).toContainText("5–7+2");
+    await expect(badges).toHaveText(["Timeout", "Lead change", "Tied"]);
+    add("08:10", "CM", null, "Personal foul (5)");
+    add("08:10", "RV", null, "", "RMB", "JONES, C");
+    add("08:10", "CCH", null, "", "OLY", "");
+    add("08:10", "CMT1", null, "Technical foul (1)", "RMB", "JONES, C");
+    await update(4);
+    await expect(badges).toHaveText(["Technical", "Challenge", "Fouled out", "Timeout", "Lead change", "Tied"]);
+    await expect(rows.nth(2)).toContainText("J. Smith fouls C. Jones");
+  });
+}
+
 test("a missing basket cannot give three points to a later free throw", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 830 });
   const data = analysisData();
@@ -1712,9 +1788,11 @@ test("a missing basket cannot give three points to a later free throw", async ({
   data.header.score = free.score;
   data.playbyplay = { actualPeriod: 2, plays: [first, free] };
   const year = await openAnalysis(page, "play-by-play", data);
+  const row = page.getByTestId("pbp-row").first();
+  await expect(row).toContainText("5–0");
+  await expect(row).not.toContainText("+");
   await page.getByTestId("pbp-filters-button").click();
   await page.getByTestId("pbp-show-select").selectOption("All");
-  const row = page.getByTestId("pbp-row").first();
   await expect(row).toContainText("5–0");
   await expect(row).not.toContainText("+3");
   await expect(row).not.toContainText("5–0 run");
@@ -1722,6 +1800,9 @@ test("a missing basket cannot give three points to a later free throw", async ({
   data.playbyplay.plays = [first, two, free];
   await send(page, year, view(1, { data, revision: 2, period: "Q2", score: free.score }), 1);
   await expect(row).toContainText("+1");
+  await expect(row).toContainText("5–0 run");
+  await page.getByTestId("pbp-show-select").selectOption("Key moments");
+  await expect(row).toContainText("5–0+1");
   await expect(row).toContainText("5–0 run");
   await expect(page.getByText(/Some plays are missing/)).toHaveCount(0);
 });
@@ -1750,6 +1831,7 @@ test("delayed assists return to their baskets without splitting later plays at t
   data.header.score = [9, 2];
   const year = await openAnalysis(page, "play-by-play", data);
   const pick = (group, name) => page.getByTestId(group).getByRole("button", { name, exact: true }).click();
+  await expect(page.getByTestId("pbp-row").filter({ hasText: "Satoransky" })).toContainText("A. Shooter hits a two");
   await pick("pbp-shows", "All");
   await pick("pbp-periods", "Q2");
   const rows = page.getByTestId("pbp-row");
@@ -1767,6 +1849,8 @@ test("delayed assists return to their baskets without splitting later plays at t
   await pick("pbp-shows", "Scoring");
   await pick("pbp-teams", "RMB");
   await page.getByTestId("pbp-search").fill("Satoransky");
+  await expect(rows).toHaveText([/Shooter.*4:29/, /Ginat.*0:42/]);
+  await pick("pbp-shows", "Key moments");
   await expect(rows).toHaveText([/Shooter.*4:29/, /Ginat.*0:42/]);
 });
 

@@ -220,7 +220,7 @@ const tagFor = {
 /**
  * Plays as readable rows in play order: plays recorded for one action share a row (a basket and its assist, a foul and
  * the foul drawn, a turnover and the steal, a missed shot and its block, a substitution's ins and outs). Every play is
- * in exactly one row. Run tags follow the revealed plays, which can trail the full list of moments during a burst.
+ * in exactly one row. Run tags follow the plays shown in the current view.
  * Timeouts and challenges are numbered by their team's game total.
  */
 export function pbpRows(feed, moments) {
@@ -267,21 +267,14 @@ export function pbpRows(feed, moments) {
   return rows;
 }
 
-/** A key moment (for the "Key moments" choice) as a readable row; its texts already carry TV codes. */
-export function momentPbpRow(m) {
-  return {
-    id: m.id,
-    plays: [m.play],
-    period: m.play.period,
-    clock: m.play.clock,
-    team: m.kind === "lead" ? "" : m.play.team,
-    level: m.kind === "period" ? "game" : m.kind === "score" || m.kind === "freethrow" ? "score" : "moment",
-    parts: [m.title],
-    detail: m.detail,
-    score: m.score,
-    gained: 0,
-    tags: m.tags ?? [],
-  };
+/** Keep each action once, including made free throws. Stoppages retain the score at that moment. */
+export function keyMomentRows(rows, moments) {
+  const byPlay = new Map(moments.map(m => [m.play.id, m]));
+  return rows.flatMap(row => {
+    if (row.level === "score") return [row];
+    const play = row.plays.find(p => byPlay.has(p.id));
+    return play ? [{ ...row, score: byPlay.get(play.id).score }] : [];
+  });
 }
 
 /**
@@ -320,7 +313,7 @@ export function periodDividers(plays) {
   return [...byPeriod.values()];
 }
 
-/** The play-by-play's Show choices, one at a time. "Key moments" rows come from `momentPbpRow`, so here it keeps all. */
+/** The play-by-play's Show choices, one at a time. */
 export const PBP_SHOWS = ["All", "Key moments", "Scoring", "Shots", "Fouls", "Turnovers"];
 
 const shotTypes = new Set([...madeFieldGoal, ...missedFieldGoal, "FTM", "FTA", "AG", "FV"]);
@@ -358,7 +351,7 @@ export function filterPbpRows(rows, { show = "All", team = "", search = "" }) {
     (r) =>
       (!kind || kind(r)) &&
       (!team || r.team === "" || r.team === team) &&
-      (!needle || pbpText(r).toLowerCase().includes(needle)),
+      (!needle || pbpText(r).toLowerCase().includes(needle) || r.tags.some(tag => tag.toLowerCase().includes(needle))),
   );
 }
 

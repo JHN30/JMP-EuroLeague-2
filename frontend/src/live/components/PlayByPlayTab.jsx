@@ -8,7 +8,7 @@ import { keyMoments } from "../lib/moments.js";
 import {
   clockOrder,
   filterPbpRows,
-  momentPbpRow,
+  keyMomentRows,
   NO_PBP_FILTER,
   PBP_SHOWS,
   pbpRows,
@@ -73,13 +73,15 @@ export function PlayByPlayTab({
 }) {
   const h = game.data.header ?? game.clubs;
   const revealed = useRevealedPlays(game);
-  const plays = revealed.plays;
+  const moments = filter.show === "Key moments";
+  const feed = game.data.playbyplay?.plays ?? [];
+  // Key moments updates immediately. Other filters reveal a burst one play at a time.
+  const plays = moments ? feed : revealed.plays;
   const periods = [...new Set(plays.map((p) => p.period))];
   // After a seek back, a period not reached yet counts as no choice.
   const period = filter.period && periods.includes(filter.period) ? filter.period : null;
   const { show, team, search, oldest } = filter;
   const set = (next) => onFilter({ ...filter, period, ...next });
-  const moments = show === "Key moments";
   const filtered = !!period || show !== "All" || !!team || !!search.trim();
   // Below lg the choices fold behind a Filters button, which counts those that differ from the defaults.
   const [open, setOpen] = useState(false);
@@ -87,17 +89,13 @@ export function PlayByPlayTab({
   const active = [!!period, show !== NO_PBP_FILTER.show, !!team, !!search.trim()].filter(Boolean).length;
 
   const inPeriod = (p) => !period || p.period === period;
-  const allMoments = keyMoments(game.data.playbyplay?.plays ?? [], false, h);
-  const freshMoments = useFreshIds(
-    allMoments.map((m) => m.id),
-    game.key,
-  );
+  const allMoments = keyMoments(plays, false, h);
+  const freshIds = useFreshIds(feed.map(p => p.id), game.key);
+  const fresh = moments ? freshIds : revealed.fresh;
   const all = pbpRows(plays, allMoments);
   // Build across periods so the first basket keeps its true gain and run.
-  const base = moments
-    ? allMoments.filter((m) => inPeriod(m.play)).map(momentPbpRow)
-    : all.filter(inPeriod);
-  const kept = filterPbpRows(clockOrder(base), { show, team, search });
+  const base = moments ? keyMomentRows(all, allMoments) : all;
+  const kept = filterPbpRows(clockOrder(base.filter(inPeriod)), { show, team, search });
   const timeline = oldest ? kept : kept.reverse();
 
   // A late correction still belongs under its own period heading.
@@ -196,7 +194,7 @@ export function PlayByPlayTab({
                   of {all.length}
                 </span>
               )}
-              {revealed.pending > 0 && (
+              {!moments && revealed.pending > 0 && (
                 <span
                   className="ml-1.5 rounded bg-primary/15 px-1.5 py-px align-middle text-[0.7rem] font-bold text-primary"
                   data-testid="pbp-pending"
@@ -304,7 +302,7 @@ export function PlayByPlayTab({
                 key={r.id}
                 row={r}
                 header={h}
-                fresh={moments ? freshMoments.has(r.id) : r.plays.some((p) => revealed.fresh.has(p.id))}
+                fresh={r.plays.some(p => fresh.has(p.id))}
               />
             ))}
           </div>

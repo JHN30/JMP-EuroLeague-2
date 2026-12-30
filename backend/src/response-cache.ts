@@ -1,3 +1,5 @@
+import { promisify } from "node:util";
+import zlib from "node:zlib";
 import type { NextFunction, Request, Response } from "express";
 import { ENV } from "./config/env";
 import { DATA_TTL_MS } from "./db/remembered";
@@ -27,15 +29,25 @@ function logRouteRun(key: string, res: Response) {
   });
 }
 
-// The bodies' total size is capped too: one season's shot map alone is about 1.5 MB, so 1000 large answers could hold
-// gigabytes. Counted as UTF-8 bytes (the JSON is almost all ASCII), close to what the strings take in memory.
+// The bodies' total size is capped too: one season's shot map alone is about 1.5 MB of JSON, so 1000 large answers could hold
+// gigabytes. Counted as the bytes kept: the gzip bytes, or UTF-8 bytes for plain JSON (almost all ASCII), close to what the
+// strings take in memory.
 const MAX_BYTES = 100 * 1024 * 1024;
 let storedBytes = 0;
 
-const entries = new Map<string, { body: string; bytes: number; expiresAt: number }>();
+// Answers from this size up are kept as gzip only, 76 to 87% smaller for the largest ones. Smaller ones stay plain.
+const MIN_GZIP_BYTES = 16 * 1024;
+const gzip = promisify(zlib.gzip);
+const gunzip = promisify(zlib.gunzip);
 
-// The answers being worked out now, by key: the body once it is a 200, or null when it will not be cached.
-const pending = new Map<string, Promise<string | null>>();
+// A stored answer holds one of the two. The answer to a miss can hold both, until everyone waiting for it is served.
+// `gzipFailed` keeps a failed gzip from being tried again for each caller: only the next fill tries again.
+type Answer = { plain: string; gzipped: Buffer | null; gzipFailed: boolean } | { plain: null; gzipped: Buffer };
+
+const entries = new Map<string, { answer: Answer; bytes: number; expiresAt: number }>();
+
+// The answers being worked out now, by key: the answer once it is a 200, or null when it will not be cached.
+const pending = new Map<string, Promise<Answer | null>>();
 
 function drop(key: string) {
   const entry = entries.get(key);
@@ -44,10 +56,9 @@ function drop(key: string) {
   entries.delete(key);
 }
 
-function remember(key: string, body: string) {
+function remember(key: string, answer: Answer, bytes: number) {
   const now = Date.now();
   drop(key);
-  const bytes = Buffer.byteLength(body);
   if (bytes > MAX_BYTES) return;
   // Every entry lives DATA_TTL_MS from when it was stored and a re-store moves it to the end, so the map is in expiry order:
   // expired entries are all at the front, and dropping them here frees what no one has asked for again.
@@ -55,7 +66,7 @@ function remember(key: string, body: string) {
     if (old.expiresAt > now) break;
     drop(oldKey);
   }
-  entries.set(key, { body, bytes, expiresAt: now + DATA_TTL_MS });
+  entries.set(key, { answer, bytes, expiresAt: now + DATA_TTL_MS });
   storedBytes += bytes;
   // Over either cap, the entries closest to expiring go first.
   while (entries.size > MAX_ENTRIES || storedBytes > MAX_BYTES) {
@@ -76,30 +87,78 @@ function cacheKey(url: string) {
   return SUPPORTED_SEASONS.some((supported) => supported === code) ? url.replace(RECORDS_URL, "/api/seasons/records/") : url;
 }
 
-function sendHit(res: Response, body: string) {
-  res.setHeader("X-Cache", "HIT");
+// Stores a 200 body in its smaller form; it stays plain when gzip fails or does not make it smaller. Never rejects, so the
+// requests waiting for the answer always get it.
+async function store(key: string, plain: string): Promise<Answer> {
+  const bytes = Buffer.byteLength(plain);
+  let gzipped: Buffer | null = null;
+  let gzipFailed = false;
+  if (bytes >= MIN_GZIP_BYTES) {
+    try {
+      const result = await gzip(plain);
+      // An exact copy: Node hands out small buffers as slices of a shared 64 KB block, which keeping one would hold in full.
+      if (result.length < bytes) gzipped = Buffer.from(new Uint8Array(result).buffer);
+    } catch {
+      gzipFailed = true;
+    }
+  }
+  if (gzipped) remember(key, { plain: null, gzipped }, gzipped.length);
+  else remember(key, { plain, gzipped, gzipFailed }, bytes);
+  return { plain, gzipped, gzipFailed };
+}
+
+// Sends the answer in the encoding this caller prefers, among those it accepts. Plain JSON is what is left when there is no
+// gzip copy, so a small answer is compressed only for a caller that refuses plain. A caller left with nothing gets a 406.
+async function deliver(res: Response, answer: Answer) {
+  const accepted = res.req.acceptsEncodings("gzip", "identity");
+  const plainAccepted = res.req.acceptsEncodings("identity") !== false;
+  let body: string | Buffer | null = null;
+  let gzipped = false;
+  if (accepted === "gzip" && (answer.gzipped || !plainAccepted)) {
+    if (answer.gzipped) body = answer.gzipped;
+    else if (answer.plain !== null && !answer.gzipFailed) body = await gzip(answer.plain).catch(() => null);
+    gzipped = body !== null;
+  } else if (plainAccepted) {
+    body = answer.plain ?? (await gunzip(answer.gzipped));
+  }
+
+  res.vary("Accept-Encoding");
+  if (body === null) {
+    res.status(406).end();
+    return;
+  }
+  if (gzipped) res.setHeader("Content-Encoding", "gzip");
   if (BROWSER_CACHE) res.setHeader("Cache-Control", BROWSER_CACHE);
   res.type("json").send(body);
+}
+
+function sendHit(res: Response, answer: Answer, next: NextFunction) {
+  res.setHeader("X-Cache", "HIT");
+  deliver(res, answer).catch(next);
 }
 
 // Runs the route and stores a 200 answer. With `share`, identical requests arriving meanwhile wait for this answer instead of
 // running the route too; whatever happens (a 200, an error, a connection closed before answering) the wait ends once.
 function runRoute(key: string, res: Response, next: NextFunction, share: boolean) {
-  let settle: (body: string | null) => void = () => {};
+  let settle: (answer: Answer | null) => void = () => {};
+  let storing = false;
   if (share) {
-    let resolve: (body: string | null) => void = () => {};
-    const answer = new Promise<string | null>((done) => {
+    let resolve: (answer: Answer | null) => void = () => {};
+    const result = new Promise<Answer | null>((done) => {
       resolve = done;
     });
-    pending.set(key, answer);
+    pending.set(key, result);
     let settled = false;
-    settle = (body) => {
+    settle = (answer) => {
       if (settled) return;
       settled = true;
-      if (pending.get(key) === answer) pending.delete(key);
-      resolve(body);
+      if (pending.get(key) === result) pending.delete(key);
+      resolve(answer);
     };
-    res.on("close", () => settle(null));
+    // Once the route has answered, the others still get that answer even if this caller leaves while it is compressed.
+    res.on("close", () => {
+      if (!storing) settle(null);
+    });
   }
 
   if (LOG_ROUTE_RUNS) logRouteRun(key, res);
@@ -111,17 +170,22 @@ function runRoute(key: string, res: Response, next: NextFunction, share: boolean
       return json(data);
     }
     const body = JSON.stringify(data);
-    remember(key, body);
-    settle(body);
-    if (BROWSER_CACHE) res.setHeader("Cache-Control", BROWSER_CACHE);
-    return res.type("json").send(body);
+    storing = true;
+    void store(key, body)
+      .then((answer) => {
+        settle(answer);
+        return deliver(res, answer);
+      })
+      .catch(next);
+    return res;
   };
   next();
 }
 
 // Caches successful GET replies by canonical address (the records routes by one address for every season). Identical
 // requests that arrive while the first is still running share its answer. Errors are never stored or shared: a request
-// that was waiting on one runs the route itself.
+// that was waiting on one runs the route itself. One entry serves every encoding: each caller gets gzip or plain JSON as its
+// own Accept-Encoding asks.
 // Only canonical addresses reach the routes, so an address that differs in spelling but not in meaning can neither skip
 // the cache (a fresh database read each time) nor fill it with copies:
 // - the mount must be spelled exactly (the router itself is case-sensitive and strict, so its route words and a trailing
@@ -150,15 +214,15 @@ export function responseCache(req: Request, res: Response, next: NextFunction) {
   const key = cacheKey(`${req.baseUrl}${req.path}${search ? `?${search}` : ""}`);
   const hit = entries.get(key);
   if (hit && hit.expiresAt > Date.now()) {
-    sendHit(res, hit.body);
+    sendHit(res, hit.answer, next);
     return;
   }
   if (hit) drop(key);
 
   const waiting = pending.get(key);
   if (waiting) {
-    void waiting.then((body) => {
-      if (body !== null) sendHit(res, body);
+    void waiting.then((answer) => {
+      if (answer !== null) sendHit(res, answer, next);
       else runRoute(key, res, next, false);
     });
     return;

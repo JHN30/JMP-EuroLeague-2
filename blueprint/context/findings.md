@@ -29,7 +29,7 @@
 **Found:** 2026-12-02 by /audit (scope: full; lens: quality)
 **Why it matters:** The middleware shares cache keys across allowed season codes before the route checks whether the season is loaded (`backend/src/routes/seasons.ts:249`). A warm cache can return a successful response for an allowed but unloaded season that would otherwise return 404. All 27 seasons were loaded in the local data reviewed.
 **Suggested fix:** Validate season availability before sharing record payloads across season URLs, or keep the season in the response cache key.
-**Resolution:**
+**Resolution:** Still open on 2026-12-30. Batch 5 preserves the existing alias at backend/src/response-cache.ts:82-86. A hit at lines 213-216 still bypasses requestedSeason in backend/src/routes/seasons.ts:253-264. This predates compression.
 
 ### F-11 [P2] open - The historical acceptance script stops on a removed route
 

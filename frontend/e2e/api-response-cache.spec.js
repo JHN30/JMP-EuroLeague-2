@@ -1,3 +1,6 @@
+import { Buffer } from "node:buffer";
+import http from "node:http";
+import { gunzipSync } from "node:zlib";
 import { test, expect } from "@playwright/test";
 
 // The response cache only takes canonical addresses (backend/src/response-cache.ts, finding F-01): an address that differs
@@ -116,4 +119,75 @@ test("the same parameters in another order, or with a stray &, share one cache e
     expect(again.status(), query).toBe(200);
     expect(again.headers()["x-cache"], query).toBe("HIT");
   }
+});
+
+// The body as it was sent: `page.request` and browsers unzip it themselves. No `encoding` sends no Accept-Encoding at all.
+function getRaw(path, encoding, { method = "GET", headers = {} } = {}) {
+  return new Promise((resolve, reject) => {
+    const options = { method, headers: { ...headers, ...(encoding === undefined ? {} : { "Accept-Encoding": encoding }) } };
+    const request = http.request(`${API}${path}`, options, (response) => {
+      const chunks = [];
+      response.on("data", (chunk) => chunks.push(chunk));
+      response.on("end", () => resolve({ status: response.statusCode, headers: response.headers, body: Buffer.concat(chunks) }));
+      response.on("error", reject);
+    });
+    request.on("error", reject);
+    request.end();
+  });
+}
+
+function expectEncoding(response, gzipped, label) {
+  expect(response.status, label).toBe(200);
+  expect(response.headers["content-encoding"], label).toBe(gzipped ? "gzip" : undefined);
+  expect(response.headers["content-type"], label).toContain("application/json");
+  expect(response.headers["content-length"], label).toBe(String(response.body.length));
+  expect(response.headers.vary, label).toBe("Origin, Accept-Encoding");
+}
+
+test("a large answer is sent as gzip or plain JSON as each caller asks, from one cache entry", async () => {
+  // The burst may find the entry warm. response-cache-fill.spec.js covers cold fills, in both orders.
+  const path = `/seasons/E2025/season-stats?phase=RS&mode=perGame&limit=${100 + Math.floor(Math.random() * 400)}`;
+  const cases = [
+    ["br, gzip", true],
+    ["identity", false],
+    [undefined, false],
+    ["gzip;q=0", false],
+    ["identity;q=1, gzip;q=0.5", false],
+    ["gzip, identity;q=0", true],
+  ];
+  const burst = await Promise.all(cases.map(([encoding]) => getRaw(path, encoding)));
+  expect(burst.filter((response) => response.headers["x-cache"] === "MISS").length).toBeLessThanOrEqual(1);
+  const plain = burst[1].body;
+  for (const [index, [encoding, gzipped]] of cases.entries()) {
+    const warm = await getRaw(path, encoding);
+    expect(warm.headers["x-cache"], encoding).toBe("HIT");
+    for (const response of [burst[index], warm]) {
+      expectEncoding(response, gzipped, encoding);
+      expect((gzipped ? gunzipSync(response.body) : response.body).equals(plain), encoding).toBe(true);
+    }
+  }
+  expect(burst[0].body.length).toBeLessThan(plain.length * 0.4);
+});
+
+test("HEAD and a matching If-None-Match send no body in either encoding", async () => {
+  const path = "/seasons/E2025/season-stats?phase=RS&mode=perGame&limit=500";
+  for (const encoding of ["gzip", "identity"]) {
+    const full = await getRaw(path, encoding);
+    const head = await getRaw(path, encoding, { method: "HEAD" });
+    expect(head.status, encoding).toBe(200);
+    expect(head.body.length, encoding).toBe(0);
+    for (const name of ["content-length", "content-encoding", "etag", "vary"]) {
+      expect(head.headers[name], `${encoding} ${name}`).toBe(full.headers[name]);
+    }
+    const unchanged = await getRaw(path, encoding, { headers: { "If-None-Match": full.headers.etag } });
+    expect(unchanged.status, encoding).toBe(304);
+    expect(unchanged.body.length, encoding).toBe(0);
+  }
+});
+
+test("a small answer stays plain, and a caller that refuses every encoding gets a 406", async () => {
+  expectEncoding(await getRaw("/seasons/E2025/teams", "br, gzip"), false, "teams");
+  const refused = await getRaw("/seasons/E2025/teams", "identity;q=0, gzip;q=0");
+  expect(refused.status).toBe(406);
+  expect(refused.body.length).toBe(0);
 });

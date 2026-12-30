@@ -141,6 +141,14 @@ export async function getAdvancedLeaders(seasonCode, { metric, scope, games, lim
   return data;
 }
 
+// All 34 advanced leader cards (top 5 each) and available scopes for one scope in a single request.
+export async function getAdvancedLeaderCards(seasonCode, { scope } = {}) {
+  const { data } = await api.get(`/seasons/${seasonCode}/advanced/leaders/cards`, {
+    params: { scope },
+  });
+  return data;
+}
+
 // Every qualified player's per-game numbers over their last `games` games and over the phase, and their rank on each stat
 // now and before the latest round (hot right now, and who has moved).
 export async function getLeaderForm(seasonCode, { phase, games, view } = {}) {

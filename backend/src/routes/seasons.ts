@@ -39,6 +39,8 @@ import {
   getOnOffLeaders,
   getPerLeaders,
   getRapmLeaders,
+  getPlayerGamesAndClubs,
+  getRoundStatBoardRows,
   getRoundStatLeaders,
   getRoundStatRows,
   getClubPlayersAdvanced,
@@ -502,6 +504,136 @@ const advancedBoard = remembered(async function advancedBoard(
     })),
   };
 }, ADVANCED_BOARDS_KEPT);
+
+const CARD_LIMIT = 5;
+const LOWER_IS_BETTER_CARDS = new Set(["turnoversPer100", "foulsPer100", "tovPct"]);
+
+function topCardRows(everyone: BoardRow[], limit = CARD_LIMIT): BoardRow[] {
+  const gamesPlayed = everyone.reduce((most, row) => Math.max(most, row.qualifyingGames), 0);
+  const share = LEADER_GAME_SHARES[DEFAULT_GAME_SHARE];
+  const minGames = Math.ceil((gamesPlayed * share[0]) / share[1]);
+  return everyone.filter((row) => row.qualifyingGames >= minGames).slice(0, limit);
+}
+
+// All 34 advanced leader cards for one scope in a single response: reads each of the five underlying tables once in parallel,
+// ranks every metric in memory with the same 50% games-played minimum and direction as `/advanced/leaders`, and fetches
+// headshots once for the union of shown players.
+seasonRouter.get("/:seasonCode/advanced/leaders/cards", allowQuery("scope"), async (req, res) => {
+  const season = await requestedSeason(req, res);
+  if (!season) return;
+  const scopeValue = requestedAdvancedScope(req, res, season.seasonCode);
+  if (scopeValue === null) return;
+
+  const [available, allRounds, teams] = await Promise.all([
+    getStatsScopes(season.seasonCode),
+    getStatsRounds(season.seasonCode, "all"),
+    getTeams(season.seasonCode),
+  ]);
+  const scopes = seasonScopes(season.seasonCode).filter((code) => available.includes(code));
+  const earlySeason = allRounds.length < EARLY_SEASON_ROUNDS;
+  const scope = scopeValue ?? scopes[0] ?? null;
+  const base = { scope, scopes, earlySeason, roundsPlayed: allRounds.length };
+  if (scope === null || !available.includes(scope)) {
+    res.json({ ...base, cards: {} });
+    return;
+  }
+
+  const scopeRounds = scope === "all" ? allRounds : await getStatsRounds(season.seasonCode, scope);
+  const round = scopeRounds[scopeRounds.length - 1] ?? null;
+  const lastAllRound = allRounds[allRounds.length - 1];
+  const hasRapm = available.includes("all");
+
+  const [perRows, wsRows, roundStatRows, onOffRows, rapmRows, allScopeMeta] = await Promise.all([
+    round === null ? Promise.resolve([]) : getPerLeaders(season.seasonCode, scope, round, 0, LEADERS_EVERYONE),
+    round === null ? Promise.resolve([]) : getWinShareLeaders(season.seasonCode, scope, round, 0, LEADERS_EVERYONE),
+    round === null ? Promise.resolve([]) : getRoundStatBoardRows(season.seasonCode, scope, round, 0),
+    getOnOffLeaders(season.seasonCode, scope, 0, LEADERS_EVERYONE),
+    hasRapm ? getRapmLeaders(season.seasonCode, 0, LEADERS_EVERYONE) : Promise.resolve([]),
+    hasRapm && scope !== "all" && lastAllRound !== undefined
+      ? getPlayerGamesAndClubs(season.seasonCode, "all", lastAllRound)
+      : Promise.resolve(new Map<string, { gamesPlayed: number; clubCode: string | null }>()),
+  ]);
+
+  // RAPM rows carry no games or club: reuse `roundStatRows` when `scope === "all"`, otherwise use `allScopeMeta`.
+  const rapmMeta = scope === "all"
+    ? new Map(roundStatRows.map((row) => [row.personKey, { gamesPlayed: Number(row.gamesPlayed) || 0, clubCode: row.clubCode }]))
+    : allScopeMeta;
+
+  const topByMetric = new Map<string, BoardRow[]>();
+  topByMetric.set("per", round === null ? [] : topCardRows(perRows.map((row) => ({
+    personKey: row.personKey, playerName: row.playerName, clubCode: row.clubCode, qualifyingGames: Number(row.gamesPlayed) || 0,
+    rest: { games: row.gamesPlayed, seconds: row.secondsPlayed, value: row.per },
+  }))));
+  for (const shareKey of WIN_SHARE_METRICS) {
+    const ordered = shareKey === "winSharesPer40"
+      ? wsRows
+      : [...wsRows].sort((x, y) => Number(y[shareKey] ?? -Infinity) - Number(x[shareKey] ?? -Infinity));
+    topByMetric.set(shareKey, round === null ? [] : topCardRows(ordered.map((row) => ({
+      personKey: row.personKey, playerName: row.playerName, clubCode: row.clubCode, qualifyingGames: Number(row.gamesPlayed) || 0,
+      rest: { games: row.gamesPlayed, seconds: row.secondsPlayed, value: row[shareKey], winShares: row.winShares, winSharesPer40: row.winSharesPer40 },
+    }))));
+  }
+  topByMetric.set("onOff", topCardRows(onOffRows.map((row) => ({
+    personKey: row.personKey, playerName: row.playerName, clubCode: row.clubCode, qualifyingGames: Number(row.games) || 0,
+    rest: { games: row.games, seconds: row.onSeconds, value: row.netRatingDiff, onNetRating: row.onNetRating, offNetRating: row.offNetRating },
+  }))));
+  topByMetric.set("rapm", !hasRapm ? [] : topCardRows(rapmRows.map((row) => {
+    const meta = rapmMeta.get(row.personKey);
+    return {
+      personKey: row.personKey, playerName: row.playerName, clubCode: meta?.clubCode ?? null, qualifyingGames: meta?.gamesPlayed ?? 0,
+      rest: { games: meta?.gamesPlayed ?? null, seconds: row.seconds, value: row.rapm, offense: row.offense, defense: row.defense },
+    };
+  })));
+
+  if (round === null) {
+    for (const metric of ROUND_TABLE_METRICS) topByMetric.set(metric, []);
+  } else {
+    const gamesPlayed = roundStatRows.reduce((most, row) => Math.max(most, Number(row.gamesPlayed) || 0), 0);
+    const share = LEADER_GAME_SHARES[DEFAULT_GAME_SHARE];
+    const minGames = Math.ceil((gamesPlayed * share[0]) / share[1]);
+    const qualified = roundStatRows.filter((row) => (Number(row.gamesPlayed) || 0) >= minGames);
+    for (const metric of ROUND_TABLE_METRICS) {
+      const ascOrder = LOWER_IS_BETTER_CARDS.has(metric);
+      const key = metric as RoundStatMetric | RoundPer100Metric;
+      const sorted = [...qualified].sort((a, b) => {
+        const av = a[key];
+        const bv = b[key];
+        if (av === null || av === undefined) return bv === null || bv === undefined ? 0 : 1;
+        if (bv === null || bv === undefined) return -1;
+        const diff = ascOrder ? Number(av) - Number(bv) : Number(bv) - Number(av);
+        return diff !== 0 ? diff : (a.personKey < b.personKey ? -1 : a.personKey > b.personKey ? 1 : 0);
+      });
+      topByMetric.set(metric, sorted.slice(0, CARD_LIMIT).map((row) => ({
+        personKey: row.personKey, playerName: row.playerName, clubCode: row.clubCode, qualifyingGames: Number(row.gamesPlayed) || 0,
+        rest: { games: row.gamesPlayed, seconds: row.secondsPlayed, value: row[key] },
+      })));
+    }
+  }
+
+  const allShownKeys = [...new Set([...topByMetric.values()].flatMap((rows) => rows.map((row) => row.personKey)))];
+  const images = await getPlayerImages(season.seasonCode, allShownKeys);
+  const clubs = new Map(teams.map((team) => [team.clubCode, team]));
+  const club = (clubCode: string | null) => ({
+    clubCode,
+    clubName: clubCode === null ? null : (clubs.get(clubCode)?.name ?? null),
+    crestUrl: clubCode === null ? null : (clubs.get(clubCode)?.crestUrl ?? null),
+    clubTvCode: clubCode === null ? null : (clubs.get(clubCode)?.tvCode ?? clubCode),
+  });
+
+  const cards = Object.fromEntries(
+    ADVANCED_LEADER_METRICS.map((metric) => [
+      metric,
+      (topByMetric.get(metric) ?? []).map((row) => ({
+        personKey: row.personKey,
+        playerName: row.playerName,
+        ...club(row.clubCode ?? null),
+        ...row.rest,
+        imageUrl: images.get(row.personKey) ?? null,
+      })),
+    ]),
+  );
+  res.json({ ...base, cards });
+});
 
 // One leaderboard of the advanced player metrics. PER, Win Shares and the round-table rates (per-100 figures, usage,
 // shooting and rebounding percentages, PIE, game score) read each player's cumulative row at the scope's latest round;

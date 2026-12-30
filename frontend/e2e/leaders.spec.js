@@ -188,3 +188,21 @@ test("an advanced board ranks from the same share of the games played, and the A
   }
   expect((await request.get("http://localhost:3000/api/seasons/2026/advanced/leaders", { params: { metric: "per", games: "33" } })).status()).toBe(400);
 });
+
+test("the advanced landing loads all 34 category cards from one batched cards request", async ({ page }) => {
+  const cardCalls = [];
+  const singleBoardCalls = [];
+  page.on("request", (req) => {
+    const url = req.url();
+    if (url.includes("/advanced/leaders/cards")) cardCalls.push(url);
+    else if (url.includes("/advanced/leaders")) singleBoardCalls.push(url);
+  });
+
+  await page.goto("/2025/leaders?scope=advanced");
+  await expect(page.getByRole("heading", { name: "PER", exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("heading", { name: "Block %", exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator("main ol").first().locator("li a")).toHaveCount(5, { timeout: 30_000 });
+
+  expect(cardCalls).toHaveLength(1);
+  expect(singleBoardCalls).toHaveLength(0);
+});

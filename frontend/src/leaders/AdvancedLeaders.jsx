@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { m } from "motion/react";
-import { getAdvancedLeaders } from "../lib/api";
+import { getAdvancedLeaderCards, getAdvancedLeaders } from "../lib/api";
 import AsyncState from "../lib/AsyncState";
 import { BoardSkeleton, LandingSkeleton } from "./LeadersSkeleton";
 import EmptyText from "../lib/EmptyText";
@@ -24,24 +24,15 @@ const FIXED_ORDER = ["rapm", "onOff", "per", "winShares", "offWinShares", "defWi
 
 // ---- Landing ----
 
-function AdvancedCard({ stat, seasonCode, scope, onOpen }) {
-  const query = useQuery({
-    queryKey: ["leaders-advanced-card", seasonCode, scope, stat.key],
-    queryFn: () => getAdvancedLeaders(seasonCode, { metric: stat.key, scope, limit: 5, order: order(stat) }),
-    enabled: Boolean(scope),
-  });
-  const entries = query.data?.entries ?? [];
+function AdvancedCard({ stat, seasonCode, entries, earlySeason, onOpen }) {
   const best = entries.length ? Number(entries[0].value) : null;
   const worst = entries.length ? Number(entries[entries.length - 1].value) : 0;
   return (
     <CategoryCard
       title={stat.label}
       tip={stat.tip}
-      isLoading={query.isLoading}
-      isError={query.isError}
-      onRetry={() => query.refetch()}
       onOpen={onOpen}
-      footnote={query.data?.earlySeason ? "Early in the season: small samples." : null}
+      footnote={earlySeason ? "Early in the season: small samples." : null}
       entries={entries.map((entry, index) => ({
         key: `${entry.personKey}-${entry.clubCode}`,
         rank: index + 1,
@@ -178,14 +169,47 @@ function AdvancedBoard({ seasonCode, scope, stage, metric, params, setParams }) 
 
 export default function AdvancedLeaders({ seasonCode, params, setParams }) {
   const metric = params.get("metric");
-  // The scopes the season has (a season in progress has no postseason yet).
+  const requested = params.get("ascope");
+  const validRequested = ADVANCED_SCOPES.some((entry) => entry.key === requested) ? requested : undefined;
+
+  // On the landing grid, one batched request loads both the available scopes and all 34 top-5 cards.
+  // If a bookmarked `?ascope=` does not exist in this season's format (404), fall back to the default scope.
+  const cardsQuery = useQuery({
+    queryKey: ["leaders-advanced-cards", seasonCode, validRequested ?? "default"],
+    queryFn: async () => {
+      try {
+        return await getAdvancedLeaderCards(seasonCode, { scope: validRequested });
+      } catch (error) {
+        if (validRequested && error?.response?.status === 404) {
+          return getAdvancedLeaderCards(seasonCode);
+        }
+        throw error;
+      }
+    },
+    enabled: !metric,
+  });
+
+  // When opening a full board directly, resolve available scopes without downloading all 34 cards.
   const scopesQuery = useQuery({
     queryKey: ["leaders-advanced-scopes", seasonCode],
     queryFn: () => getAdvancedLeaders(seasonCode, { metric: "per", limit: 1 }),
+    enabled: Boolean(metric),
   });
-  const scopes = ADVANCED_SCOPES.filter((entry) => (scopesQuery.data?.scopes ?? []).includes(entry.key));
-  const requested = params.get("ascope");
+
+  const activeQuery = metric ? scopesQuery : cardsQuery;
+  const availableScopes = activeQuery.data?.scopes ?? [];
+  const scopes = ADVANCED_SCOPES.filter((entry) => availableScopes.includes(entry.key));
   const scope = scopes.some((entry) => entry.key === requested) ? requested : (scopes[0]?.key ?? null);
+
+  // If the URL asked for a scope that is valid in the format but has no rows yet, load the default scope's cards.
+  const fallbackCardsQuery = useQuery({
+    queryKey: ["leaders-advanced-cards", seasonCode, scope ?? "none"],
+    queryFn: () => getAdvancedLeaderCards(seasonCode, { scope }),
+    enabled: !metric && Boolean(scope) && Boolean(cardsQuery.data) && cardsQuery.data.scope !== scope,
+  });
+  const cardsData = !metric && cardsQuery.data && cardsQuery.data.scope !== scope ? fallbackCardsQuery.data : cardsQuery.data;
+  const landingLoading = activeQuery.isLoading || (!metric && Boolean(scope) && cardsQuery.data?.scope !== scope && fallbackCardsQuery.isLoading);
+  const landingError = activeQuery.isError || (!metric && fallbackCardsQuery.isError);
 
   const set = (patch) =>
     setParams((current) => {
@@ -203,12 +227,25 @@ export default function AdvancedLeaders({ seasonCode, params, setParams }) {
     set({ metric: key, offset: undefined });
   };
 
-  if (scopesQuery.isLoading) return <AsyncState status="loading" label="Loading advanced leaders" skeleton={<LandingSkeleton />} />;
-  if (scopesQuery.isError) return <AsyncState status="error" message="Could not load advanced leaders." onRetry={() => scopesQuery.refetch()} />;
+  if (landingLoading) return <AsyncState status="loading" label="Loading advanced leaders" skeleton={<LandingSkeleton />} />;
+  if (landingError) {
+    return (
+      <AsyncState
+        status="error"
+        message="Could not load advanced leaders."
+        onRetry={() => {
+          if (activeQuery.isError) activeQuery.refetch();
+          if (fallbackCardsQuery.isError) fallbackCardsQuery.refetch();
+        }}
+      />
+    );
+  }
   if (!scope) return <EmptyText>Advanced statistics are not available for this season yet.</EmptyText>;
 
   // The advanced scopes are this view's stages.
   const stage = <StageSelect stages={scopes.map((entry) => ({ key: entry.key, label: entry.label }))} value={scope} onChange={(key) => set({ ascope: key, offset: undefined })} />;
+  const cards = cardsData?.cards ?? {};
+  const earlySeason = cardsData?.earlySeason ?? false;
 
   return (
     <div className="flex flex-col gap-4">
@@ -223,7 +260,14 @@ export default function AdvancedLeaders({ seasonCode, params, setParams }) {
                 <PanelHeader compact title={family} />
                 <CardGrid>
                   {ADVANCED_STATS.filter((stat) => stat.family === family).map((stat) => (
-                    <AdvancedCard key={stat.key} stat={stat} seasonCode={seasonCode} scope={scope} onOpen={() => openMetric(stat.key)} />
+                    <AdvancedCard
+                      key={stat.key}
+                      stat={stat}
+                      seasonCode={seasonCode}
+                      entries={cards[stat.key] ?? []}
+                      earlySeason={earlySeason}
+                      onOpen={() => openMetric(stat.key)}
+                    />
                   ))}
                 </CardGrid>
               </section>

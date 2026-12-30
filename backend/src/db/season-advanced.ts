@@ -396,6 +396,50 @@ export async function getRoundStatLeaders(
   );
 }
 
+// Every player's rate and per-100 columns (both published and derived) after one round, in one query for batching all
+// round-table leader cards at once.
+export async function getRoundStatBoardRows(seasonCode: string, scope: string, round: number, minSeconds = 0) {
+  return catalogRead(() =>
+    db.select({
+      personKey: playerRoundStats.personKey,
+      playerName: playerRoundStats.playerName,
+      clubCode: playerRoundStats.clubCode,
+      gamesPlayed: playerRoundStats.gamesPlayed,
+      secondsPlayed: playerRoundStats.secondsPlayed,
+      ...ROUND_STAT_METRICS,
+      ...ROUND_PER_100_METRICS,
+    })
+      .from(playerRoundStats)
+      .where(and(
+        ...inScope(playerRoundStats, seasonCode, scope),
+        eq(playerRoundStats.roundNumber, round),
+        gte(playerRoundStats.secondsPlayed, minSeconds),
+      ))
+      .orderBy(asc(playerRoundStats.personKey)),
+  );
+}
+
+// Each player's games and club in a scope after one round, for enriching RAPM in one lookup.
+export async function getPlayerGamesAndClubs(
+  seasonCode: string,
+  scope: string,
+  round: number,
+): Promise<Map<string, { gamesPlayed: number; clubCode: string | null }>> {
+  const rows = await catalogRead(() =>
+    db.select({
+      personKey: playerRoundStats.personKey,
+      gamesPlayed: playerRoundStats.gamesPlayed,
+      clubCode: playerRoundStats.clubCode,
+    })
+      .from(playerRoundStats)
+      .where(and(
+        ...inScope(playerRoundStats, seasonCode, scope),
+        eq(playerRoundStats.roundNumber, round),
+      )),
+  );
+  return new Map(rows.map((row) => [row.personKey, { gamesPlayed: Number(row.gamesPlayed) || 0, clubCode: row.clubCode }]));
+}
+
 // Every player's published rate and per-100 columns after one round (those who played at least `minSeconds`), to rank one
 // player among them in memory.
 export async function getRoundStatRows(seasonCode: string, scope: string, round: number, minSeconds: number) {

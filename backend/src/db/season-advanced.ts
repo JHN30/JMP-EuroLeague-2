@@ -196,30 +196,82 @@ export type PlayerAdvancedRound = {
   winSharesPer40: number | null;
 };
 
-// The player's running PER, Win Shares and USG% after the scope's last round, as the last item of the player advanced
-// route's `rounds`; null when the player has no rows in the scope.
-export async function getPlayerLastAdvancedRound(seasonCode: string, scope: string, personKey: string): Promise<PlayerAdvancedRound | null> {
-  const available = await getPlayerStatsScopes(seasonCode, personKey);
-  if (!available.includes(scope)) return null;
-  const [stats, ratings, winShares] = await Promise.all([
-    getPlayerRoundStats(seasonCode, scope, personKey),
-    getPlayerRoundRatings(seasonCode, scope, personKey),
-    getPlayerRoundWinShares(seasonCode, scope, personKey),
-  ]);
-  const row = stats[stats.length - 1];
-  if (!row) return null;
-  const rating = new Map(ratings.map((entry) => [entry.roundNumber, entry])).get(row.roundNumber);
-  const shares = new Map(winShares.map((entry) => [entry.roundNumber, entry])).get(row.roundNumber);
-  return {
-    round: row.roundNumber,
-    clubCode: row.clubCode,
-    gamesPlayed: row.gamesPlayed,
-    secondsPlayed: row.secondsPlayed,
-    usgPct: row.usgPct,
-    per: rating?.per ?? null,
-    winShares: shares?.winShares ?? null,
-    winSharesPer40: shares?.winSharesPer40 ?? null,
-  };
+// The player's running PER, Win Shares and USG% after the last round of `RS` and `all` in each given season, in one query.
+export async function getPlayerCareerLastAdvancedRounds(
+  seasonCodes: string[],
+  personKey: string,
+): Promise<Map<string, { RS: PlayerAdvancedRound | null; all: PlayerAdvancedRound | null }>> {
+  const bySeason = new Map<string, { RS: PlayerAdvancedRound | null; all: PlayerAdvancedRound | null }>();
+  if (seasonCodes.length === 0) return bySeason;
+
+  const seasonsArray = `{${seasonCodes.join(",")}}`;
+  const result = await catalogRead(() =>
+    db.execute(sql`
+      with latest as (
+        select distinct on (s.season_code, s.scope)
+               s.season_code,
+               s.scope,
+               s.round_number,
+               s.club_code,
+               s.games_played,
+               s.seconds_played,
+               s.usg_pct
+        from app_player_round_stats s
+        where s.competition_code = ${COMPETITION_CODE}
+          and s.season_code = any(${seasonsArray}::text[])
+          and s.scope in ('RS', 'all')
+          and s.person_key = ${personKey}
+        order by s.season_code, s.scope, s.round_number desc
+      )
+      select l.season_code as "seasonCode",
+             l.scope as "scope",
+             l.round_number as "round",
+             l.club_code as "clubCode",
+             l.games_played as "gamesPlayed",
+             l.seconds_played as "secondsPlayed",
+             l.usg_pct as "usgPct",
+             r.per as "per",
+             w.win_shares as "winShares",
+             w.win_shares_per_40 as "winSharesPer40"
+      from latest l
+      left join app_player_round_ratings r
+        on r.competition_code = ${COMPETITION_CODE}
+       and r.season_code = l.season_code
+       and r.scope = l.scope
+       and r.round_number = l.round_number
+       and r.person_key = ${personKey}
+      left join app_player_round_win_shares w
+        on w.competition_code = ${COMPETITION_CODE}
+       and w.season_code = l.season_code
+       and w.scope = l.scope
+       and w.round_number = l.round_number
+       and w.person_key = ${personKey}
+    `),
+  );
+
+  const num = (value: unknown): number | null => (value === null || value === undefined ? null : Number(value));
+  type Row = Record<string, unknown>;
+  for (const row of result.rows as Row[]) {
+    const seasonCode = String(row.seasonCode);
+    const scope = row.scope === "RS" ? "RS" : row.scope === "all" ? "all" : null;
+    if (!scope) continue;
+    let entry = bySeason.get(seasonCode);
+    if (!entry) {
+      entry = { RS: null, all: null };
+      bySeason.set(seasonCode, entry);
+    }
+    entry[scope] = {
+      round: Number(row.round),
+      clubCode: (row.clubCode as string | null) ?? null,
+      gamesPlayed: num(row.gamesPlayed),
+      secondsPlayed: num(row.secondsPlayed),
+      usgPct: num(row.usgPct),
+      per: num(row.per),
+      winShares: num(row.winShares),
+      winSharesPer40: num(row.winSharesPer40),
+    };
+  }
+  return bySeason;
 }
 
 // Leaderboards read one round only: each player's row there already holds his cumulative totals, so

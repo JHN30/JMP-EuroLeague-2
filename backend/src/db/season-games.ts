@@ -428,6 +428,90 @@ export async function getPlayerGameLog(
   };
 }
 
+// One player's game logs across all given seasons in one query, capped at `limitPerSeason` per season in date/game order.
+export async function getPlayerCareerGameLogs(
+  seasonCodes: string[],
+  personKey: string,
+  limitPerSeason: number,
+  codesPromise: Promise<Map<string, ClubTvCodes>>,
+) {
+  const bySeason = new Map<string, Awaited<ReturnType<typeof getPlayerGameLog>>["items"]>();
+  if (seasonCodes.length === 0) return bySeason;
+
+  const [rows, codesBySeason] = await Promise.all([
+    catalogRead(() =>
+      db.select({
+        seasonCode: gamePlayerStats.seasonCode,
+        game: gameFields,
+        side: gamePlayerStats.side,
+        headshotUrl: gamePlayerStats.headshotUrl,
+        started: gamePlayerStats.started,
+        ...measureFields(gamePlayerStats),
+        advanced: {
+          secondsPlayed: gamePlayerAdvanced.secondsPlayed,
+          gameScore: gamePlayerAdvanced.gameScore,
+          gamePer: gamePlayerAdvanced.gamePer,
+          trueShootingPct: gamePlayerAdvanced.trueShootingPct,
+          efgPct: gamePlayerAdvanced.efgPct,
+          usagePct: gamePlayerAdvanced.usagePct,
+          assistPct: gamePlayerAdvanced.assistPct,
+          tovPct: gamePlayerAdvanced.tovPct,
+          orbPct: gamePlayerAdvanced.orbPct,
+          drbPct: gamePlayerAdvanced.drbPct,
+          stealPct: gamePlayerAdvanced.stealPct,
+          blockPct: gamePlayerAdvanced.blockPct,
+        },
+      })
+        .from(gamePlayerStats)
+        .innerJoin(games, and(
+          eq(games.competitionCode, gamePlayerStats.competitionCode),
+          eq(games.seasonCode, gamePlayerStats.seasonCode),
+          eq(games.gameCode, gamePlayerStats.gameCode),
+        ))
+        .leftJoin(gamePlayerAdvanced, and(
+          eq(gamePlayerAdvanced.competitionCode, gamePlayerStats.competitionCode),
+          eq(gamePlayerAdvanced.seasonCode, gamePlayerStats.seasonCode),
+          eq(gamePlayerAdvanced.gameCode, gamePlayerStats.gameCode),
+          eq(gamePlayerAdvanced.side, gamePlayerStats.side),
+          eq(gamePlayerAdvanced.personKey, gamePlayerStats.personKey),
+        ))
+        .leftJoin(localClubs, and(
+          eq(localClubs.competitionCode, games.competitionCode),
+          eq(localClubs.seasonCode, games.seasonCode),
+          eq(localClubs.clubCode, games.localClubCode),
+        ))
+        .leftJoin(roadClubs, and(
+          eq(roadClubs.competitionCode, games.competitionCode),
+          eq(roadClubs.seasonCode, games.seasonCode),
+          eq(roadClubs.clubCode, games.roadClubCode),
+        ))
+        .where(and(
+          eq(gamePlayerStats.competitionCode, COMPETITION_CODE),
+          inArray(gamePlayerStats.seasonCode, seasonCodes),
+          eq(gamePlayerStats.personKey, personKey),
+        ))
+        .orderBy(asc(gamePlayerStats.seasonCode), asc(games.scheduledAt), asc(games.gameCode)),
+    ),
+    codesPromise,
+  ]);
+
+  for (const { seasonCode, game, advanced, ...stats } of rows) {
+    let list = bySeason.get(seasonCode);
+    if (!list) {
+      list = [];
+      bySeason.set(seasonCode, list);
+    }
+    if (list.length >= limitPerSeason) continue;
+    const codes = codesBySeason.get(seasonCode) ?? new Map();
+    list.push({
+      ...toGame(game, codes),
+      ...stats,
+      advanced: advanced && Object.values(advanced).some((value) => value !== null) ? advanced : null,
+    });
+  }
+  return bySeason;
+}
+
 export async function getGame(seasonCode: string, gameCode: number): Promise<Game | null> {
   const codes = await getClubTvCodes(seasonCode);
   const rows = await catalogRead(() =>

@@ -331,6 +331,98 @@ export async function getSeasonStats(
   return { items: rows.slice(0, limit), hasMore: rows.length > limit, total: countRows[0]?.count ?? 0 };
 }
 
+// One player's per-game RS and `all` season stats across all given seasons (reusing caller-loaded positions).
+// Reads each of the four tables directly with person_key pushed down so Postgres never hash/nested-loop joins across seasons.
+export async function getPlayerCareerSeasonStats(
+  seasonCodes: string[],
+  personKey: string,
+): Promise<Map<string, { RS: Omit<StatsEntry, "positionName"> | null; all: Omit<StatsEntry, "positionName"> | null }>> {
+  const bySeason = new Map<string, { RS: Omit<StatsEntry, "positionName"> | null; all: Omit<StatsEntry, "positionName"> | null }>();
+  if (seasonCodes.length === 0) return bySeason;
+
+  const scopeOf = (table: typeof seasonStatsTraditional | typeof seasonStatsAdvanced | typeof seasonStatsScoring | typeof seasonStatsMisc) =>
+    and(
+      eq(table.competitionCode, COMPETITION_CODE),
+      inArray(table.seasonCode, seasonCodes),
+      inArray(table.phaseCode, ["RS", "all"]),
+      eq(table.mode, "perGame"),
+      eq(table.personKey, personKey),
+    );
+
+  const [tradRows, advRows, scoreRows, miscRows] = await Promise.all([
+    catalogRead(() =>
+      db.select({
+        seasonCode: seasonStatsTraditional.seasonCode,
+        phaseCode: seasonStatsTraditional.phaseCode,
+        personKey: seasonStatsTraditional.personKey,
+        clubCode: seasonStatsTraditional.clubCode,
+        playerName: seasonStatsTraditional.playerName,
+        playerAge: seasonStatsTraditional.playerAge,
+        playerImageUrl: seasonStatsTraditional.playerImageUrl,
+        isCalculated: seasonStatsTraditional.isCalculated,
+        minGames: seasonStatsTraditional.minGames,
+        qualified: seasonStatsTraditional.qualified,
+        clubName: seasonStatsTraditional.clubName,
+        clubTvCodes: seasonStatsTraditional.clubTvCodes,
+        clubImageUrl: seasonStatsTraditional.clubImageUrl,
+        traditional: traditionalFields,
+      })
+        .from(seasonStatsTraditional)
+        .where(scopeOf(seasonStatsTraditional))
+        .orderBy(asc(seasonStatsTraditional.seasonCode), asc(seasonStatsTraditional.phaseCode), asc(seasonStatsTraditional.entryOrdinal)),
+    ),
+    catalogRead(() =>
+      db.select({ seasonCode: seasonStatsAdvanced.seasonCode, phaseCode: seasonStatsAdvanced.phaseCode, data: advancedFields })
+        .from(seasonStatsAdvanced)
+        .where(scopeOf(seasonStatsAdvanced))
+        .orderBy(asc(seasonStatsAdvanced.entryOrdinal)),
+    ),
+    catalogRead(() =>
+      db.select({ seasonCode: seasonStatsScoring.seasonCode, phaseCode: seasonStatsScoring.phaseCode, data: scoringFields })
+        .from(seasonStatsScoring)
+        .where(scopeOf(seasonStatsScoring))
+        .orderBy(asc(seasonStatsScoring.entryOrdinal)),
+    ),
+    catalogRead(() =>
+      db.select({ seasonCode: seasonStatsMisc.seasonCode, phaseCode: seasonStatsMisc.phaseCode, data: miscFields })
+        .from(seasonStatsMisc)
+        .where(scopeOf(seasonStatsMisc))
+        .orderBy(asc(seasonStatsMisc.entryOrdinal)),
+    ),
+  ]);
+
+  const indexFirst = <T>(rows: Array<{ seasonCode: string; phaseCode: string; data: T }>) => {
+    const map = new Map<string, T>();
+    for (const row of rows) {
+      const key = `${row.seasonCode}:${row.phaseCode}`;
+      if (!map.has(key)) map.set(key, row.data);
+    }
+    return map;
+  };
+  const advMap = indexFirst(advRows);
+  const scoreMap = indexFirst(scoreRows);
+  const miscMap = indexFirst(miscRows);
+
+  for (const { seasonCode, phaseCode, ...entry } of tradRows) {
+    if (phaseCode !== "RS" && phaseCode !== "all") continue;
+    let bucket = bySeason.get(seasonCode);
+    if (!bucket) {
+      bucket = { RS: null, all: null };
+      bySeason.set(seasonCode, bucket);
+    }
+    if (bucket[phaseCode] === null) {
+      const key = `${seasonCode}:${phaseCode}`;
+      bucket[phaseCode] = {
+        ...entry,
+        advanced: advMap.get(key) ?? null,
+        scoring: scoreMap.get(key) ?? null,
+        misc: miscMap.get(key) ?? null,
+      };
+    }
+  }
+  return bySeason;
+}
+
 // The season totals a record can rank: every one is a key of SORTABLE_FIELDS.
 export type RecordMetric =
   | "pointsScored"

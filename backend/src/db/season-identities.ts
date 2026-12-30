@@ -503,6 +503,167 @@ export async function getTeamCoaches(seasonCode: string, clubCode: string): Prom
     .sort((a, b) => Number(b.roleCode === HEAD_COACH_ROLE_CODE) - Number(a.roleCode === HEAD_COACH_ROLE_CODE));
 }
 
+const getAllSeasonClubTvCodes = remembered(async function getAllSeasonClubTvCodes(): Promise<Map<string, ClubTvCodes>> {
+  const [clubRows, standingRows] = await Promise.all([
+    catalogRead(() =>
+      db.select({ seasonCode: clubs.seasonCode, clubCode: clubs.clubCode, abbreviatedName: clubs.abbreviatedName })
+        .from(clubs)
+        .where(eq(clubs.competitionCode, COMPETITION_CODE)),
+    ),
+    catalogRead(() =>
+      db.selectDistinctOn([standings.seasonCode, standings.clubCode], {
+        seasonCode: standings.seasonCode,
+        clubCode: standings.clubCode,
+        tvCode: standings.clubTvCode,
+      })
+        .from(standings)
+        .where(and(
+          eq(standings.competitionCode, COMPETITION_CODE),
+          sql`btrim(${standings.clubTvCode}) <> ''`,
+        ))
+        .orderBy(standings.seasonCode, standings.clubCode, sql`(${standings.phaseCode} = 'RS') desc`, desc(standings.roundNumber)),
+    ),
+  ]);
+  const fromStandings = new Map<string, Map<string, string>>();
+  for (const row of standingRows) {
+    if (!row.tvCode) continue;
+    let map = fromStandings.get(row.seasonCode);
+    if (!map) {
+      map = new Map();
+      fromStandings.set(row.seasonCode, map);
+    }
+    map.set(row.clubCode, row.tvCode.trim());
+  }
+  const result = new Map<string, ClubTvCodes>();
+  const ensure = (seasonCode: string) => {
+    let map = result.get(seasonCode);
+    if (!map) {
+      map = new Map();
+      result.set(seasonCode, map);
+    }
+    return map;
+  };
+  for (const club of clubRows) {
+    ensure(club.seasonCode).set(
+      club.clubCode,
+      fromStandings.get(club.seasonCode)?.get(club.clubCode) ?? (club.abbreviatedName?.trim() || club.clubCode),
+    );
+  }
+  for (const [seasonCode, map] of fromStandings) {
+    const codes = ensure(seasonCode);
+    for (const [clubCode, tvCode] of map) codes.set(clubCode, tvCode);
+  }
+  return result;
+}, 1);
+
+// Club TV codes across multiple seasons, cached across career lookups (reusing single-season cache when only one is requested).
+export async function getClubTvCodesForSeasons(seasonCodes: string[]): Promise<Map<string, ClubTvCodes>> {
+  const unique = [...new Set(seasonCodes)];
+  const result = new Map<string, ClubTvCodes>();
+  if (unique.length === 0) return result;
+  if (unique.length === 1) {
+    result.set(unique[0], await getClubTvCodes(unique[0]));
+    return result;
+  }
+  const all = await getAllSeasonClubTvCodes();
+  for (const code of unique) result.set(code, all.get(code) ?? new Map());
+  return result;
+}
+
+// One player's profile, registrations, and stats-position metadata across all given seasons in three parallel queries.
+export async function getPlayerCareerIdentities(
+  seasonCodes: string[],
+  personKey: string,
+  codesPromise: Promise<Map<string, ClubTvCodes>>,
+): Promise<Map<string, { player: PlayerListEntry; registrations: PlayerRegistration[]; statsPositionName: string | null }>> {
+  const result = new Map<string, { player: PlayerListEntry; registrations: PlayerRegistration[]; statsPositionName: string | null }>();
+  if (seasonCodes.length === 0) return result;
+
+  const [peopleRows, regRows, imageRows, codesBySeason] = await Promise.all([
+    catalogRead(() =>
+      db.select({ seasonCode: people.seasonCode, ...playerFields })
+        .from(people)
+        .where(and(
+          eq(people.competitionCode, COMPETITION_CODE),
+          inArray(people.seasonCode, seasonCodes),
+          eq(people.personKey, personKey),
+          or(eq(people.isReferee, false), isNull(people.isReferee)),
+        )),
+    ),
+    catalogRead(() =>
+      db.select({ seasonCode: registrations.seasonCode, registration: registrationFields, team: teamFields })
+        .from(registrations)
+        .leftJoin(clubs, and(
+          eq(clubs.competitionCode, registrations.competitionCode),
+          eq(clubs.seasonCode, registrations.seasonCode),
+          eq(clubs.clubCode, registrations.clubCode),
+        ))
+        .where(and(
+          eq(registrations.competitionCode, COMPETITION_CODE),
+          inArray(registrations.seasonCode, seasonCodes),
+          eq(registrations.personKey, personKey),
+          eq(registrations.roleCode, PLAYER_ROLE_CODE),
+        ))
+        .orderBy(asc(registrations.seasonCode), asc(registrations.sortOrder), asc(registrations.registrationKey)),
+    ),
+    catalogRead(() =>
+      db.selectDistinct({
+        seasonCode: seasonStatsTraditional.seasonCode,
+        imageUrl: seasonStatsTraditional.playerImageUrl,
+      })
+        .from(seasonStatsTraditional)
+        .where(and(
+          eq(seasonStatsTraditional.competitionCode, COMPETITION_CODE),
+          inArray(seasonStatsTraditional.seasonCode, seasonCodes),
+          eq(seasonStatsTraditional.personKey, personKey),
+          sql`${seasonStatsTraditional.playerImageUrl} is not null`,
+        )),
+    ),
+    codesPromise,
+  ]);
+
+  const regsBySeason = new Map<string, typeof regRows>();
+  for (const row of regRows) {
+    const list = regsBySeason.get(row.seasonCode);
+    if (list) list.push(row);
+    else regsBySeason.set(row.seasonCode, [row]);
+  }
+  const imageBySeason = new Map<string, string>();
+  for (const row of imageRows) {
+    if (row.imageUrl && !imageBySeason.has(row.seasonCode)) imageBySeason.set(row.seasonCode, row.imageUrl);
+  }
+  const activeRank = (value: boolean | null) => (value === true ? 2 : value === false ? 1 : 0);
+
+  for (const { seasonCode, ...person } of peopleRows) {
+    const seasonRegs = regsBySeason.get(seasonCode);
+    if (!seasonRegs || seasonRegs.length === 0) continue;
+    const codes = codesBySeason.get(seasonCode) ?? new Map();
+    const current = seasonRegs.find((row) => row.registration.active === true) ?? seasonRegs[0];
+    // Matches getSeasonStats's `order by active desc nulls last, sort_order, registration_key`.
+    const statsPrimary = [...seasonRegs].sort((a, b) => activeRank(b.registration.active) - activeRank(a.registration.active))[0];
+    const player: PlayerListEntry = {
+      ...person,
+      imageUrl: imageBySeason.get(seasonCode) ?? null,
+      clubCode: current.registration.clubCode ?? null,
+      clubName: current.team?.name ?? null,
+      crestUrl: current.team?.crestUrl ?? null,
+      clubTvCode: tvCodeOf(codes, current.registration.clubCode ?? null),
+      dorsal: current.registration.dorsal ?? null,
+      positionName: current.registration.positionName ?? null,
+    };
+    const seasonRegistrations: PlayerRegistration[] = seasonRegs.map((row) => ({
+      ...row.registration,
+      team: row.team ? withTvCode(row.team, codes) : null,
+    }));
+    result.set(seasonCode, {
+      player,
+      registrations: seasonRegistrations,
+      statsPositionName: statsPrimary?.registration.positionName ?? null,
+    });
+  }
+  return result;
+}
+
 export async function getPlayerRegistrations(
   seasonCode: string,
   personKey: string,

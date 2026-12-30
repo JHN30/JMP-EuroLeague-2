@@ -11,7 +11,9 @@ import {
 } from "../db/season-catalog";
 import {
   getClubDetails,
+  getClubTvCodesForSeasons,
   getPlayer,
+  getPlayerCareerIdentities,
   getPlayerRegistrations,
   getPlayerImages,
   getPlayerSeasonCodes,
@@ -24,7 +26,7 @@ import {
   getTeams,
   getTeamsAcrossSeasons,
 } from "../db/season-identities";
-import { getBoxScore, getGame, getGameOfficials, getGames, getGameVenue, getHeadToHeadGames, getLeagueTeamStats, getPhaseResults, getPlayByPlay, getPlayerGameLog, getPlayerShots, getPositionShots, getPostseasonSeries, getShots, getTeamGames, getTeamShots, getTeamStatsSummary } from "../db/season-games";
+import { getBoxScore, getGame, getGameOfficials, getGames, getGameVenue, getHeadToHeadGames, getLeagueTeamStats, getPhaseResults, getPlayByPlay, getPlayerCareerGameLogs, getPlayerGameLog, getPlayerShots, getPositionShots, getPostseasonSeries, getShots, getTeamGames, getTeamShots, getTeamStatsSummary } from "../db/season-games";
 import { getSeasonFormat } from "../db/season-format";
 import { seasonScopes, seasonStageCodes } from "../db/season-format-registry";
 import { getLatestStandingsRound, getStandings, getStandingsRace, getStandingsSummary } from "../db/season-standings";
@@ -47,7 +49,7 @@ import {
   getUsageLeaders,
   getPlayerClubs,
   getPlayerGames,
-  getPlayerLastAdvancedRound,
+  getPlayerCareerLastAdvancedRounds,
   getPlayerOnOff,
   getPlayerRapm,
   getPlayerRoundRatings,
@@ -69,7 +71,7 @@ import {
 import { getFormHighlights, getPlayerForm } from "../db/season-form";
 import { remembered } from "../db/remembered";
 import { DEFAULT_METRIC, findRecordMetric, getRecordBook, getRecordRows, getSeasonHighs, MIN_SEASON_GAMES as RECORD_MIN_GAMES, perGameAvailable, RECORD_KINDS, RECORD_PERS, recordFormat } from "../db/season-records";
-import { getSeasonStats, SORTABLE_STATS_FIELDS, type SortableStatsField, type StatsFilters } from "../db/season-stats";
+import { getPlayerCareerSeasonStats, getSeasonStats, SORTABLE_STATS_FIELDS, type SortableStatsField, type StatsFilters } from "../db/season-stats";
 
 // Case-sensitive and strict, so `/E2025/SHOTS` or a trailing slash is a 404 rather than another spelling of a cached address.
 export const seasonRouter = Router({ caseSensitive: true, strict: true });
@@ -1266,45 +1268,40 @@ async function careerSeasonCodes(req: Request, res: Response): Promise<{ personK
   return { personKey, seasonCodes: loaded.map((season) => season.seasonCode).filter((code) => playerSeasons.has(code)) };
 }
 
-// The career routes read each season with a handful of queries. Two seasons at a time keeps a long career (up to 27
-// seasons) from starting every query at once and queueing every other request behind them on the connection pool.
-const CAREER_SEASONS_AT_ONCE = 2;
-
-async function forEachSeasonInTurn<T>(seasonCodes: string[], read: (seasonCode: string) => Promise<T>): Promise<T[]> {
-  const results: T[] = [];
-  for (let start = 0; start < seasonCodes.length; start += CAREER_SEASONS_AT_ONCE) {
-    results.push(...await Promise.all(seasonCodes.slice(start, start + CAREER_SEASONS_AT_ONCE).map(read)));
-  }
-  return results;
-}
-
 // The player's Season by season tab in one answer: a card for every loaded season the player is in, oldest first,
 // whichever season is in the address. Each card holds what the tab used to fetch per season: the player, his
 // registrations, his per-game season statistics for the regular season and for every phase, and his game log.
 seasonRouter.get("/:seasonCode/players/:personKey/career", allowQuery(), async (req, res) => {
   const career = await careerSeasonCodes(req, res);
   if (!career) return;
-  const { personKey } = career;
-  const cards = await forEachSeasonInTurn(
-    career.seasonCodes, async (seasonCode) => {
-      const [player, registrations, regularStats, allStats, gameLog] = await Promise.all([
-        getPlayer(seasonCode, personKey),
-        getPlayerRegistrations(seasonCode, personKey),
-        getSeasonStats(seasonCode, "RS", "perGame", 50, 0, personKey),
-        getSeasonStats(seasonCode, "all", "perGame", 50, 0, personKey),
-        getPlayerGameLog(seasonCode, personKey, CAREER_GAMES_LIMIT, 0),
-      ]);
-      if (!player) return null;
-      return {
-        seasonCode,
-        player,
-        registrations,
-        entries: { RS: regularStats.items[0] ?? null, all: allStats.items[0] ?? null },
-        games: gameLog.items,
-      };
-    },
-  );
-  const seasons = cards.filter((card) => card !== null);
+  const { personKey, seasonCodes } = career;
+  if (seasonCodes.length === 0) {
+    sendError(res, 404, "PLAYER_NOT_FOUND", "Player not found");
+    return;
+  }
+  const codesPromise = getClubTvCodesForSeasons(seasonCodes);
+  const [identities, statsBySeason, gamesBySeason] = await Promise.all([
+    getPlayerCareerIdentities(seasonCodes, personKey, codesPromise),
+    getPlayerCareerSeasonStats(seasonCodes, personKey),
+    getPlayerCareerGameLogs(seasonCodes, personKey, CAREER_GAMES_LIMIT, codesPromise),
+  ]);
+  const seasons = seasonCodes.flatMap((seasonCode) => {
+    const identity = identities.get(seasonCode);
+    if (!identity) return [];
+    const stats = statsBySeason.get(seasonCode);
+    const withPosition = <T extends Record<string, unknown>>(entry: T | null) =>
+      entry ? { ...entry, positionName: identity.statsPositionName } : null;
+    return [{
+      seasonCode,
+      player: identity.player,
+      registrations: identity.registrations,
+      entries: {
+        RS: withPosition(stats?.RS ?? null),
+        all: withPosition(stats?.all ?? null),
+      },
+      games: gamesBySeason.get(seasonCode) ?? [],
+    }];
+  });
   if (seasons.length === 0) {
     sendError(res, 404, "PLAYER_NOT_FOUND", "Player not found");
     return;
@@ -1323,13 +1320,11 @@ seasonRouter.get("/:seasonCode/players/:personKey/career/advanced", allowQuery()
     sendError(res, 404, "PLAYER_NOT_FOUND", "Player not found");
     return;
   }
-  const seasons = await forEachSeasonInTurn(career.seasonCodes, async (seasonCode) => {
-    const [regular, all] = await Promise.all([
-      getPlayerLastAdvancedRound(seasonCode, "RS", personKey),
-      getPlayerLastAdvancedRound(seasonCode, "all", personKey),
-    ]);
-    return { seasonCode, advanced: { RS: regular, all } };
-  });
+  const bySeason = await getPlayerCareerLastAdvancedRounds(career.seasonCodes, personKey);
+  const seasons = career.seasonCodes.map((seasonCode) => ({
+    seasonCode,
+    advanced: bySeason.get(seasonCode) ?? { RS: null, all: null },
+  }));
   res.json({ seasons });
 });
 

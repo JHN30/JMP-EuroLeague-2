@@ -79,42 +79,58 @@ export async function getPlayerForm(seasonCode: string, phaseCode: string | unde
   );
   const join = (parts: SQL[]) => parts.reduce((acc, part, index) => (index === 0 ? part : sql`${acc}, ${part}`));
 
-  const result = await catalogRead(() =>
-    db.execute(sql`
-      with played as (
-        select p.person_key, p.club_code, p.person_name, g.round_number, p.seconds_played,
-               p.points, p.total_rebounds, p.assists, p.steals, p.blocks, p.pir,
-               row_number() over (partition by p.person_key order by g.scheduled_at desc, p.game_code desc) as rn,
-               max(g.round_number) over () as last_round
-        from app_game_player_stats p
-        join app_games g
-          on g.competition_code = p.competition_code and g.season_code = p.season_code and g.game_code = p.game_code
-        where p.competition_code = ${COMPETITION_CODE} and p.season_code = ${seasonCode}
-          and ${phaseFilter} and p.seconds_played > 0
-      ),
-      pool as (
-        select person_key, player_image_url, club_image_url, club_name from app_season_player_stats_traditional
-        where competition_code = ${COMPETITION_CODE} and season_code = ${seasonCode} and ${poolPhase}
-          and mode = 'perGame' and qualified
-      ),
-      agg as (
-        select played.person_key,
-               (array_agg(club_code order by rn))[1] as club_code,
-               (array_agg(person_name order by rn))[1] as player_name,
-               max(pool.player_image_url) as player_image_url, max(pool.club_image_url) as club_image_url, max(pool.club_name) as club_name,
-               count(*) as games,
-               count(*) filter (where rn <= ${recentGames}) as recent_games,
-               count(*) filter (where round_number < last_round) as prev_games,
-               max(last_round) as last_round,
-               ${join(aggregates)}
-        from played join pool on pool.person_key = played.person_key
-        group by played.person_key
-      )
-      select *, ${join(ranks)} from agg
-    `),
-  );
+  // Listed by season points, then person key, so the highlights always take the same player when recent averages tie.
+  // The latest round is the last one anybody played in, qualified or not, so it is found apart from the qualified players' games.
+  const [result, codes] = await Promise.all([
+    catalogRead(() =>
+      db.execute(sql`
+        with latest as materialized (
+          select max(g.round_number) as last_round
+          from app_games g
+          where g.competition_code = ${COMPETITION_CODE} and g.season_code = ${seasonCode} and ${phaseFilter}
+            and exists (
+              select 1 from app_game_player_stats p
+              where p.competition_code = g.competition_code and p.season_code = g.season_code and p.game_code = g.game_code
+                and p.seconds_played > 0
+            )
+        ),
+        pool as (
+          select person_key, player_image_url, club_image_url, club_name from app_season_player_stats_traditional
+          where competition_code = ${COMPETITION_CODE} and season_code = ${seasonCode} and ${poolPhase}
+            and mode = 'perGame' and qualified
+        ),
+        played as (
+          select p.person_key, p.club_code, p.person_name, g.round_number,
+                 p.points, p.total_rebounds, p.assists, p.steals, p.blocks, p.pir,
+                 pool.player_image_url, pool.club_image_url, pool.club_name,
+                 row_number() over (partition by p.person_key order by g.scheduled_at desc, p.game_code desc) as rn
+          from app_game_player_stats p
+          join app_games g
+            on g.competition_code = p.competition_code and g.season_code = p.season_code and g.game_code = p.game_code
+          join pool on pool.person_key = p.person_key
+          where p.competition_code = ${COMPETITION_CODE} and p.season_code = ${seasonCode}
+            and ${phaseFilter} and p.seconds_played > 0
+        ),
+        agg as (
+          select person_key,
+                 (array_agg(club_code order by rn))[1] as club_code,
+                 (array_agg(person_name order by rn))[1] as player_name,
+                 max(player_image_url) as player_image_url, max(club_image_url) as club_image_url, max(club_name) as club_name,
+                 count(*) as games,
+                 count(*) filter (where rn <= ${recentGames}) as recent_games,
+                 count(*) filter (where round_number < last_round) as prev_games,
+                 max(last_round) as last_round,
+                 ${join(aggregates)}
+          from played cross join latest
+          group by person_key
+        )
+        select *, ${join(ranks)} from agg
+        order by s_pts desc nulls last, person_key
+      `),
+    ),
+    getClubTvCodes(seasonCode),
+  ]);
 
-  const codes = await getClubTvCodes(seasonCode);
   const rows = result.rows as Row[];
   const lastRound = rows.length > 0 ? num(rows[0].last_round) : null;
   const players: PlayerForm[] = rows.map((row) => {

@@ -2,6 +2,7 @@ import { and, asc, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { db } from "./client";
 import { catalogRead, SUPPORTED_SEASONS } from "./season-catalog";
 import {
+  registrations,
   seasonStatsAdvanced,
   seasonStatsMisc,
   seasonStatsScoring,
@@ -249,6 +250,60 @@ const SORTABLE_FIELDS = {
 export const SORTABLE_STATS_FIELDS = Object.keys(SORTABLE_FIELDS);
 export type SortableStatsField = keyof typeof SORTABLE_FIELDS;
 
+// Each player's position in a season, one row per player: the one on their current registration (the active one, else the
+// first by sort order). Read once for the whole league, or for one player with `personKey`.
+function currentPositions(seasonCode: string, personKey?: string) {
+  return db.selectDistinctOn([registrations.personKey], {
+    personKey: registrations.personKey,
+    positionName: registrations.positionName,
+  })
+    .from(registrations)
+    .where(and(
+      eq(registrations.competitionCode, COMPETITION_CODE),
+      eq(registrations.seasonCode, seasonCode),
+      eq(registrations.roleCode, "J"),
+      personKey === undefined ? undefined : eq(registrations.personKey, personKey),
+    ))
+    .orderBy(
+      asc(registrations.personKey),
+      sql`${registrations.active} DESC NULLS LAST`,
+      asc(registrations.sortOrder),
+      asc(registrations.registrationKey),
+    )
+    .as("positions");
+}
+
+// The columns of a StatsEntry, for a query that joins the four stats tables and the players' positions.
+function entryFields(positions: ReturnType<typeof currentPositions>) {
+  return {
+    personKey: seasonStatsTraditional.personKey,
+    clubCode: seasonStatsTraditional.clubCode,
+    playerName: seasonStatsTraditional.playerName,
+    playerAge: seasonStatsTraditional.playerAge,
+    playerImageUrl: seasonStatsTraditional.playerImageUrl,
+    positionName: positions.positionName,
+    isCalculated: seasonStatsTraditional.isCalculated,
+    minGames: seasonStatsTraditional.minGames,
+    qualified: seasonStatsTraditional.qualified,
+    clubName: seasonStatsTraditional.clubName,
+    clubTvCodes: seasonStatsTraditional.clubTvCodes,
+    clubImageUrl: seasonStatsTraditional.clubImageUrl,
+    traditional: traditionalFields,
+    advanced: advancedFields,
+    scoring: scoringFields,
+    misc: miscFields,
+  };
+}
+
+function leagueScope(seasonCode: string, phaseCode: string, mode: string) {
+  return and(
+    eq(seasonStatsTraditional.competitionCode, COMPETITION_CODE),
+    eq(seasonStatsTraditional.seasonCode, seasonCode),
+    eq(seasonStatsTraditional.phaseCode, phaseCode),
+    eq(seasonStatsTraditional.mode, mode),
+  );
+}
+
 // Which players a leaderboard keeps. `qualified` keeps the players who meet the season and phase minimum of games;
 // `minGames` keeps players with at least that many games instead (it wins when both are given). `clubCode` keeps one
 // club's players, including a traded player whose row names several clubs ("OLY;PAR").
@@ -265,12 +320,7 @@ export async function getSeasonStats(
   order: "asc" | "desc" = "asc",
   filters: StatsFilters = {},
 ): Promise<Page<StatsEntry>> {
-  const conditions = [
-    eq(seasonStatsTraditional.competitionCode, COMPETITION_CODE),
-    eq(seasonStatsTraditional.seasonCode, seasonCode),
-    eq(seasonStatsTraditional.phaseCode, phaseCode),
-    eq(seasonStatsTraditional.mode, mode),
-  ];
+  const conditions = [leagueScope(seasonCode, phaseCode, mode)];
   if (personKey !== undefined) conditions.push(eq(seasonStatsTraditional.personKey, personKey));
   if (filters.clubCode !== undefined) {
     conditions.push(sql`${filters.clubCode} = ANY(string_to_array(${seasonStatsTraditional.clubCode}, ';'))`);
@@ -289,46 +339,72 @@ export async function getSeasonStats(
       ]
     : [asc(seasonStatsTraditional.entryOrdinal), asc(seasonStatsTraditional.personKey)];
 
-  const [rows, countRows] = await Promise.all([
+  const positions = currentPositions(seasonCode, personKey);
+  const countAll = () => catalogRead(async () => {
+    const [row] = await db.select({ count: sql<number>`count(*)::int` })
+      .from(seasonStatsTraditional)
+      .where(and(...conditions));
+    return row?.count ?? 0;
+  });
+  // A first page that holds every row is its own total, so only an offset or a cut-off page needs the count.
+  const [rows, offsetTotal] = await Promise.all([
     catalogRead(() =>
-      db.select({
-        personKey: seasonStatsTraditional.personKey,
-        clubCode: seasonStatsTraditional.clubCode,
-        playerName: seasonStatsTraditional.playerName,
-        playerAge: seasonStatsTraditional.playerAge,
-        playerImageUrl: seasonStatsTraditional.playerImageUrl,
-        // The position on the player's current registration (the active one, else the first by sort order).
-        positionName: sql<string | null>`(select r.position_name from app_registrations r
-          where r.competition_code = ${seasonStatsTraditional.competitionCode} and r.season_code = ${seasonStatsTraditional.seasonCode}
-            and r.person_key = ${seasonStatsTraditional.personKey} and r.role_code = 'J'
-          order by r.active desc nulls last, r.sort_order, r.registration_key limit 1)`,
-        isCalculated: seasonStatsTraditional.isCalculated,
-        minGames: seasonStatsTraditional.minGames,
-        qualified: seasonStatsTraditional.qualified,
-        clubName: seasonStatsTraditional.clubName,
-        clubTvCodes: seasonStatsTraditional.clubTvCodes,
-        clubImageUrl: seasonStatsTraditional.clubImageUrl,
-        traditional: traditionalFields,
-        advanced: advancedFields,
-        scoring: scoringFields,
-        misc: miscFields,
-      })
+      db.select(entryFields(positions))
         .from(seasonStatsTraditional)
         .leftJoin(seasonStatsAdvanced, joinOn(seasonStatsAdvanced))
         .leftJoin(seasonStatsScoring, joinOn(seasonStatsScoring))
         .leftJoin(seasonStatsMisc, joinOn(seasonStatsMisc))
+        .leftJoin(positions, eq(positions.personKey, seasonStatsTraditional.personKey))
         .where(and(...conditions))
         .orderBy(...orderBy)
         .limit(limit + 1)
         .offset(offset),
     ),
-    catalogRead(() =>
-      db.select({ count: sql<number>`count(*)::int` })
-        .from(seasonStatsTraditional)
-        .where(and(...conditions)),
-    ),
+    offset > 0 ? countAll() : null,
   ]);
-  return { items: rows.slice(0, limit), hasMore: rows.length > limit, total: countRows[0]?.count ?? 0 };
+  const hasMore = rows.length > limit;
+  const total = offsetTotal ?? (hasMore ? await countAll() : rows.length);
+  return { items: rows.slice(0, limit), hasMore, total };
+}
+
+// The qualified leader of each stat, in one statement: the first row `getSeasonStats` gives for it with `qualified`, highest
+// first (nulls last, then entry order, so a stat nobody has still names the first player). Null when nobody qualifies.
+export async function getSeasonStatsLeaders(
+  seasonCode: string,
+  phaseCode: string,
+  mode: string,
+  stats: SortableStatsField[],
+): Promise<Map<SortableStatsField, StatsEntry | null>> {
+  // One pass over the qualified players picks every leader's entry, and only those rows are then read in full.
+  const names = stats.map((stat) => sql`${stat}`);
+  const winners = stats.map((stat) =>
+    sql`(array_agg(${seasonStatsTraditional.entryOrdinal} order by ${SORTABLE_FIELDS[stat]} desc nulls last, ${seasonStatsTraditional.entryOrdinal}))[1]`);
+  const leaders = db.select({
+    stat: sql<SortableStatsField>`unnest(array[${sql.join(names, sql`, `)}]::text[])`.as("stat"),
+    entryOrdinal: sql<number>`unnest(array[${sql.join(winners, sql`, `)}])`.as("leader_ordinal"),
+  })
+    .from(seasonStatsTraditional)
+    .leftJoin(seasonStatsAdvanced, joinOn(seasonStatsAdvanced))
+    .leftJoin(seasonStatsScoring, joinOn(seasonStatsScoring))
+    .leftJoin(seasonStatsMisc, joinOn(seasonStatsMisc))
+    .where(and(leagueScope(seasonCode, phaseCode, mode), eq(seasonStatsTraditional.qualified, true)))
+    .as("leaders");
+  const positions = currentPositions(seasonCode);
+
+  const rows = await catalogRead(() =>
+    db.select({ stat: leaders.stat, ...entryFields(positions) })
+      .from(leaders)
+      .innerJoin(seasonStatsTraditional, and(
+        leagueScope(seasonCode, phaseCode, mode),
+        eq(seasonStatsTraditional.entryOrdinal, leaders.entryOrdinal),
+      ))
+      .leftJoin(seasonStatsAdvanced, joinOn(seasonStatsAdvanced))
+      .leftJoin(seasonStatsScoring, joinOn(seasonStatsScoring))
+      .leftJoin(seasonStatsMisc, joinOn(seasonStatsMisc))
+      .leftJoin(positions, eq(positions.personKey, seasonStatsTraditional.personKey)),
+  );
+  const byStat = new Map(rows.map(({ stat, ...entry }) => [stat, entry]));
+  return new Map(stats.map((stat) => [stat, byStat.get(stat) ?? null]));
 }
 
 // One player's per-game RS and `all` season stats across all given seasons (reusing caller-loaded positions).

@@ -72,7 +72,7 @@ import {
 import { getFormHighlights, getPlayerForm } from "../db/season-form";
 import { remembered } from "../db/remembered";
 import { DEFAULT_METRIC, findRecordMetric, getRecordBook, getRecordRows, getSeasonHighs, MIN_SEASON_GAMES as RECORD_MIN_GAMES, perGameAvailable, RECORD_KINDS, RECORD_PERS, recordFormat } from "../db/season-records";
-import { getPlayerCareerSeasonStats, getSeasonStats, SORTABLE_STATS_FIELDS, type SortableStatsField, type StatsFilters } from "../db/season-stats";
+import { getPlayerCareerSeasonStats, getSeasonStats, getSeasonStatsLeaders, SORTABLE_STATS_FIELDS, type SortableStatsField, type StatsFilters } from "../db/season-stats";
 
 // Case-sensitive and strict, so `/E2025/SHOTS` or a trailing slash is a 404 rather than another spelling of a cached address.
 export const seasonRouter = Router({ caseSensitive: true, strict: true });
@@ -810,9 +810,8 @@ seasonRouter.get("/:seasonCode/season-stats/leaders", allowQuery("mode", "phase"
     sendError(res, 400, "INVALID_QUERY", "Invalid stats");
     return;
   }
-  const leaders = await Promise.all(stats.map((stat) =>
-    getSeasonStats(season.seasonCode, phase, mode, 1, 0, undefined, stat as SortableStatsField, "desc", { qualified: true })));
-  res.json({ phase, mode, leaders: Object.fromEntries(stats.map((stat, index) => [stat, leaders[index].items[0] ?? null])) });
+  const leaders = await getSeasonStatsLeaders(season.seasonCode, phase, mode, stats as SortableStatsField[]);
+  res.json({ phase, mode, leaders: Object.fromEntries(leaders) });
 });
 
 // The records: one route per kind, each ranking one metric of the catalogue over the loaded seasons (see db/season-records.ts).

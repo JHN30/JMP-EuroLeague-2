@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { HEIGHT } from "./support/layout";
 import { veteranPlayer } from "./support/player";
+import { SHOT_ZONES, shotZone } from "../src/lib/shotZones.js";
 
 // The player page's Games and Shooting tabs. The player is live; the game log (and the shot charts) are built from one of the player's real games so
 // that each case has the shape it needs.
@@ -197,8 +198,9 @@ test("the Games tab with a few games: no Phase strip, a dash without attempts, n
 
 // ---- The Shooting tab ----
 
-// The Shooting tab sets the player's shots (one request) against one other player of his position, picked from the
-// position's shots (one request of compact rows, with the shooters' names, clubs and games).
+// The Shooting tab sets the player's shots against one other player of his position. It picks him from the position's shot
+// counts, then loads his shots only. The whole position's shots (compact rows) are loaded when that is chosen.
+const SUMMARY_URL = (url) => /\/api\/seasons\/[^/]+\/shots\/summary$/.test(url.pathname);
 const PLAYER_SHOTS_URL = (url) => /\/api\/seasons\/[^/]+\/players\/[^/]+\/shots$/.test(url.pathname);
 const POSITION_SHOTS_URL = (url) => /\/api\/seasons\/[^/]+\/shots$/.test(url.pathname);
 const PLAYER_URL = (url) => /\/api\/seasons\/[^/]+\/players\/[^/]+$/.test(url.pathname);
@@ -238,38 +240,62 @@ function shotsFor(personCode, { located = true } = {}) {
   return { shots: rows };
 }
 
-// The position's compact rows [coordX, coordY, actionCode, minute, flags, personCode] and its shooters:
-// - one of his own, left out of the other side;
+// The position's shooters, each with his attempts [coordX, coordY, actionCode, minute]:
+// - the player himself, one attempt, left out of the other side;
 // - P2 ("Pat Two", 2 games): his spots in three quarters, 2PT 6-12 and 3PT 6-9, 6 paint points. His profile, so the
 //   suggested one;
 // - P3 ("Sam Three", 4 games): 15 missed threes from one spot, so fewer attempts than P2.
-function positionShotsFor(personCode) {
-  const rows = [[0, 50, "2FGM", 3, 0, personCode]];
-  for (const minute of [3, 15, 25]) {
-    for (const [x, y, action] of SPOTS) rows.push([x, y, action, minute, 0, "P2"]);
-  }
-  for (let index = 0; index < 15; index += 1) rows.push([-500, 480, "3FGA", 15, 0, "P3"]);
-  return {
-    players: [
-      { personCode, name: "One, Al", club: "AAA", games: 3 },
-      { personCode: "P2", name: "Two, Pat", club: "BBB", games: 2 },
-      { personCode: "P3", name: "Three, Sam", club: "CCC", games: 4 },
-    ],
-    shots: rows,
-  };
+const FIELD = (personCode) => [
+  { personCode, name: "One, Al", club: "AAA", games: 3, attempts: [[0, 50, "2FGM", 3]] },
+  { personCode: "P2", name: "Two, Pat", club: "BBB", games: 2, attempts: [3, 15, 25].flatMap((minute) => SPOTS.map((spot) => [...spot, minute])) },
+  { personCode: "P3", name: "Three, Sam", club: "CCC", games: 4, attempts: Array.from({ length: 15 }, () => [-500, 480, "3FGA", 15]) },
+];
+
+const summaryOf = (field) => ({
+  players: field.map(({ attempts, ...shooter }) => {
+    const zones = SHOT_ZONES.map(() => 0);
+    for (const [coordX, coordY, actionCode] of attempts) zones[SHOT_ZONES.indexOf(shotZone({ coordX, coordY, actionCode }))] += 1;
+    return { ...shooter, attempts: attempts.length, zones };
+  }),
+});
+const poolOf = (field) => ({
+  players: field.map(({ personCode, name, club, games }) => ({ personCode, name, club, games })),
+  shots: field.flatMap(({ personCode, attempts }) => attempts.map(([x, y, action, minute]) => [x, y, action, minute, 0, personCode])),
+});
+const shotsOf = ({ personCode, attempts }) => ({
+  shots: attempts.map(([x, y, action, minute], index) => shot(index + 1, personCode, action, x, y, { minute })),
+});
+
+// Answers the tab's four kinds of request and returns the list of those made: "own", "summary", "pool" or a rival's code.
+// `rivals` replaces the answer to a rival's request with a function of the route.
+async function mockShooting(page, player, { own, field, rivals = {} }) {
+  const requests = [];
+  await page.route(PLAYER_SHOTS_URL, (route) => {
+    const personCode = new URL(route.request().url()).pathname.split("/").at(-2);
+    if (personCode === player.personKey) {
+      requests.push("own");
+      return route.fulfill({ json: own });
+    }
+    requests.push(personCode);
+    const answer = () => route.fulfill({ json: shotsOf(field.find((shooter) => shooter.personCode === personCode)) });
+    return rivals[personCode] ? rivals[personCode](route, answer) : answer();
+  });
+  await page.route(SUMMARY_URL, (route) => {
+    requests.push("summary");
+    return route.fulfill({ json: summaryOf(field) });
+  });
+  await page.route(POSITION_SHOTS_URL, (route) => {
+    requests.push("pool");
+    return route.fulfill({ json: poolOf(field) });
+  });
+  return requests;
 }
 
-const mockShooting = async (page, { own, field }) => {
-  await page.unroute(PLAYER_SHOTS_URL).catch(() => {});
-  await page.unroute(POSITION_SHOTS_URL).catch(() => {});
-  await page.route(PLAYER_SHOTS_URL, (route) => (typeof own === "function" ? own(route) : route.fulfill({ json: own })));
-  await page.route(POSITION_SHOTS_URL, (route) => (typeof field === "function" ? field(route) : route.fulfill({ json: field })));
-};
-
-async function openShooting(page, player, { log, own = shotsFor(player.personKey), field = positionShotsFor(player.personKey) } = {}) {
-  await mockLog(page, log ?? (await logFor(page, player, { count: 3 })));
-  await mockShooting(page, { own, field });
+async function openShooting(page, player, { field = FIELD(player.personKey), rivals } = {}) {
+  await mockLog(page, await logFor(page, player, { count: 3 }));
+  const requests = await mockShooting(page, player, { own: shotsFor(player.personKey), field, rivals });
   await openTab(page, player.href, "Shooting");
+  return requests;
 }
 
 const title = (page, against = /\S/) => page.getByRole("heading", { name: new RegExp(` against ${against.source}`) });
@@ -282,21 +308,23 @@ const figure = (page, side, label) => page.locator(".team-court").nth(side).loca
 test("the Shooting tab is the studio, the player against the closest player of his position", async ({ page }) => {
   test.setTimeout(120_000);
   const player = await veteranPlayer(page);
-  const positionRequests = [];
+  const summaryRequests = [];
   page.on("request", (request) => {
-    if (POSITION_SHOTS_URL(new URL(request.url()))) positionRequests.push(new URL(request.url()));
+    if (SUMMARY_URL(new URL(request.url()))) summaryRequests.push(new URL(request.url()));
   });
-  await openShooting(page, player);
+  const requests = await openShooting(page, player);
 
   // The closest profile is picked first: P2, his shots against P2's, with P2's paint points per game (6 over 2 games).
   await expect(title(page, /Two/)).toBeVisible({ timeout: 60_000 });
-  expect(positionRequests.at(-1).searchParams.get("phase")).toBeTruthy();
+  expect(summaryRequests.at(-1).searchParams.get("phase")).toBeTruthy();
   await expect(picker(page)).toHaveValue("Pat Two");
   await expect(figure(page, 0, "2PT")).toContainText("50.0%10-20");
   await expect(figure(page, 0, "3PT")).toContainText("66.7%10-15");
   await expect(figure(page, 1, "2PT")).toContainText("50.0%6-12");
   await expect(figure(page, 1, "3PT")).toContainText("66.7%6-9");
   await expect(figure(page, 1, "Paint pts/game")).toContainText("3.0");
+  // Only the two players' shots are loaded, not the position's.
+  expect([...requests].sort()).toEqual(["P2", "own", "summary"]);
   // The shots come without free throws, so there is no figure for them.
   await expect(figure(page, 0, "FT")).toHaveCount(0);
   await expect(page.getByText(/per game: \S+ 3 games, Two 2 games\./)).toBeVisible();
@@ -316,13 +344,19 @@ test("the Shooting tab is the studio, the player against the closest player of h
   await expect(picker(page)).toHaveValue("Pat Two");
   await expect(options).toHaveCount(0);
 
-  // Searching narrows the list, and Enter chooses.
+  // Searching narrows the list, and Enter chooses. The view and the period stay as they were.
+  await page.getByRole("tab", { name: "Shot map" }).click();
+  await page.getByRole("group", { name: "Period" }).getByRole("button", { name: "Q2" }).click();
   await picker(page).fill("thr");
   await expect(options).toHaveCount(1);
   await picker(page).press("Enter");
   await expect(title(page, /Three/)).toBeVisible();
   await expect(picker(page)).toHaveValue("Sam Three");
   await expect(figure(page, 1, "3PT")).toContainText("0.0%0-15");
+  await expect(figure(page, 0, "2PT")).toContainText("50.0%2-4");
+  await expect(page.getByRole("tab", { name: "Shot map" })).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("button", { name: "All periods" }).click();
+  expect(requests.slice(3)).toEqual(["P3"]);
 
   // The whole position, pooled, without his own shot.
   await picker(page).click();
@@ -331,6 +365,13 @@ test("the Shooting tab is the studio, the player against the closest player of h
   await expect(figure(page, 1, "3PT")).toContainText("25.0%6-24");
   await expect(page.getByText(/pooled \(2 players\)/)).toBeVisible();
   await expect(page.getByText(/6 player games\./)).toBeVisible();
+  expect(requests.slice(4)).toEqual(["pool"]);
+
+  // Back to a player already loaded: no new request.
+  await picker(page).click();
+  await options.nth(1).click();
+  await expect(figure(page, 1, "3PT")).toContainText("66.7%6-9");
+  expect(requests).toHaveLength(5);
 
   // No player filter and no player table: each side is one player, or a whole position.
   await expect(page.locator("option", { hasText: "All players" })).toHaveCount(0);
@@ -350,11 +391,158 @@ test("a player without a position is set against every player", async ({ page })
   const positions = [];
   page.on("request", (request) => {
     const url = new URL(request.url());
-    if (POSITION_SHOTS_URL(url)) positions.push(url.searchParams.get("position"));
+    if (SUMMARY_URL(url) || POSITION_SHOTS_URL(url)) positions.push(url.searchParams.get("position"));
   });
   await openShooting(page, player);
   await expect(page.getByRole("combobox", { name: "Compare with a player" })).toBeVisible({ timeout: 60_000 });
-  expect(positions.at(-1)).toBeNull();
   await picker(page).click();
   await expect(choices(page).nth(0)).toContainText(/^All players/);
+  await choices(page).nth(0).click();
+  await expect(figure(page, 1, "3PT")).toContainText("25.0%6-24");
+  expect(positions).toEqual([null, null]);
+});
+
+test("a slow or failed comparison leaves the player's court and the picker working", async ({ page }) => {
+  test.setTimeout(120_000);
+  // After veteranPlayer, which sets a desktop width.
+  const player = await veteranPlayer(page);
+  await page.setViewportSize({ width: 390, height: HEIGHT });
+  let releaseP2;
+  const p2Held = new Promise((resolve) => {
+    releaseP2 = resolve;
+  });
+  let p3Fails = true;
+  await openShooting(page, player, {
+    rivals: {
+      P2: async (route, answer) => {
+        await p2Held;
+        await answer();
+      },
+      P3: (route, answer) => (p3Fails ? route.fulfill({ status: 500, json: {} }) : answer()),
+    },
+  });
+
+  expect(await page.evaluate(() => window.innerWidth)).toBe(390);
+  // The suggested player's shots are still on their way: his figures are not zeros, and the player's own are there.
+  await expect(page.getByText("Loading Two's shots")).toBeVisible({ timeout: 60_000 });
+  await expect(figure(page, 0, "2PT")).toContainText("50.0%10-20");
+  await expect(figure(page, 1, "2PT")).toContainText("—Loading");
+  const contexts = page.locator("section", { has: page.getByRole("heading", { name: "Scoring by play context" }) }).last();
+  await expect(contexts.locator("tbody tr").first().locator("td").nth(2)).toHaveText("—");
+
+  // Another player is chosen meanwhile, and his request fails (after the client's own three retries).
+  await picker(page).click();
+  await choices(page).filter({ hasText: "Sam Three" }).click();
+  await expect(page.getByText("Could not load Three's shots.")).toBeVisible({ timeout: 30_000 });
+  await expect(figure(page, 1, "3PT")).toContainText("—Unavailable");
+
+  // The first answer arrives late: it does not show under the second player's name.
+  const late = page.waitForResponse((response) => response.url().includes("/players/P2/shots"));
+  releaseP2();
+  await late;
+  await expect(page.getByText("Could not load Three's shots.")).toBeVisible();
+  await expect(figure(page, 1, "3PT")).toContainText("—Unavailable");
+
+  // Retry loads his, and the first player is still a choice away.
+  p3Fails = false;
+  await page.getByRole("button", { name: "Retry" }).click();
+  await expect(figure(page, 1, "3PT")).toContainText("0.0%0-15");
+  await picker(page).click();
+  await choices(page).filter({ hasText: "Pat Two" }).click();
+  await expect(figure(page, 1, "3PT")).toContainText("66.7%6-9");
+});
+
+test("an overtime only the last rival played stays chosen, visible and possible to undo", async ({ page }) => {
+  test.setTimeout(120_000);
+  const player = await veteranPlayer(page);
+  await page.setViewportSize({ width: 390, height: HEIGHT });
+  const [himself, two, three] = FIELD(player.personKey);
+  // Minute 50 is the second overtime, which neither the player nor P2 played.
+  const overtime = { ...three, attempts: [...three.attempts, [-500, 480, "3FGM", 50]] };
+  let releaseP2;
+  const p2Held = new Promise((resolve) => {
+    releaseP2 = resolve;
+  });
+  await openShooting(page, player, {
+    field: [himself, two, overtime],
+    rivals: {
+      P2: async (route, answer) => {
+        await p2Held;
+        await answer();
+      },
+    },
+  });
+  const period = page.getByRole("combobox", { name: "Period" });
+  await expect(page.getByText("Loading Two's shots")).toBeVisible({ timeout: 60_000 });
+  await picker(page).click();
+  await choices(page).filter({ hasText: "Sam Three" }).click();
+  await period.selectOption("OT2");
+  await expect(figure(page, 1, "3PT")).toContainText("100.0%1-1");
+
+  // Back to P2, whose shots are still loading and then have no second overtime: the control still says OT2.
+  await picker(page).click();
+  await choices(page).filter({ hasText: "Pat Two" }).click();
+  await expect(page.getByText("Loading Two's shots")).toBeVisible();
+  await expect(period.locator("option:checked")).toHaveText("OT2");
+  releaseP2();
+  await expect(page.getByText("No attempts match these filters.").first()).toBeVisible();
+  await expect(period.locator("option:checked")).toHaveText("OT2");
+  await period.selectOption("All periods");
+  await expect(figure(page, 0, "3PT")).toContainText("66.7%10-15");
+  await expect(figure(page, 1, "3PT")).toContainText("66.7%6-9");
+});
+
+test("a position loaded earlier is not unpacked again until it is chosen again", async ({ page }) => {
+  test.setTimeout(120_000);
+  // Counts the passes over the position's compact rows, which no request shows: they stay in the client's cache.
+  await page.addInitScript(() => {
+    const map = Array.prototype.map;
+    window.poolPasses = 0;
+    Array.prototype.map = function counted(...args) {
+      if (Array.isArray(this[0]) && this[0].length === 6 && this[0][2] === "2FGM") window.poolPasses += 1;
+      return map.apply(this, args);
+    };
+  });
+  const passes = () => page.evaluate(() => window.poolPasses);
+  const player = await veteranPlayer(page);
+  const requests = await openShooting(page, player);
+  await expect(picker(page)).toHaveValue("Pat Two", { timeout: 60_000 });
+  expect(await passes()).toBe(0);
+  const chooseAll = async () => {
+    await picker(page).click();
+    await choices(page).nth(0).click();
+    await expect(figure(page, 1, "3PT")).toContainText("25.0%6-24");
+  };
+  await chooseAll();
+  const first = await passes();
+  expect(first).toBeGreaterThan(0);
+
+  await page.getByRole("tab", { name: "Overview", exact: true }).click();
+  await page.getByRole("tab", { name: "Shooting", exact: true }).click();
+  await expect(picker(page)).toHaveValue("Pat Two");
+  await expect(figure(page, 1, "3PT")).toContainText("66.7%6-9");
+  expect(await passes()).toBe(first);
+  await chooseAll();
+  expect(await passes()).toBeGreaterThan(first);
+  expect(requests.filter((request) => request === "pool")).toHaveLength(1);
+});
+
+test("with nobody over 20 attempts one is still suggested, and with nobody else no position shots are loaded", async ({ page }) => {
+  test.setTimeout(120_000);
+  const player = await veteranPlayer(page);
+  const [himself, , three] = FIELD(player.personKey);
+  await openShooting(page, player, { field: [himself, three] });
+  await expect(picker(page)).toHaveValue("Sam Three", { timeout: 60_000 });
+  await expect(figure(page, 1, "3PT")).toContainText("0.0%0-15");
+
+  await page.unrouteAll();
+  const requests = await openShooting(page, player, { field: [himself] });
+  await expect(title(page, /every/)).toBeVisible({ timeout: 60_000 });
+  await expect(figure(page, 0, "2PT")).toContainText("50.0%10-20");
+  await expect(page.getByText("No shot data recorded for this side.")).toBeVisible();
+  // Choosing the whole position, which is nobody, asks for nothing either.
+  await picker(page).click();
+  await choices(page).nth(0).click();
+  await expect(page.getByText(/pooled \(0 players\)/)).toBeVisible();
+  expect([...requests].sort()).toEqual(["own", "summary"]);
 });

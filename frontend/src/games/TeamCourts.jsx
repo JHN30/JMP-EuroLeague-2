@@ -30,6 +30,8 @@ function Rate({ label, note, made, attempted, missing = null }) {
   );
 }
 
+const READY = { status: "ready" };
+
 // Why a side's court is empty, or null when there is something to draw.
 function emptyReason({ hasData, shots, markers, unlocated, mode }) {
   if (!hasData) return "No shot data recorded for this side.";
@@ -39,7 +41,7 @@ function emptyReason({ hasData, shots, markers, unlocated, mode }) {
   return null;
 }
 
-function TeamCourt({ team, teams, shots, markers, hasData, mode, freeThrows, freeThrowsTip, freeThrowsNote, freeThrowsStatus, playerList, scale, perGame, picker }) {
+function TeamCourt({ team, teams, state, shots, markers, hasData, mode, freeThrows, freeThrowsTip, freeThrowsNote, freeThrowsStatus, playerList, scale, perGame, picker }) {
   const headingId = useId();
   const made = shots.filter(isMade);
   const threes = shots.filter(isThreePointer);
@@ -49,7 +51,9 @@ function TeamCourt({ team, teams, shots, markers, hasData, mode, freeThrows, fre
   const drawn = mode === "map" ? markers : shots;
   const unlocated = countWithoutLocation(drawn);
   const located = drawn.length - unlocated;
-  const empty = emptyReason({ hasData, shots, markers, unlocated, mode });
+  const ready = state.status === "ready";
+  const empty = ready ? emptyReason({ hasData, shots, markers, unlocated, mode }) : null;
+  const shotsMissing = ready ? null : { loading: "Loading", error: "Unavailable" }[state.status];
   const freeThrowsMissing = freeThrows ? null : { loading: "Loading", error: "Unavailable", ready: "Not recorded" }[freeThrowsStatus];
 
   return (
@@ -96,8 +100,8 @@ function TeamCourt({ team, teams, shots, markers, hasData, mode, freeThrows, fre
         </div>
       ) : null}
       <dl className="court-stats">
-        <Rate label="2PT" made={made.length - madeThrees} attempted={shots.length - threes.length} />
-        <Rate label="3PT" made={madeThrees} attempted={threes.length} />
+        <Rate label="2PT" made={made.length - madeThrees} attempted={shots.length - threes.length} missing={shotsMissing} />
+        <Rate label="3PT" made={madeThrees} attempted={threes.length} missing={shotsMissing} />
         {freeThrowsNote ? (
           <Rate
             label={<HeaderTip tip={freeThrowsTip}>FT</HeaderTip>}
@@ -122,6 +126,15 @@ function TeamCourt({ team, teams, shots, markers, hasData, mode, freeThrows, fre
           }
         />
         {empty ? <p className="team-court-empty">{empty}</p> : null}
+        {state.status === "loading" ? <p role="status" className="team-court-empty">{state.message}</p> : null}
+        {state.status === "error" ? (
+          <div role="alert" className="team-court-empty">
+            <p>{state.message}</p>
+            <button type="button" className="btn btn-sm touch-target mt-2" onClick={state.retry}>
+              Retry
+            </button>
+          </div>
+        ) : null}
       </div>
       <p className="muted text-center text-xs">
         {unlocated > 0 && !empty ? `${attempts(unlocated)} without a recorded location ${unlocated === 1 ? "isn't" : "aren't"} drawn.` : null}
@@ -134,9 +147,9 @@ function TeamCourt({ team, teams, shots, markers, hasData, mode, freeThrows, fre
 // draws: the result filter only thins the markers. `freeThrows(index)` is a side's box-score total and `freeThrowsState`
 // ({ status, retrying, retry }) says where that request stands, so a failed one leaves both courts in place.
 // `freeThrowsNote` names what they cover, since no filter reaches them; without it they are left out. `countScale` multiplies
-// each side's paint points, and a side's `sidePickers` stands where its name would. `playerLists`, one per side, adds a choice of player
-// over each court.
-export default function TeamCourts({ teams, allShots, shots, markers, mode, context, result, freeThrows, freeThrowsTip, freeThrowsNote, freeThrowsState, playerLists = null, countScale, sidePickers }) {
+// each side's paint points, `roadState` says where the road side's shots stand, and a side's `sidePickers` stands where its name
+// would. `playerLists`, one per side, adds a choice of player over each court.
+export default function TeamCourts({ teams, allShots, shots, markers, mode, context, result, freeThrows, freeThrowsTip, freeThrowsNote, freeThrowsState, playerLists = null, countScale, roadState, sidePickers }) {
   const perGame = countScale.some((scale) => scale !== 1);
   const ofTeam = (list, team) => list.filter((shot) => shot.clubCode === team?.clubCode);
   return (
@@ -167,6 +180,7 @@ export default function TeamCourts({ teams, allShots, shots, markers, mode, cont
             key={team?.clubCode ?? index}
             team={team}
             teams={teams}
+            state={index === 1 ? roadState : READY}
             shots={ofTeam(shots, team)}
             markers={ofTeam(markers, team)}
             hasData={ofTeam(allShots, team).length > 0}

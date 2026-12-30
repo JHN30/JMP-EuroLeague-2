@@ -919,47 +919,27 @@ const FAST_BREAK_FLAG = 1;
 const SECOND_CHANCE_FLAG = 2;
 const OFF_TURNOVER_FLAG = 4;
 
-// Every field-goal attempt in one phase by the players registered at `position` in the season (any club), or by
-// every player without one: what a player is set against on his Shooting tab. A regular season is about 16,000 shots a
-// position, so each is a compact row [coordX, coordY, actionCode, minute, flags, personCode] (flags: 1 fast break,
-// 2 second chance, 4 off a turnover). `players` lists each shooter once: name, club (the one of his latest game in the
-// phase) and games played in the phase.
-export async function getPositionShots(seasonCode: string, phaseCode: string, position: string | null) {
-  const rows = await catalogRead(() =>
-    db
-      .select({
-        coordX: shots.coordX,
-        coordY: shots.coordY,
-        actionCode: shots.actionCode,
-        minute: shots.minute,
-        fastbreak: shots.fastbreak,
-        secondChance: shots.secondChance,
-        pointsOffTurnover: shots.pointsOffTurnover,
-        personCode: shots.personCode,
-      })
-      .from(shots)
-      .innerJoin(games, and(
-        eq(games.competitionCode, shots.competitionCode),
-        eq(games.seasonCode, shots.seasonCode),
-        eq(games.gameCode, shots.gameCode),
-      ))
-      .where(and(
-        eq(shots.competitionCode, COMPETITION_CODE),
-        eq(shots.seasonCode, seasonCode),
-        eq(games.phaseCode, phaseCode),
-        inArray(shots.actionCode, FIELD_GOAL_ACTION_CODES),
-        position
-          ? exists(db.select({ one: sql`1` }).from(registrations).where(and(
-            eq(registrations.competitionCode, COMPETITION_CODE),
-            eq(registrations.seasonCode, seasonCode),
-            eq(registrations.personKey, shots.personCode),
-            eq(registrations.positionName, position),
-          )))
-          : undefined,
-      )),
+// The field-goal attempts of one phase by the players registered at `position` in the season (any club), or by every player
+// without one. A player registered twice still counts each shot once. For a query over shots joined to their games.
+function positionShotScope(seasonCode: string, phaseCode: string, position: string | null) {
+  return and(
+    eq(shots.competitionCode, COMPETITION_CODE),
+    eq(shots.seasonCode, seasonCode),
+    eq(games.phaseCode, phaseCode),
+    inArray(shots.actionCode, FIELD_GOAL_ACTION_CODES),
+    position
+      ? exists(db.select({ one: sql`1` }).from(registrations).where(and(
+        eq(registrations.competitionCode, COMPETITION_CODE),
+        eq(registrations.seasonCode, seasonCode),
+        eq(registrations.personKey, shots.personCode),
+        eq(registrations.positionName, position),
+      )))
+      : undefined,
   );
+}
 
-  const shooters = [...new Set(rows.map((row) => row.personCode).filter((code): code is string => Boolean(code)))];
+// Each shooter's name, club (the one of his latest game in the phase) and games played in the phase, in the order given.
+async function shooterDetails(seasonCode: string, phaseCode: string, shooters: string[]) {
   const [codes, appearances] = await Promise.all([
     getClubTvCodes(seasonCode),
     shooters.length === 0
@@ -1004,13 +984,43 @@ export async function getPositionShots(seasonCode: string, phaseCode: string, po
       entry.lastAt = lastAt;
     }
   }
+  return shooters.map((code) => {
+    const entry = byPlayer.get(code);
+    return { personCode: code, name: entry?.name ?? null, club: entry?.club ?? null, games: entry?.games ?? 0 };
+  });
+}
 
+// Every field-goal attempt in one phase by the players registered at `position` in the season (any club), or by
+// every player without one: the pooled choice on a player's Shooting tab. A regular season is about 16,000 shots a
+// position, so each is a compact row [coordX, coordY, actionCode, minute, flags, personCode] (flags: 1 fast break,
+// 2 second chance, 4 off a turnover). `players` lists each shooter once: name, club (the one of his latest game in the
+// phase) and games played in the phase.
+export async function getPositionShots(seasonCode: string, phaseCode: string, position: string | null) {
+  const rows = await catalogRead(() =>
+    db
+      .select({
+        coordX: shots.coordX,
+        coordY: shots.coordY,
+        actionCode: shots.actionCode,
+        minute: shots.minute,
+        fastbreak: shots.fastbreak,
+        secondChance: shots.secondChance,
+        pointsOffTurnover: shots.pointsOffTurnover,
+        personCode: shots.personCode,
+      })
+      .from(shots)
+      .innerJoin(games, and(
+        eq(games.competitionCode, shots.competitionCode),
+        eq(games.seasonCode, shots.seasonCode),
+        eq(games.gameCode, shots.gameCode),
+      ))
+      .where(positionShotScope(seasonCode, phaseCode, position)),
+  );
+
+  const shooters = [...new Set(rows.map((row) => row.personCode).filter((code): code is string => Boolean(code)))];
   const coordinate = (value: string | null) => (value === null ? null : Number(value));
   return {
-    players: shooters.map((code) => {
-      const entry = byPlayer.get(code);
-      return { personCode: code, name: entry?.name ?? null, club: entry?.club ?? null, games: entry?.games ?? 0 };
-    }),
+    players: await shooterDetails(seasonCode, phaseCode, shooters),
     shots: rows.map((row) => [
       coordinate(row.coordX),
       coordinate(row.coordY),
@@ -1020,6 +1030,72 @@ export async function getPositionShots(seasonCode: string, phaseCode: string, po
       row.personCode,
     ]),
   };
+}
+
+// The 14 shot zones by number, 0 to 13: classifyShotZone and SHOT_ZONES in frontend/src/lib/shotZones.js, which must stay the
+// same as this. Null for a shot without a location (missing, or the feed's (-1, -1)). The distance is worked out the way
+// JavaScript's Math.hypot does, over the longer side, because rounding decides the shots on a boundary: (35, 120) is 125 cm out
+// but comes to a hair more there, so it is in the paint, not the restricted area.
+function shotZoneNumber() {
+  const x = sql`${shots.coordX}::float8`;
+  const y = sql`${shots.coordY}::float8`;
+  const longer = sql`greatest(abs(${x}), abs(${y}))`;
+  const ratio = sql`(least(abs(${x}), abs(${y})) / nullif(${longer}, 0))`;
+  const distance = sql`coalesce(sqrt(1 + ${ratio} * ${ratio}) * ${longer}, 0)`;
+  const angle = sql`degrees(atan2(greatest(${y}, 0), abs(${x})))`;
+  return sql`case
+    when ${shots.coordX} is null or ${shots.coordY} is null or (${shots.coordX} = -1 and ${shots.coordY} = -1) then null
+    when ${y} > 1242.5 then 13
+    when left(${shots.actionCode}, 1) = '3' then case
+      when ${distance} >= 914 then 12
+      when ${y} <= sqrt((675 * 675 - 660 * 660)::float8) then case when ${x} < 0 then 11 else 7 end
+      when ${angle} >= 72 then 9
+      when ${x} < 0 then 10
+      else 8 end
+    when ${distance} <= 125 or (${y} < 0 and abs(${x}) <= 125) then 0
+    when abs(${x}) <= 245 and ${y} <= 422.5 then 1
+    when ${angle} < 36 then case when ${x} < 0 then 6 else 2 end
+    when ${angle} < 72 then case when ${x} < 0 then 5 else 3 end
+    else 4 end`;
+}
+
+const SHOT_ZONE_NUMBERS = Array.from({ length: 14 }, (_, zone) => zone);
+
+// getPositionShots counted instead of listed: each shooter's attempts, and how many came from each of the 14 zones (in
+// SHOT_ZONES order; an attempt without a location is in none). The player Shooting tab picks its comparison from these. The
+// shooters come in the order of their first shot of the phase, which settles ties the same way every time.
+export async function getShotSummary(seasonCode: string, phaseCode: string, position: string | null) {
+  const rows = await catalogRead(() => {
+    // Counted by zone first, so each shot's zone is worked out once and not again for each of the 14 columns.
+    const byZone = db
+      .select({
+        personCode: shots.personCode,
+        zone: sql<number | null>`${shotZoneNumber()}`.as("zone_number"),
+        attempts: sql<number>`count(*)`.as("zone_attempts"),
+        firstShot: sql<number[]>`min(array[${shots.gameCode}, ${shots.shotOrdinal}])`.as("first_shot"),
+      })
+      .from(shots)
+      .innerJoin(games, and(
+        eq(games.competitionCode, shots.competitionCode),
+        eq(games.seasonCode, shots.seasonCode),
+        eq(games.gameCode, shots.gameCode),
+      ))
+      .where(and(positionShotScope(seasonCode, phaseCode, position), isNotNull(shots.personCode)))
+      .groupBy(shots.personCode, sql`zone_number`)
+      .as("by_zone");
+    const counts = SHOT_ZONE_NUMBERS.map((zone) => sql`coalesce(sum(${byZone.attempts}) filter (where ${byZone.zone} = ${sql.raw(String(zone))}), 0)`);
+    return db
+      .select({
+        personCode: sql<string>`${byZone.personCode}`,
+        attempts: sql<number>`sum(${byZone.attempts})::int`,
+        zones: sql<number[]>`array[${sql.join(counts, sql`, `)}]::int[]`,
+      })
+      .from(byZone)
+      .groupBy(byZone.personCode)
+      .orderBy(sql`min(${byZone.firstShot})`);
+  });
+  const players = await shooterDetails(seasonCode, phaseCode, rows.map((row) => row.personCode));
+  return { players: players.map((player, index) => ({ ...player, attempts: rows[index].attempts, zones: rows[index].zones })) };
 }
 
 const MEASURE_KEYS = [

@@ -26,7 +26,7 @@ import {
   getTeams,
   getTeamsAcrossSeasons,
 } from "../db/season-identities";
-import { getBoxScore, getGame, getGameOfficials, getGames, getGameVenue, getHeadToHeadGames, getLeagueTeamStats, getPhaseResults, getPlayByPlay, getPlayerCareerGameLogs, getPlayerGameLog, getPlayerShots, getPositionShots, getPostseasonSeries, getShots, getTeamGames, getTeamShots, getTeamStatsSummary } from "../db/season-games";
+import { getBoxScore, getGame, getGameOfficials, getGames, getGameVenue, getHeadToHeadGames, getLeagueTeamStats, getPhaseResults, getPlayByPlay, getPlayerCareerGameLogs, getPlayerGameLog, getPlayerShots, getPositionShots, getPostseasonSeries, getShots, getShotSummary, getTeamGames, getTeamShots, getTeamStatsSummary } from "../db/season-games";
 import { getSeasonFormat } from "../db/season-format";
 import { seasonScopes, seasonStageCodes } from "../db/season-format-registry";
 import { getLatestStandingsRound, getStandings, getStandingsRace, getStandingsSummary } from "../db/season-standings";
@@ -1528,23 +1528,35 @@ seasonRouter.get("/:seasonCode/teams/:clubCode/shots", allowQuery("phase"), asyn
   res.json(await getTeamShots(season.seasonCode, clubCode, phase));
 });
 
-// Every field-goal attempt of a phase by one position's players (or by everyone without `position`), as compact rows:
-// the player Shooting tab's comparison side.
-seasonRouter.get("/:seasonCode/shots", allowQuery("phase", "position"), async (req, res) => {
+// The season, phase and position (null: everyone) both routes below read. Null when the request has been answered with an error.
+async function requestedPositionShots(req: Request, res: Response) {
   const season = await requestedSeason(req, res);
-  if (!season) return;
+  if (!season) return null;
   const phase = req.query.phase;
   if (typeof phase !== "string" || !FORM_PHASES.includes(phase)) {
     sendError(res, 400, "INVALID_PHASE", "Invalid phase");
-    return;
+    return null;
   }
-  if (!inSeasonFormat(season.seasonCode, phase, res)) return;
+  if (!inSeasonFormat(season.seasonCode, phase, res)) return null;
   const position = req.query.position;
   if (position !== undefined && (typeof position !== "string" || !PLAYER_POSITIONS.includes(position as (typeof PLAYER_POSITIONS)[number]))) {
     sendError(res, 400, "INVALID_POSITION_FILTER", "Invalid position filter");
-    return;
+    return null;
   }
-  res.json(await getPositionShots(season.seasonCode, phase, typeof position === "string" ? position : null));
+  return { seasonCode: season.seasonCode, phase, position: typeof position === "string" ? position : null };
+}
+
+// Every field-goal attempt of a phase by one position's players (or by everyone without `position`), as compact rows:
+// the player Shooting tab's comparison side when the whole position is chosen.
+seasonRouter.get("/:seasonCode/shots", allowQuery("phase", "position"), async (req, res) => {
+  const scope = await requestedPositionShots(req, res);
+  if (scope) res.json(await getPositionShots(scope.seasonCode, scope.phase, scope.position));
+});
+
+// The same shots counted per shooter and zone: whom the player Shooting tab offers and suggests to compare with.
+seasonRouter.get("/:seasonCode/shots/summary", allowQuery("phase", "position"), async (req, res) => {
+  const scope = await requestedPositionShots(req, res);
+  if (scope) res.json(await getShotSummary(scope.seasonCode, scope.phase, scope.position));
 });
 
 function requestedGameStatus(req: Request, res: Response): "played" | "scheduled" | undefined | null {

@@ -21,6 +21,8 @@ const FT_TIP = "Free throws come from the box score: the whole game, for the tea
 // - `playerFilters` adds each team's own choice of player over its court; `playerTableTeams` lists the sides (0 home, 1 away)
 //   that get a player table.
 // - `countScale` multiplies each side's paint points and play-context counts (the player page shows them per game).
+// - `roadState` ({ status, message, retry }) is where the road side's shots stand when they load after the local side's: until
+//   they are "ready" its court says so and its figures are dashes, and the rest of the studio keeps working.
 // - `sidePickers` replaces a side's name over its court; `initialPresentation` is the presentation it opens on.
 export default function ShootingStudio({
   shots,
@@ -37,6 +39,7 @@ export default function ShootingStudio({
   subtitle = null,
   freeThrowsNote = null,
   freeThrowsState = { status: "ready" },
+  roadState = { status: "ready" },
   sidePickers = [null, null],
   emptyText = "Shot data isn't available for this game yet.",
 }) {
@@ -80,7 +83,11 @@ export default function ShootingStudio({
     changeFilter(setPlayerFilters)((current) => current.map((filter, other) => (other === index ? code : filter)));
   }
 
-  const periodNumbers = [...new Set(shots.map((shot) => periodNumberForMinute(shot.minute)))].sort((a, b) => a - b);
+  // The chosen period stays among them when a side's new shots have none in it (an overtime only the last rival played), so
+  // the filter that empties the courts can be seen and undone.
+  const periodNumbers = [
+    ...new Set([...shots.map((shot) => periodNumberForMinute(shot.minute)), ...(periodFilter === "all" ? [] : [Number(periodFilter)])]),
+  ].sort((a, b) => a - b);
   const periodOptions = ["all", ...periodNumbers.map(String)];
   // Shot type and result only make sense on the shot map: a heatmap of misses is all 0% and of makes all 100%, and the
   // zones already separate twos from threes. Their selects are hidden on the zones, so they must not filter there either.
@@ -172,6 +179,7 @@ export default function ShootingStudio({
             freeThrowsNote={freeThrowsNote}
             freeThrowsState={freeThrowsState}
             countScale={countScale}
+            roadState={roadState}
             sidePickers={sidePickers}
             playerLists={
               hasPlayerFilters
@@ -198,6 +206,7 @@ export default function ShootingStudio({
             roadTeam={roadTeam}
             ignoredFilter={labelOf(PLAY_CONTEXT_FILTERS, contextFilter)}
             countScale={countScale}
+            roadReady={roadState.status === "ready"}
           />
         </div>
         {playerTableTeams.length > 0 ? (

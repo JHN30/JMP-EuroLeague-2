@@ -79,6 +79,12 @@ export async function getPositionShots(seasonCode, phaseCode, position) {
   return data;
 }
 
+// The same shots counted: each shooter's attempts, in all and from each zone (in SHOT_ZONES order).
+export async function getShotSummary(seasonCode, phaseCode, position) {
+  const { data } = await api.get(`/seasons/${seasonCode}/shots/summary`, { params: { phase: phaseCode, position: position ?? undefined } });
+  return data;
+}
+
 export async function getShots(seasonCode, gameCode) {
   const { data } = await api.get(`/seasons/${seasonCode}/games/${gameCode}/shots`);
   return data;

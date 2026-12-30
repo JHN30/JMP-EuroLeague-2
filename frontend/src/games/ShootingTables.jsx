@@ -122,11 +122,12 @@ const PLAY_CONTEXTS = [
 // How each team scored on fast breaks, second chances and after the opponent's turnovers: the baskets and the points they
 // were worth, over the shots the other filters leave. The feed marks only made baskets with their context, so a miss is
 // never in one and an FG% here would always be 100%.
-// `countScale` multiplies each side's baskets and points (the player page shows them per game).
-export function PlayContextComparison({ shots, localTeam, roadTeam, countScale = [1, 1], ignoredFilter = null }) {
+// `countScale` multiplies each side's baskets and points (the player page shows them per game). Without `roadReady` the road
+// side's shots are not in yet: its cells are dashes, not zeros, and neither side is shaded.
+export function PlayContextComparison({ shots, localTeam, roadTeam, countScale = [1, 1], ignoredFilter = null, roadReady = true }) {
   const teams = [localTeam, roadTeam];
   const perGame = countScale.some((scale) => scale !== 1);
-  const format = (value) => (perGame ? formatDecimal(value, 1) : formatCount(value));
+  const format = (value, teamIndex) => (teamIndex === 1 && !roadReady ? formatMissing(null) : perGame ? formatDecimal(value, 1) : formatCount(value));
   const rows = PLAY_CONTEXTS.map((context) => {
     const counts = teams.map((team, teamIndex) => {
       const { made, points } = shotCounts(shots.filter((shot) => shot.clubCode === team?.clubCode && context.test(shot) && isMade(shot)));
@@ -137,11 +138,11 @@ export function PlayContextComparison({ shots, localTeam, roadTeam, countScale =
       label: context.label,
       cells: teams.flatMap((team, teamIndex) => [
         <td key={`${team?.clubCode}-made`} className={`text-right tabular-nums${sideStart(teamIndex)}`}>
-          {format(counts[teamIndex].made)}
+          {format(counts[teamIndex].made, teamIndex)}
         </td>,
         <td key={`${team?.clubCode}-pts`} className="text-right tabular-nums">
-          <Better better={counts[teamIndex].points > counts[1 - teamIndex].points} teamIndex={teamIndex} word="more">
-            {format(counts[teamIndex].points)}
+          <Better better={roadReady && counts[teamIndex].points > counts[1 - teamIndex].points} teamIndex={teamIndex} word="more">
+            {format(counts[teamIndex].points, teamIndex)}
           </Better>
         </td>,
       ]),

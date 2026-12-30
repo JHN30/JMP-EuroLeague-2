@@ -70,3 +70,11 @@
 **Why it matters:** The new modules include unused event grouping, lead, gain, foul and timeout calculations. Project searches found only the definitions of eventRows, biggestLeads, scoreGains, periodFouls and timeoutsLeft. Maintaining a second set of score calculations makes it harder to identify where to fix corrections.
 **Suggested fix:** Remove the unused functions and their private dependencies. The active views already use pbpRows, gameFlow, timeoutsTaken and Header foul totals. No current requirement would be lost.
 **Resolution:** Still open at 03818fb. Searching frontend/src for all five names returned their definitions only. At 95ac90f only eventRows and biggestLeads remain unused. Keep scoreGains, periodFouls and timeoutsLeft, which have callers in ScoreGain.jsx and LiveScoreboard.jsx. Confirmed the two unused definitions at 0deedaa and 8f926ba in events.js:119 and scoring.js:222. At ea50f57 only their definitions remain at events.js:119 and scoring.js:232.
+
+### F-42 [P3] open - The overtime test can check the selection before the rival finishes loading
+
+**File:** frontend/e2e/player-shooting-games-layout.spec.js:487-490
+**Found:** 2026-12-30 by /audit (scope: current, lens: tests)
+**Why it matters:** After releasing P2, the test waits for the first empty court anywhere on the page. The player's own court already matches because he has no OT2 attempts. In a 390 px Chromium probe the first match was visible on the player's court while the rival response was still held. The test can clear OT2 before it checks the completed comparison. The actual selection survived loading in the separate probe.
+**Suggested fix:** Scope the empty-state assertion to the second court before checking OT2 and clearing it. That court only shows the empty state after the rival's shots arrive.
+**Resolution:**

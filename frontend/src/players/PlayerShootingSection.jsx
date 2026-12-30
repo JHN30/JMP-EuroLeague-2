@@ -4,8 +4,8 @@ import { SkeletonShooting } from "../lib/Skeleton";
 import EmptyText from "../lib/EmptyText";
 import { formatCount } from "../lib/format";
 import { displayName, nameParts } from "../lib/playerName";
-import { usePlayerShots, usePositionShots } from "../lib/shootingData";
-import { shotZone } from "../lib/shotZones";
+import { usePlayerShots, usePositionShots, useShotSummary } from "../lib/shootingData";
+import { SHOT_ZONES, summarizeZones } from "../lib/shotZones";
 import ShootingStudio from "../games/ShootingStudio";
 import ShotRivalPicker from "./ShotRivalPicker";
 
@@ -24,20 +24,20 @@ function positionLabel(position) {
 
 const plural = (label) => `${label}s`;
 const surname = (fullName) => nameParts(fullName).last;
+const gamesText = (count) => `${formatCount(count)} ${count === 1 ? "game" : "games"}`;
 
-// A player's shot profile: attempts, and the share of his located attempts in each kind of zone (left and right count as
-// one, so the profile is where on the floor he shoots from, not which side).
-function shotProfile(shots) {
-  const zones = new Map();
-  let located = 0;
-  for (const shot of shots) {
-    const zone = shotZone(shot);
-    if (!zone) continue;
-    const kind = zone.replace(/^(Left|Right) /, "");
-    zones.set(kind, (zones.get(kind) ?? 0) + 1);
-    located += 1;
-  }
-  return { attempts: shots.length, shares: new Map([...zones].map(([kind, count]) => [kind, count / located])) };
+// Each zone's kind: left and right count as one, so a profile is where on the floor he shoots from, not which side.
+const ZONE_KINDS = SHOT_ZONES.map((zone) => zone.replace(/^(Left|Right) /, ""));
+
+// A player's shot profile: attempts, and the share of his located attempts in each kind of zone. `zones` counts his attempts
+// from each of SHOT_ZONES in order.
+function shotProfile(attempts, zones) {
+  const located = zones.reduce((sum, count) => sum + count, 0);
+  const shares = new Map();
+  zones.forEach((count, index) => {
+    if (count > 0) shares.set(ZONE_KINDS[index], (shares.get(ZONE_KINDS[index]) ?? 0) + count / located);
+  });
+  return { attempts, shares };
 }
 
 // How far apart two profiles are: the zone shares that differ (0 to 2), plus how different the attempts per game are
@@ -52,34 +52,28 @@ function profileDistance(a, aGames, b, bGames) {
 
 // The team Shooting tab's studio over one player: his shots against one other player of his position, picked from a search
 // (the closest shot profile first), or against all of them pooled. Paint points and play-context counts are per game, since
-// two players rarely play the same number. `games` is the player's game log, used to tell a phase with no games from one
-// with no shots, and to count his games.
+// two players rarely play the same number. Everyone's zone counts are enough to list the players and suggest one, so the only
+// shots loaded are his and the chosen player's, and the whole position's when that is chosen. `games` is the player's game
+// log, used to tell a phase with no games from one with no shots, and to count his games.
 export default function PlayerShootingSection({ seasonCode, phaseCode, phaseName, player, games, personKey }) {
   const playedGames = games.filter((game) => game.phaseCode === phaseCode);
   const hasGames = playedGames.length > 0;
   const position = player.positionName ?? null;
   const own = usePlayerShots(seasonCode, personKey, phaseCode, hasGames);
-  const field = usePositionShots(seasonCode, phaseCode, position, hasGames);
+  const field = useShotSummary(seasonCode, phaseCode, position, hasGames);
   const [choice, setChoice] = useState(null);
   const name = surname(player.name ?? player.jerseyName ?? "Player");
   const label = positionLabel(position);
   const poolName = `All ${plural(label)}`;
 
-  // Every other shooter of the position with his shots, most attempts first, and the one whose profile is closest to his.
-  const { others, shotsByPlayer, similar } = useMemo(() => {
-    const byPlayer = new Map();
-    for (const shot of field.shots) {
-      if (shot.personCode === personKey) continue;
-      const list = byPlayer.get(shot.personCode) ?? [];
-      list.push(shot);
-      byPlayer.set(shot.personCode, list);
-    }
+  // Every other shooter of the position, most attempts first, and the one whose profile is closest to his.
+  const { others, similar } = useMemo(() => {
     const rows = field.players
-      .filter((entry) => entry.personCode !== personKey && byPlayer.has(entry.personCode))
-      .map((entry) => ({ ...entry, profile: shotProfile(byPlayer.get(entry.personCode)) }))
-      .sort((a, b) => b.profile.attempts - a.profile.attempts);
-    const mine = shotProfile(own.shots);
-    const eligible = rows.filter((row) => row.profile.attempts >= SIMILAR_MIN_ATTEMPTS && row.games > 0);
+      .filter((entry) => entry.personCode !== personKey)
+      .map((entry) => ({ ...entry, profile: shotProfile(entry.attempts, entry.zones) }))
+      .sort((a, b) => b.attempts - a.attempts);
+    const mine = shotProfile(own.shots.length, summarizeZones(own.shots).map((row) => row.attempts));
+    const eligible = rows.filter((row) => row.attempts >= SIMILAR_MIN_ATTEMPTS && row.games > 0);
     let closest = null;
     if (mine.attempts > 0) {
       for (const row of eligible.length > 0 ? eligible : rows) {
@@ -87,8 +81,37 @@ export default function PlayerShootingSection({ seasonCode, phaseCode, phaseName
         if (!closest || distance < closest.distance) closest = { key: row.personCode, distance };
       }
     }
-    return { others: rows, shotsByPlayer: byPlayer, similar: closest?.key ?? null };
-  }, [field.shots, field.players, own.shots, personKey, playedGames.length]);
+    return { others: rows, similar: closest?.key ?? null };
+  }, [field.players, own.shots, personKey, playedGames.length]);
+
+  // Nobody is suggested until both answers are in, so nothing is loaded for the other side before that. The pool is loaded
+  // only when chosen: without other players it is what is left, and empty.
+  const selectedKey = choice ?? similar ?? POOL_KEY;
+  const rival = selectedKey === POOL_KEY ? null : others.find((row) => row.personCode === selectedKey) ?? null;
+  const rivalShots = usePlayerShots(seasonCode, rival?.personCode ?? null, phaseCode, rival !== null);
+  const pool = usePositionShots(seasonCode, phaseCode, position, choice === POOL_KEY && others.length > 0);
+  const comparison = rival ? rivalShots : pool;
+
+  const sideShots = useMemo(
+    () => [
+      ...own.shots.map((shot) => ({ ...shot, clubCode: PLAYER_CODE })),
+      ...comparison.shots.filter((shot) => shot.personCode && shot.personCode !== personKey).map((shot) => ({ ...shot, clubCode: OTHER_CODE })),
+    ],
+    [own.shots, comparison.shots, personKey],
+  );
+  const options = useMemo(
+    () => [
+      { key: POOL_KEY, name: poolName, detail: `Every other ${label} pooled: ${formatCount(others.length)} players` },
+      ...others.map((row) => ({
+        key: row.personCode,
+        name: displayName(row.name ?? row.personCode),
+        short: row.club,
+        detail: [row.club, `${formatCount(row.attempts)} shots`, gamesText(row.games)].filter(Boolean).join(" · "),
+        tag: row.personCode === similar ? "Most similar" : null,
+      })),
+    ],
+    [others, similar, label, poolName],
+  );
 
   if (!hasGames) {
     return <EmptyText>No played games yet this phase to map shot locations from.</EmptyText>;
@@ -112,35 +135,23 @@ export default function PlayerShootingSection({ seasonCode, phaseCode, phaseName
     return <EmptyText>No shot locations recorded for this player in this phase yet.</EmptyText>;
   }
 
-  const selectedKey = choice ?? similar ?? POOL_KEY;
-  const rival = selectedKey === POOL_KEY ? null : others.find((row) => row.personCode === selectedKey) ?? null;
   const poolGames = others.reduce((sum, row) => sum + row.games, 0);
-  const otherShots = rival ? shotsByPlayer.get(rival.personCode) : others.flatMap((row) => shotsByPlayer.get(row.personCode));
-  const sideShots = [
-    ...own.shots.map((shot) => ({ ...shot, clubCode: PLAYER_CODE })),
-    ...otherShots.map((shot) => ({ ...shot, clubCode: OTHER_CODE })),
-  ];
   const otherName = rival ? surname(rival.name ?? rival.personCode) : poolName;
   const otherGames = rival ? rival.games : poolGames;
   const playerSide = { clubCode: PLAYER_CODE, name, abbreviatedName: name, tvCode: name, crestUrl: null };
   const otherSide = { clubCode: OTHER_CODE, name: otherName, abbreviatedName: otherName, tvCode: otherName, crestUrl: null };
-  const gamesText = (count) => `${formatCount(count)} ${count === 1 ? "game" : "games"}`;
-
-  const options = [
-    { key: POOL_KEY, name: poolName, detail: `Every other ${label} pooled: ${formatCount(others.length)} players` },
-    ...others.map((row) => ({
-      key: row.personCode,
-      name: displayName(row.name ?? row.personCode),
-      short: row.club,
-      detail: [row.club, `${formatCount(row.profile.attempts)} shots`, gamesText(row.games)].filter(Boolean).join(" · "),
-      tag: row.personCode === similar ? "Most similar" : null,
-    })),
-  ];
+  const otherShots = `${rival ? otherName : `every ${label}`}'s shots`;
+  const otherState = comparison.loading
+    ? { status: "loading", message: `Loading ${otherShots}` }
+    : comparison.errored
+      ? { status: "error", message: `Could not load ${otherShots}.`, retry: comparison.retry }
+      : { status: "ready" };
 
   return (
     <>
       <ShootingStudio
         shots={sideShots}
+        roadState={otherState}
         localTeam={playerSide}
         roadTeam={otherSide}
         countScale={[1 / playedGames.length, 1 / Math.max(1, otherGames)]}

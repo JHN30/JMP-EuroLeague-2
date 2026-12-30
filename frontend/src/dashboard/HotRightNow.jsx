@@ -5,10 +5,9 @@ import { formatSignedDecimal } from "../lib/format";
 import { PHASE_NAMES } from "../lib/phaseSummary";
 import { useCurrentPhaseCode } from "../lib/useCurrentPhaseCode";
 import { displayName } from "../lib/playerName";
-import RevealImage from "../lib/RevealImage";
-import { PORTRAIT_WIDTH, sizedImageUrl } from "../lib/imageSize";
 import { playerPath } from "../lib/pagePaths";
 import { WidgetPanel } from "./Dashboard";
+import Headshot from "./Headshot";
 import { upcomingGamesOptions } from "./homeQueries";
 import { HighlightRowsSkeleton } from "./HomeSkeleton";
 
@@ -41,9 +40,7 @@ function FormRow({ seasonCode, stat, player }) {
           <span className="muted text-xs sm:w-16 sm:shrink-0">{stat.label}</span>
           {player && (
             <Link className="link-hover mt-1 flex min-w-0 items-center gap-2 wrap-anywhere sm:mt-0" to={playerPath(seasonCode, player.personKey, player.playerName)}>
-              {player.imageUrl && (
-                <RevealImage src={sizedImageUrl(player.imageUrl, PORTRAIT_WIDTH)} className="hidden size-9 shrink-0 rounded-full bg-base-200 object-cover object-top sm:block lg:hidden xl:block" />
-              )}
+              <Headshot imageUrl={player.imageUrl} />
               <span>
                 <span className="sr-only">Player profile for </span>
                 {displayName(player.playerName ?? player.personKey)}

@@ -18,11 +18,13 @@ import GameListToggle from "./GameListToggle";
 
 const LIST_ID = "latest-scores-list";
 
+// The TV code on a phone, the short name from sm. Screen readers always get the name.
 function Team({ team, won, home }) {
   return (
     <span className={`flex min-w-0 items-center gap-1.5 leading-tight wrap-anywhere ${home ? "flex-row-reverse text-right" : ""} ${won ? "font-bold" : "muted"}`}>
-      <Crest url={team?.crestUrl} className="size-6 flex-none max-[410px]:hidden" animate={false} />
-      {shortTeamName(team)}
+      <Crest url={team?.crestUrl} className="size-6 flex-none" animate={false} />
+      <span aria-hidden="true" className="sm:hidden">{teamCode(team)}</span>
+      <span className="max-sm:sr-only">{shortTeamName(team)}</span>
     </span>
   );
 }

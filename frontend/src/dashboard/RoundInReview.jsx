@@ -1,10 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { getRounds, getSeasonHighs } from "../lib/api";
 import { shortTeamName } from "../games/gameUtils";
 import { isForfeit } from "../lib/forfeit";
 import { ordinal } from "../teams/teamLeague";
 import Crest from "../lib/Crest";
+import { Silhouette } from "../lib/PlayerPortrait";
 import RevealImage from "../lib/RevealImage";
 import { PORTRAIT_WIDTH, sizedImageUrl } from "../lib/imageSize";
 import { gamePath } from "../lib/pagePaths";
@@ -12,8 +14,9 @@ import { displayName } from "../lib/playerName";
 import { stageRoundLabel } from "../lib/seasonFormat";
 import { useSeasonFormat } from "../lib/useSeasonFormat";
 import { WidgetPanel } from "./Dashboard";
+import Headshot from "./Headshot";
 import { HighlightRowsSkeleton } from "./HomeSkeleton";
-import { recentGamesOptions, upcomingGamesOptions, raceOptions } from "./homeQueries";
+import { homeStandingsOptions, recentGamesOptions, upcomingGamesOptions, raceOptions } from "./homeQueries";
 
 const HIGHS = [
   { metric: "pointsScored", label: "Points" },
@@ -74,7 +77,22 @@ function RoundMovement({ seasonCode, games, rounds, roundNumber }) {
   );
 }
 
-function RoundHigh({ seasonCode, record, label, games, featured = false }) {
+// The round's best player: their photo, or the club's crest when the photo is missing or fails, or a silhouette without either.
+function StandoutImage({ imageUrl, crestUrl }) {
+  const [failedUrl, setFailedUrl] = useState(null);
+  if (imageUrl && failedUrl !== imageUrl) {
+    return <RevealImage src={sizedImageUrl(imageUrl, PORTRAIT_WIDTH)} className="h-16 w-12 shrink-0 object-contain sm:h-20 sm:w-16" onError={() => setFailedUrl(imageUrl)} />;
+  }
+  return (
+    <Crest
+      url={crestUrl}
+      className="size-10 shrink-0 sm:size-12"
+      fallback={<span className="relative h-16 w-12 shrink-0 sm:h-20 sm:w-16"><Silhouette /></span>}
+    />
+  );
+}
+
+function RoundHigh({ seasonCode, record, label, games, crestUrl, featured = false }) {
   if (record?.value == null) return null;
   const game = games.find(entry => entry.gameCode === record.gameCode);
   const team = [game?.localTeam, game?.roadTeam].find(entry => entry?.clubCode === record.clubCode);
@@ -86,11 +104,7 @@ function RoundHigh({ seasonCode, record, label, games, featured = false }) {
   if (featured) {
     return (
       <Link to={to} data-testid="round-standout" className="group mb-2 flex items-center gap-3 rounded-field border-l-3 border-primary bg-base-200 p-3 sm:gap-4">
-        {record.playerImageUrl ? (
-          <RevealImage src={sizedImageUrl(record.playerImageUrl, PORTRAIT_WIDTH)} className="hidden h-20 w-16 shrink-0 object-contain sm:block" />
-        ) : (
-          <Crest url={team?.crestUrl} className="hidden size-12 shrink-0 sm:block" />
-        )}
+        <StandoutImage imageUrl={record.playerImageUrl} crestUrl={team?.crestUrl ?? crestUrl} />
         <div className="min-w-0 flex-1">
           <p className="round-high-label text-xs font-bold text-(--primary-text)">Highest Performance Index Rating</p>
           <p className="mt-1 text-lg leading-tight font-bold wrap-anywhere">{name}</p>
@@ -106,9 +120,12 @@ function RoundHigh({ seasonCode, record, label, games, featured = false }) {
   return (
     <Link to={to} className="group grid flex-1 grid-cols-[4.5rem_1fr_auto_auto] items-center gap-2 border-b border-base-300 py-2 text-sm last:border-0 sm:grid-cols-[5rem_1fr_auto_5rem]">
       <span className="muted text-xs font-semibold">{label}</span>
-      <span className="min-w-0 font-semibold wrap-anywhere group-hover:underline">
-        {name}
-        <span className="muted ml-1 text-xs font-normal">{record.clubTvCode ?? record.clubCode}</span>
+      <span className="flex min-w-0 items-center gap-2">
+        <Headshot imageUrl={record.playerImageUrl} />
+        <span className="min-w-0 font-semibold wrap-anywhere group-hover:underline">
+          {name}
+          <span className="muted ml-1 text-xs font-normal">{record.clubTvCode ?? record.clubCode}</span>
+        </span>
       </span>
       <span className="round-value font-display text-xl font-bold tabular-nums">{Number(record.value)}</span>
       <span className="muted text-right text-xs"><span className="max-sm:sr-only">Box score</span> &rarr;</span>
@@ -123,6 +140,8 @@ export default function RoundInReview() {
   const games = playedQuery.data?.games ?? [];
   const round = playedQuery.isSuccess && nextQuery.isSuccess ? finishedRound(games[0], nextQuery.data.games?.[0]) : null;
   const race = useQuery(raceOptions(seasonCode, "RS"));
+  // Every club's crest, from the standings Home already loads: the round's best game can be older than the latest ten.
+  const standingsQuery = useQuery(homeStandingsOptions(seasonCode, "RS"));
 
   const highsQuery = useQuery({
     queryKey: ["season-highs", seasonCode, round?.phaseCode, round?.roundNumber],
@@ -144,6 +163,7 @@ export default function RoundInReview() {
   const records = new Map((highsQuery.data?.cards ?? []).map((entry) => [entry.metric, entry.record]));
 
   const pir = records.get("pir");
+  const pirCrestUrl = standingsQuery.data?.standings?.find((entry) => entry.clubCode === pir?.clubCode)?.crestUrl;
   return (
     <WidgetPanel
       compact
@@ -160,7 +180,7 @@ export default function RoundInReview() {
         {round?.phaseCode === "RS" && (
           <RoundMovement seasonCode={seasonCode} games={games} rounds={race.data?.rounds} roundNumber={round.roundNumber} />
         )}
-        <RoundHigh featured seasonCode={seasonCode} games={games} record={pir} />
+        <RoundHigh featured seasonCode={seasonCode} games={games} record={pir} crestUrl={pirCrestUrl} />
         {HIGHS.map(({ metric, label }) => (
           <RoundHigh key={metric} label={label} seasonCode={seasonCode} games={games} record={records.get(metric)} />
         ))}

@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { HEIGHT } from "./support/layout";
+import { findPageOverflow, HEIGHT } from "./support/layout";
 import { textContrast } from "./support/contrast";
 
 test("first-place numerals have sufficient contrast on Home and Standings in both themes", async ({ page }) => {
@@ -66,6 +66,7 @@ test("Home uses the archived form heading and stays compact without portraits", 
   await expect(table.getByRole("link")).toHaveCount(4, { timeout: 30_000 });
   await expect(table.locator("[data-testid=leader-photo-placeholder]")).toHaveCount(0);
   await expect(table.getByRole("link").first()).toHaveAttribute("href", /^\/2004\/players\//);
+  await expect(table.locator("img")).toHaveCount(0);
 });
 
 test("Expanding either list focuses the first new game and collapsing restores the button", async ({ page }) => {
@@ -155,6 +156,93 @@ test("Round movement connects a verified win to two snapshots and respects group
   await page.reload();
   await expect(review.getByTestId("round-standout")).toContainText("John Smith");
   await expect(review).not.toContainText("climbed");
+});
+
+const IMAGES = "https://media-cdn.cortextech.io/home-test";
+const portrait = name => `${IMAGES}/${name}.png`;
+
+// One recent game (its Real Madrid TV code differs from the club code) and a round whose PIR leader played in an older game.
+// `photos` maps a player to an image name, or null for no photo; an image named "broken" fails to load.
+async function serveHomeImages(page, photos = {}) {
+  const imageUrl = name => {
+    const image = name in photos ? photos[name] : name;
+    return image && portrait(image);
+  };
+  await page.route("https://media-cdn.*/**", route => (route.request().url().includes("broken")
+    ? route.fulfill({ status: 404, body: "" })
+    : route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="75" height="100"><rect width="75" height="100" fill="blue"/></svg>' })));
+  await page.route("**/games?*", route => {
+    if (new URL(route.request().url()).searchParams.get("status") !== "played") return route.fallback();
+    return route.fulfill({ json: { games: [{
+      gameCode: 40, phaseCode: "RS", roundNumber: 4, roundName: "Round 4", played: true, scheduledAt: "2026-10-12T18:00:00Z",
+      localTeam: { clubCode: "MAD", tvCode: "RMB", name: "Real Madrid", abbreviatedName: "Real Madrid", crestUrl: portrait("crest-mad") },
+      roadTeam: { clubCode: "VIR", tvCode: "VIR", name: "Virtus Bologna", abbreviatedName: "Virtus", crestUrl: portrait("crest-vir") },
+      localScore: 105, roadScore: 113,
+    }] } });
+  });
+  const high = (metric, name, gameCode = 40) => ({ metric, record: {
+    gameCode, personKey: name, playerName: `${name}, Test`, clubCode: "BAR", clubTvCode: "BAR", clubName: "FC Barcelona", value: 20, playerImageUrl: imageUrl(name),
+  } });
+  await page.route("**/season-highs?*", route => route.fulfill({ json: { cards: [
+    high("pir", "Best", 31), high("pointsScored", "Scorer"), high("totalRebounds", "Rebounder"), high("assists", "Passer"),
+  ] } }));
+  const form = name => ({ personKey: name, playerName: `${name}, Test`, clubCode: "BAR", clubName: "FC Barcelona", imageUrl: imageUrl(name), recent: 20, season: 15 });
+  await page.route("**/leaders/form?*", route => route.fulfill({ json: { hasEligiblePlayers: true, leaders: {
+    pts: form("FormPoints"), reb: form("FormRebounds"), ast: form("FormAssists"), pir: form("FormPir"),
+  } } }));
+}
+
+async function expectImage(row, name) {
+  await row.scrollIntoViewIfNeeded();
+  const image = row.locator(`img[src*="/${name}.png"]`);
+  await expect(image).toBeVisible();
+  await expect(image).toHaveCSS("opacity", "1");
+  expect(await image.evaluate(el => el.naturalWidth)).toBeGreaterThan(0);
+}
+
+// 320px and the narrow two-column desktop are where the images used to be hidden.
+for (const width of [320, 1024]) {
+  test(`Home shows crests and every leader's photo at ${width}px`, async ({ page }) => {
+    await serveHomeImages(page);
+    await page.setViewportSize({ width, height: HEIGHT });
+    await page.goto("/2026/home");
+
+    const score = page.locator("#latest-scores-list .result-row");
+    await expectImage(score, "crest-mad");
+    await expectImage(score, "crest-vir");
+    await expect(score.getByText("RMB", { exact: true })).toBeVisible({ visible: width < 640 });
+    await expect(score).toHaveAccessibleName(/Real Madrid.*105.*113.*Virtus/);
+
+    const review = page.getByRole("group", { name: "Round in review" });
+    await expectImage(review.getByTestId("round-standout"), "Best");
+    await expect(review.getByTestId("round-standout")).toHaveAttribute("href", /\/31\?tab=box-score$/);
+    for (const name of ["Scorer", "Rebounder", "Passer"]) await expectImage(review.getByRole("link", { name: `Test ${name}` }), name);
+
+    const table = page.getByRole("table", { name: "Hot right now" });
+    for (const name of ["FormPoints", "FormRebounds", "FormAssists", "FormPir"]) {
+      const link = table.getByRole("link", { name: `Test ${name}` });
+      await expectImage(link, name);
+      await expect(link).toHaveAttribute("href", /^\/2026\/players\//);
+    }
+    expect((await findPageOverflow(page)).offenders).toEqual([]);
+  });
+}
+
+test("Missing and failed player photos leave a crest on the PIR card and text-only rows", async ({ page }) => {
+  await serveHomeImages(page, { Best: "broken-best", Scorer: null, Rebounder: "broken-row", FormPoints: null, FormRebounds: "broken-form" });
+  await page.setViewportSize({ width: 320, height: HEIGHT });
+  await page.goto("/2026/home");
+  const review = page.getByRole("group", { name: "Round in review" });
+  const standout = review.getByTestId("round-standout");
+  await standout.scrollIntoViewIfNeeded();
+  // The PIR game is not among the recent ones, so this crest comes from the standings.
+  await expect(standout.locator("img")).not.toHaveAttribute("src", /broken/);
+  await expect(standout.locator("img")).toHaveCSS("opacity", "1");
+  await expectImage(review.getByRole("link", { name: "Test Passer" }), "Passer");
+  for (const name of ["Scorer", "Rebounder"]) await expect(review.getByRole("link", { name: `Test ${name}` }).locator("img")).toHaveCount(0);
+  const table = page.getByRole("table", { name: "Hot right now" });
+  await expectImage(table.getByRole("link", { name: "Test FormPir" }), "FormPir");
+  for (const name of ["FormPoints", "FormRebounds"]) await expect(table.getByRole("link", { name: `Test ${name}` }).locator("img")).toHaveCount(0);
 });
 
 // Route styles stay loaded after navigation. A hard reload between pages hides these collisions.

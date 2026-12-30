@@ -345,78 +345,99 @@ export type RecordMetric =
   | "freeThrowsMade"
   | "pir";
 
-// Each player's regular-season games in a season (the group stage, and the Top 16 where there was one), as a subquery to join: a records
-// minimum counts these games, so the postseason does not decide who has enough.
-export function regularSeasonGames(seasonCode: string) {
-  return db.select({ personKey: seasonStatsTraditional.personKey, games: sql<number>`sum(${seasonStatsTraditional.gamesPlayed})::int`.as("regular_games") })
-    .from(seasonStatsTraditional)
-    .where(and(
-      eq(seasonStatsTraditional.competitionCode, COMPETITION_CODE),
-      eq(seasonStatsTraditional.seasonCode, seasonCode),
-      inArray(seasonStatsTraditional.phaseCode, ["RS", "TS"]),
-      eq(seasonStatsTraditional.mode, "accumulated"),
-    ))
-    .groupBy(seasonStatsTraditional.personKey)
-    .as("regular_season");
-}
+// The top players on one whole-season traditional metric across all supported seasons, in one query.
+// With `minGamesBySeason`, reads per-game averages filtered by each season's regular-season minimum.
+export async function getSeasonRecordRowsAll(
+  metric: RecordMetric,
+  limit: number,
+  minGamesBySeason?: number[],
+) {
+  const perGame = minGamesBySeason !== undefined;
+  const col = sql.identifier(SORTABLE_FIELDS[metric].name);
+  const seasonsParam = `{${SUPPORTED_SEASONS.join(",")}}`;
 
-// A season's top players on one whole-season total, for the records page: only the fields it shows. With `perGameMinGames`, the per-game
-// average instead, among the players with at least that many regular-season games (`regularGames`).
-export async function getSeasonRecordRows(seasonCode: string, metric: RecordMetric, limit: number, perGameMinGames?: number) {
-  const perGame = perGameMinGames !== undefined;
-  const column = SORTABLE_FIELDS[metric];
-  const regular = regularSeasonGames(seasonCode);
-  return catalogRead(() =>
-    db.select({
-      personKey: seasonStatsTraditional.personKey,
-      playerName: seasonStatsTraditional.playerName,
-      clubName: seasonStatsTraditional.clubName,
-      clubTvCodes: seasonStatsTraditional.clubTvCodes,
-      playerImageUrl: seasonStatsTraditional.playerImageUrl,
-      clubImageUrl: seasonStatsTraditional.clubImageUrl,
-      gamesPlayed: seasonStatsTraditional.gamesPlayed,
-      minGames: seasonStatsTraditional.minGames,
-      regularGames: regular.games,
-      value: column,
-    })
-      .from(seasonStatsTraditional)
-      .leftJoin(regular, eq(regular.personKey, seasonStatsTraditional.personKey))
-      .where(and(
-        eq(seasonStatsTraditional.competitionCode, COMPETITION_CODE),
-        eq(seasonStatsTraditional.seasonCode, seasonCode),
-        eq(seasonStatsTraditional.phaseCode, "all"),
-        eq(seasonStatsTraditional.mode, perGame ? "perGame" : "accumulated"),
-        perGame ? sql`coalesce(${regular.games}, 0) >= ${perGameMinGames}` : undefined,
-      ))
-      .orderBy(sql`${column} DESC NULLS LAST`, asc(seasonStatsTraditional.entryOrdinal))
-      .limit(limit),
-  );
-}
+  if (!perGame) {
+    const result = await catalogRead(() =>
+      db.execute(sql`
+        select s.season_code as "seasonCode", r.*
+        from unnest(${seasonsParam}::text[]) as s(season_code)
+        cross join lateral (
+          select st.person_key as "personKey",
+                 st.player_name as "playerName",
+                 st.club_name as "clubName",
+                 st.club_tv_codes as "clubTvCodes",
+                 st.player_image_url as "playerImageUrl",
+                 st.club_image_url as "clubImageUrl",
+                 null::int as "regularGames",
+                 st.${col} as "value"
+          from app_season_player_stats_traditional st
+          where st.competition_code = ${COMPETITION_CODE}
+            and st.season_code = s.season_code
+            and st.phase_code = 'all'
+            and st.mode = 'accumulated'
+            and st.${col} is not null
+          order by st.${col} desc, st.entry_ordinal asc
+          limit ${limit}
+        ) r
+      `),
+    );
+    return result.rows as Array<{
+      seasonCode: string;
+      personKey: string;
+      playerName: string | null;
+      clubName: string | null;
+      clubTvCodes: string | null;
+      playerImageUrl: string | null;
+      clubImageUrl: string | null;
+      regularGames: number | null;
+      value: string | null;
+    }>;
+  }
 
-// The best players on one whole-season total over every loaded season at once, for the record book: the same fields and order as
-// getSeasonRecordRows (highest first, then the oldest season, then the season's own order).
-export async function getLoadedSeasonsRecordRows(metric: RecordMetric, limit: number) {
-  const column = SORTABLE_FIELDS[metric];
-  return catalogRead(() =>
-    db.select({
-      seasonCode: seasonStatsTraditional.seasonCode,
-      personKey: seasonStatsTraditional.personKey,
-      playerName: seasonStatsTraditional.playerName,
-      clubName: seasonStatsTraditional.clubName,
-      clubTvCodes: seasonStatsTraditional.clubTvCodes,
-      playerImageUrl: seasonStatsTraditional.playerImageUrl,
-      clubImageUrl: seasonStatsTraditional.clubImageUrl,
-      value: column,
-    })
-      .from(seasonStatsTraditional)
-      .where(and(
-        eq(seasonStatsTraditional.competitionCode, COMPETITION_CODE),
-        inArray(seasonStatsTraditional.seasonCode, [...SUPPORTED_SEASONS]),
-        eq(seasonStatsTraditional.phaseCode, "all"),
-        eq(seasonStatsTraditional.mode, "accumulated"),
-        isNotNull(column),
-      ))
-      .orderBy(desc(column), asc(seasonStatsTraditional.seasonCode), asc(seasonStatsTraditional.entryOrdinal))
-      .limit(limit),
+  const minsParam = `{${minGamesBySeason.join(",")}}`;
+  const result = await catalogRead(() =>
+    db.execute(sql`
+      select s.season_code as "seasonCode", r.*
+      from unnest(${seasonsParam}::text[], ${minsParam}::int[]) as s(season_code, min_games)
+      cross join lateral (
+        select st.person_key as "personKey",
+               st.player_name as "playerName",
+               st.club_name as "clubName",
+               st.club_tv_codes as "clubTvCodes",
+               st.player_image_url as "playerImageUrl",
+               st.club_image_url as "clubImageUrl",
+               reg.regular_games as "regularGames",
+               st.${col} as "value"
+        from app_season_player_stats_traditional st
+        left join (
+          select person_key, sum(games_played)::int as regular_games
+          from app_season_player_stats_traditional
+          where competition_code = ${COMPETITION_CODE}
+            and season_code = s.season_code
+            and phase_code in ('RS', 'TS')
+            and mode = 'accumulated'
+          group by person_key
+        ) reg on reg.person_key = st.person_key
+        where st.competition_code = ${COMPETITION_CODE}
+          and st.season_code = s.season_code
+          and st.phase_code = 'all'
+          and st.mode = 'perGame'
+          and st.${col} is not null
+          and coalesce(reg.regular_games, 0) >= s.min_games
+        order by st.${col} desc, st.entry_ordinal asc
+        limit ${limit}
+      ) r
+    `),
   );
+  return result.rows as Array<{
+    seasonCode: string;
+    personKey: string;
+    playerName: string | null;
+    clubName: string | null;
+    clubTvCodes: string | null;
+    playerImageUrl: string | null;
+    clubImageUrl: string | null;
+    regularGames: number | null;
+    value: string | null;
+  }>;
 }

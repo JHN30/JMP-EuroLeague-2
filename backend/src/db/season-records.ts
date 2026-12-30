@@ -1,12 +1,13 @@
-import { and, asc, desc, eq, gte, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, getTableName, inArray, isNotNull, sql } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 import { db } from "./client";
+import { remembered } from "./remembered";
 import { gamePlayerAdvanced, gameTeamAdvanced, playerRoundRatings, playerRoundStats, playerRoundWinShares, standingsStats } from "./season-advanced-schema";
 import { catalogRead, SUPPORTED_SEASONS } from "./season-catalog";
 import { seasonFormat } from "./season-format-registry";
 import { getTeams } from "./season-identities";
-import { gamePlayerStats, gameTeamStats, games, seasonStatsTraditional } from "./season-schema";
-import { getLoadedSeasonsRecordRows, getSeasonRecordRows, regularSeasonGames, type RecordMetric } from "./season-stats";
+import { clubs, gamePlayerStats, gameTeamStats, games, standings } from "./season-schema";
+import { getSeasonRecordRowsAll, type RecordMetric } from "./season-stats";
 
 // The records the API serves: four kinds, each with the metrics it can rank. A metric is a key, a label and a group; the routes read this
 // list, so a new record is one entry here and one value source below.
@@ -221,9 +222,16 @@ function boxColumn(table: typeof gamePlayerStats | typeof gameTeamStats, key: st
   return columns[key];
 }
 
-// Each season's club crests and TV codes, by club code, from the season's team list (which already carries the TV codes). A club the list
-// does not have keeps its club code as its TV code and has no crest.
-async function clubLooks(seasonCode: string) {
+const SUPPORTED_SEASONS_ARRAY = `{${SUPPORTED_SEASONS.join(",")}}`;
+const SEASON_MIN_GAMES_ARRAY = `{${SUPPORTED_SEASONS.map(seasonMinGames).join(",")}}`;
+
+type ClubLooks = {
+  crestOf: (clubCode: string | null) => string | null;
+  tvCodeOf: (clubCode: string | null) => string | null;
+};
+
+// Each season's club crests and TV codes, by club code, from the season's team list (which already carries the TV codes).
+async function clubLooks(seasonCode: string): Promise<ClubLooks> {
   const teams = new Map((await getTeams(seasonCode)).map((team) => [team.clubCode, team]));
   return {
     crestOf: (clubCode: string | null) => (clubCode ? picture(teams.get(clubCode)?.crestUrl) : null),
@@ -231,58 +239,160 @@ async function clubLooks(seasonCode: string) {
   };
 }
 
+// All supported seasons' club crests and TV codes in two queries, cached for DATA_TTL_MS so multi-season records avoid 27x3 lookups.
+const getAllClubLooks = remembered(async function getAllClubLooks(): Promise<Map<string, ClubLooks>> {
+  const [clubRows, standingRows] = await Promise.all([
+    catalogRead(() =>
+      db.select({
+        seasonCode: clubs.seasonCode,
+        clubCode: clubs.clubCode,
+        abbreviatedName: clubs.abbreviatedName,
+        crestUrl: clubs.crestUrl,
+      })
+        .from(clubs)
+        .where(and(eq(clubs.competitionCode, COMPETITION_CODE), inArray(clubs.seasonCode, [...SUPPORTED_SEASONS]))),
+    ),
+    catalogRead(() =>
+      db.selectDistinctOn([standings.seasonCode, standings.clubCode], {
+        seasonCode: standings.seasonCode,
+        clubCode: standings.clubCode,
+        tvCode: standings.clubTvCode,
+      })
+        .from(standings)
+        .where(and(
+          eq(standings.competitionCode, COMPETITION_CODE),
+          inArray(standings.seasonCode, [...SUPPORTED_SEASONS]),
+          sql`btrim(${standings.clubTvCode}) <> ''`,
+        ))
+        .orderBy(standings.seasonCode, standings.clubCode, sql`(${standings.phaseCode} = 'RS') desc`, desc(standings.roundNumber)),
+    ),
+  ]);
+
+  const tvBySeason = new Map<string, Map<string, string>>();
+  for (const row of standingRows) {
+    if (!row.tvCode) continue;
+    let map = tvBySeason.get(row.seasonCode);
+    if (!map) {
+      map = new Map();
+      tvBySeason.set(row.seasonCode, map);
+    }
+    map.set(row.clubCode, row.tvCode.trim());
+  }
+
+  const clubsBySeason = new Map<string, Map<string, { crestUrl: string | null; tvCode: string }>>();
+  for (const club of clubRows) {
+    let map = clubsBySeason.get(club.seasonCode);
+    if (!map) {
+      map = new Map();
+      clubsBySeason.set(club.seasonCode, map);
+    }
+    const tvCode = tvBySeason.get(club.seasonCode)?.get(club.clubCode) ?? (club.abbreviatedName?.trim() || club.clubCode);
+    map.set(club.clubCode, { crestUrl: picture(club.crestUrl), tvCode });
+  }
+
+  const result = new Map<string, ClubLooks>();
+  for (const seasonCode of SUPPORTED_SEASONS) {
+    const seasonClubs = clubsBySeason.get(seasonCode) ?? new Map();
+    result.set(seasonCode, {
+      crestOf: (clubCode: string | null) => (clubCode ? (seasonClubs.get(clubCode)?.crestUrl ?? null) : null),
+      tvCodeOf: (clubCode: string | null) => (clubCode ? (seasonClubs.get(clubCode)?.tvCode ?? clubCode) : null),
+    });
+  }
+  return result;
+}, 1);
+
 // ---- Player seasons ----
 
-// An advanced player metric after the season's latest round (scope `all`, as the Leaders Advanced board reads them), for the players with two thirds
-// of the season's games and the metric's minutes or shots a game, so that nobody sets a record in a handful of games or minutes.
-async function advancedPlayerSeasonRows(seasonCode: string, key: string, minGames: number | undefined) {
+type AdvancedPlayerSeasonRow = {
+  seasonCode: string;
+  personKey: string;
+  playerName: string | null;
+  clubName: string | null;
+  clubTvCodes: string | null;
+  playerImageUrl: string | null;
+  clubImageUrl: string | null;
+  gamesPlayed: number | null;
+  value: string | number | null;
+};
+
+// An advanced player metric after each season's latest round (scope `all`), in one query using LATERAL index lookups.
+async function advancedPlayerSeasonRows(key: string, hasMinGames: boolean): Promise<AdvancedPlayerSeasonRow[]> {
   const { table, column, volume } = PLAYER_SEASON_ADVANCED.find((source) => source.metric.key === key)!;
-  const regular = regularSeasonGames(seasonCode);
-  const minutes = volume ? sql`${table.secondsPlayed} >= 600 * ${table.gamesPlayed}` : undefined;
-  const shots = volume === "shooting" ? sql`${playerRoundStats.fieldGoalsAttempted} >= 5 * ${playerRoundStats.gamesPlayed}` : undefined;
-  const inSeason = and(eq(table.competitionCode, COMPETITION_CODE), eq(table.seasonCode, seasonCode), eq(table.scope, "all"));
-  const [latest] = await catalogRead(() => db.select({ round: sql<number | null>`max(${table.roundNumber})` }).from(table).where(inSeason));
-  if (latest?.round === null || latest?.round === undefined) return [];
-  const round = latest.round;
-  return catalogRead(() =>
-    db.select({
-      personKey: table.personKey,
-      playerName: seasonStatsTraditional.playerName,
-      clubName: seasonStatsTraditional.clubName,
-      clubTvCodes: seasonStatsTraditional.clubTvCodes,
-      playerImageUrl: seasonStatsTraditional.playerImageUrl,
-      clubImageUrl: seasonStatsTraditional.clubImageUrl,
-      gamesPlayed: regular.games,
-      value: column,
-    })
-      .from(table)
-      .innerJoin(seasonStatsTraditional, and(
-        eq(seasonStatsTraditional.competitionCode, table.competitionCode),
-        eq(seasonStatsTraditional.seasonCode, table.seasonCode),
-        eq(seasonStatsTraditional.personKey, table.personKey),
-        eq(seasonStatsTraditional.phaseCode, "all"),
-        eq(seasonStatsTraditional.mode, "accumulated"),
-      ))
-      .leftJoin(regular, eq(regular.personKey, table.personKey))
-      .where(and(inSeason, eq(table.roundNumber, round), isNotNull(column), minutes, shots, minGames === undefined ? undefined : sql`coalesce(${regular.games}, 0) >= ${minGames}`))
-      .orderBy(desc(column), asc(table.personKey))
-      .limit(LIMIT),
+  const tableIdent = sql.identifier(getTableName(table));
+  const colIdent = sql.identifier(column.name);
+  const minutesFilter = volume ? sql`and t.seconds_played >= 600 * t.games_played` : sql``;
+  const shotsFilter = volume === "shooting" ? sql`and t.field_goals_attempted >= 5 * t.games_played` : sql``;
+  const minGamesFilter = hasMinGames ? sql`and coalesce(reg.regular_games, 0) >= l.min_games` : sql``;
+
+  const result = await catalogRead(() =>
+    db.execute(sql`
+      with seasons(season_code, min_games) as (
+        select * from unnest(${SUPPORTED_SEASONS_ARRAY}::text[], ${SEASON_MIN_GAMES_ARRAY}::int[])
+      ),
+      latest as (
+        select s.season_code, s.min_games, lr.round_number
+        from seasons s
+        cross join lateral (
+          select t.round_number
+          from ${tableIdent} t
+          where t.competition_code = ${COMPETITION_CODE}
+            and t.season_code = s.season_code
+            and t.scope = 'all'
+          order by t.round_number desc
+          limit 1
+        ) lr
+      )
+      select l.season_code as "seasonCode", r.*
+      from latest l
+      cross join lateral (
+        select t.person_key as "personKey",
+               st.player_name as "playerName",
+               st.club_name as "clubName",
+               st.club_tv_codes as "clubTvCodes",
+               st.player_image_url as "playerImageUrl",
+               st.club_image_url as "clubImageUrl",
+               reg.regular_games as "gamesPlayed",
+               t.${colIdent} as "value"
+        from ${tableIdent} t
+        inner join app_season_player_stats_traditional st
+          on st.competition_code = t.competition_code
+         and st.season_code = t.season_code
+         and st.person_key = t.person_key
+         and st.phase_code = 'all'
+         and st.mode = 'accumulated'
+        left join (
+          select person_key, sum(games_played)::int as regular_games
+          from app_season_player_stats_traditional
+          where competition_code = ${COMPETITION_CODE}
+            and season_code = l.season_code
+            and phase_code in ('RS', 'TS')
+            and mode = 'accumulated'
+          group by person_key
+        ) reg on reg.person_key = t.person_key
+        where t.competition_code = ${COMPETITION_CODE}
+          and t.season_code = l.season_code
+          and t.scope = 'all'
+          and t.round_number = l.round_number
+          and t.${colIdent} is not null
+          ${minutesFilter}
+          ${shotsFilter}
+          ${minGamesFilter}
+        order by t.${colIdent} desc, t.person_key asc
+        limit ${LIMIT}
+      ) r
+    `),
   );
+  return result.rows as AdvancedPlayerSeasonRow[];
 }
 
 async function playerSeasonRecords(metric: RecordMetricDef, per: RecordPer) {
-  const perSeason = await Promise.all(
-    SUPPORTED_SEASONS.map(async (seasonCode) => {
-      const minGames = metric.minGames === undefined ? undefined : seasonMinGames(seasonCode);
-      // A per-game record needs two thirds of the season's regular-season games, as a rating does, so a few hot games cannot set one.
-      const perGameMinGames = per === "game" ? seasonMinGames(seasonCode) : undefined;
-      const rows =
-        metric.group === "traditional" ? await getSeasonRecordRows(seasonCode, metric.key as RecordMetric, LIMIT, perGameMinGames) : await advancedPlayerSeasonRows(seasonCode, metric.key, minGames);
-      return rows.map((player) => ({
-        // The regular-season games behind a rating or a per-game average, and the season's minimum.
-        ...(minGames !== undefined && "gamesPlayed" in player ? { gamesPlayed: Number(player.gamesPlayed), minGames } : {}),
-        ...(perGameMinGames !== undefined && "regularGames" in player ? { gamesPlayed: Number(player.regularGames ?? 0), minGames: perGameMinGames } : {}),
-        seasonCode,
+  if (metric.group === "traditional") {
+    const minGamesBySeason = per === "game" ? SUPPORTED_SEASONS.map(seasonMinGames) : undefined;
+    const rows = await getSeasonRecordRowsAll(metric.key as RecordMetric, LIMIT, minGamesBySeason);
+    return best(
+      rows.map((player) => ({
+        ...(per === "game" ? { gamesPlayed: Number(player.regularGames ?? 0), minGames: seasonMinGames(player.seasonCode) } : {}),
+        seasonCode: player.seasonCode,
         personKey: player.personKey,
         playerName: player.playerName,
         clubName: player.clubName,
@@ -290,100 +400,225 @@ async function playerSeasonRecords(metric: RecordMetricDef, per: RecordPer) {
         playerImageUrl: picture(player.playerImageUrl),
         clubImageUrl: picture(player.clubImageUrl),
         value: player.value,
-      }));
-    }),
+      })),
+      () => 0,
+    );
+  }
+
+  const hasMinGames = metric.minGames !== undefined;
+  const rows = await advancedPlayerSeasonRows(metric.key, hasMinGames);
+  return best(
+    rows.map((player) => ({
+      ...(hasMinGames ? { gamesPlayed: Number(player.gamesPlayed), minGames: seasonMinGames(player.seasonCode) } : {}),
+      seasonCode: player.seasonCode,
+      personKey: player.personKey,
+      playerName: player.playerName,
+      clubName: player.clubName,
+      clubTvCodes: player.clubTvCodes,
+      playerImageUrl: picture(player.playerImageUrl),
+      clubImageUrl: picture(player.clubImageUrl),
+      value: player.value === null ? null : Number(player.value),
+    })),
+    () => 0,
   );
-  return best(perSeason.flat(), () => 0);
 }
 
 // ---- Single games ----
 
+type SingleGameRow = {
+  seasonCode: string;
+  gameCode: number;
+  personKey: string;
+  playerName: string | null;
+  clubName: string | null;
+  clubCode: string | null;
+  playerImageUrl: string | null;
+  scheduledAt: Date | string | null;
+  value: string | number | null;
+};
+
+function toDate(value: Date | string | null): Date | null {
+  if (value === null || value === undefined) return null;
+  return value instanceof Date ? value : new Date(value);
+}
+
 async function singleGameRecords(metric: RecordMetricDef) {
-  const perSeason = await Promise.all(
-    SUPPORTED_SEASONS.map(async (seasonCode) => {
-      const shape = {
-        gameCode: gamePlayerStats.gameCode,
-        personKey: gamePlayerStats.personKey,
-        playerName: gamePlayerStats.personName,
-        clubName: gamePlayerStats.clubName,
-        clubCode: gamePlayerStats.clubCode,
-        playerImageUrl: gamePlayerStats.headshotUrl,
-        scheduledAt: games.scheduledAt,
-      };
-      const gameJoin = and(
-        eq(games.competitionCode, gamePlayerStats.competitionCode),
-        eq(games.seasonCode, gamePlayerStats.seasonCode),
-        eq(games.gameCode, gamePlayerStats.gameCode),
-      );
-      const played = and(eq(gamePlayerStats.competitionCode, COMPETITION_CODE), eq(gamePlayerStats.seasonCode, seasonCode), eq(games.played, true));
-      const [rows, looks] = await Promise.all([
-        metric.group === "traditional"
-          ? catalogRead(() => {
-              const column = boxColumn(gamePlayerStats, metric.key);
-              return db.select({ ...shape, value: column }).from(gamePlayerStats).innerJoin(games, gameJoin).where(played).orderBy(desc(column)).limit(LIMIT);
-            })
-          : catalogRead(() =>
-              db.select({ ...shape, value: metric.key === "gamePer" ? gamePlayerAdvanced.gamePer : gamePlayerAdvanced.gameScore })
-                .from(gamePlayerAdvanced)
-                .innerJoin(gamePlayerStats, and(
-                  eq(gamePlayerStats.competitionCode, gamePlayerAdvanced.competitionCode),
-                  eq(gamePlayerStats.seasonCode, gamePlayerAdvanced.seasonCode),
-                  eq(gamePlayerStats.gameCode, gamePlayerAdvanced.gameCode),
-                  eq(gamePlayerStats.side, gamePlayerAdvanced.side),
-                  eq(gamePlayerStats.personKey, gamePlayerAdvanced.personKey),
+  const [rows, allLooks] = await Promise.all([
+    metric.group === "traditional"
+      ? catalogRead(async () => {
+          const colIdent = sql.identifier(boxColumn(gamePlayerStats, metric.key).name);
+          const result = await db.execute(sql`
+            select s.season_code as "seasonCode", r.*
+            from unnest(${SUPPORTED_SEASONS_ARRAY}::text[]) as s(season_code)
+            cross join lateral (
+              select p.game_code as "gameCode",
+                     p.person_key as "personKey",
+                     p.person_name as "playerName",
+                     p.club_name as "clubName",
+                     p.club_code as "clubCode",
+                     p.headshot_url as "playerImageUrl",
+                     (select g.scheduled_at from app_games g
+                      where g.competition_code = ${COMPETITION_CODE}
+                        and g.season_code = s.season_code
+                        and g.game_code = p.game_code) as "scheduledAt",
+                     p.${colIdent} as "value"
+              from app_game_player_stats p
+              where p.competition_code = ${COMPETITION_CODE}
+                and p.season_code = s.season_code
+                and p.${colIdent} is not null
+                and p.game_code = any(array(
+                  select g.game_code from app_games g
+                  where g.competition_code = ${COMPETITION_CODE}
+                    and g.season_code = s.season_code
+                    and g.played = true
                 ))
-                .innerJoin(games, gameJoin)
-                .where(
-                  metric.key === "gamePer"
-                    ? and(played, isNotNull(gamePlayerAdvanced.gamePer), gte(gamePlayerAdvanced.secondsPlayed, 600))
-                    : and(played, isNotNull(gamePlayerAdvanced.gameScore)),
-                )
-                .orderBy(desc(metric.key === "gamePer" ? gamePlayerAdvanced.gamePer : gamePlayerAdvanced.gameScore))
-                .limit(LIMIT),
-            ),
-        clubLooks(seasonCode),
-      ]);
-      return rows.map(({ clubCode, playerImageUrl, ...row }) => ({
-        ...row,
-        seasonCode,
-        playerImageUrl: picture(playerImageUrl),
-        clubImageUrl: looks.crestOf(clubCode),
-        clubTvCode: clubCode === null ? null : looks.tvCodeOf(clubCode),
-      }));
-    }),
-  );
-  return best(perSeason.flat(), (a, b) => a.gameCode - b.gameCode || a.personKey.localeCompare(b.personKey));
+              order by p.${colIdent} desc, p.game_code asc, p.person_key asc
+              limit ${LIMIT}
+            ) r
+          `);
+          return result.rows as SingleGameRow[];
+        })
+      : catalogRead(async () => {
+          const colIdent = sql.identifier((metric.key === "gamePer" ? gamePlayerAdvanced.gamePer : gamePlayerAdvanced.gameScore).name);
+          const minutesFilter = metric.key === "gamePer" ? sql`and a.seconds_played >= 600` : sql``;
+          const result = await db.execute(sql`
+            with top_adv as (
+              select s.season_code, r.*
+              from unnest(${SUPPORTED_SEASONS_ARRAY}::text[]) as s(season_code)
+              cross join lateral (
+                select a.game_code, a.side, a.person_key, a.${colIdent} as value
+                from app_game_player_advanced a
+                where a.competition_code = ${COMPETITION_CODE}
+                  and a.season_code = s.season_code
+                  and a.${colIdent} is not null
+                  ${minutesFilter}
+                  and a.game_code = any(array(
+                    select g.game_code from app_games g
+                    where g.competition_code = ${COMPETITION_CODE}
+                      and g.season_code = s.season_code
+                      and g.played = true
+                  ))
+                order by a.${colIdent} desc, a.game_code asc, a.person_key asc
+                limit ${LIMIT}
+              ) r
+            )
+            select t.season_code as "seasonCode",
+                   t.game_code as "gameCode",
+                   t.person_key as "personKey",
+                   p.person_name as "playerName",
+                   p.club_name as "clubName",
+                   p.club_code as "clubCode",
+                   p.headshot_url as "playerImageUrl",
+                   g.scheduled_at as "scheduledAt",
+                   t.value as "value"
+            from top_adv t
+            inner join app_game_player_stats p
+              on p.competition_code = ${COMPETITION_CODE}
+             and p.season_code = t.season_code
+             and p.game_code = t.game_code
+             and p.side = t.side
+             and p.person_key = t.person_key
+            inner join app_games g
+              on g.competition_code = ${COMPETITION_CODE}
+             and g.season_code = t.season_code
+             and g.game_code = t.game_code
+          `);
+          return result.rows as SingleGameRow[];
+        }),
+    getAllClubLooks(),
+  ]);
+
+  const shaped = rows.map(({ clubCode, playerImageUrl, value, scheduledAt, ...row }) => {
+    const looks = allLooks.get(row.seasonCode);
+    return {
+      gameCode: Number(row.gameCode),
+      personKey: row.personKey,
+      playerName: row.playerName,
+      clubName: row.clubName,
+      scheduledAt: toDate(scheduledAt),
+      value: metric.group === "advanced" && value !== null ? Number(value) : value,
+      seasonCode: row.seasonCode,
+      playerImageUrl: picture(playerImageUrl),
+      clubImageUrl: looks?.crestOf(clubCode) ?? null,
+      clubTvCode: clubCode === null ? null : (looks?.tvCodeOf(clubCode) ?? clubCode),
+    };
+  });
+  return best(shaped, (a, b) => a.gameCode - b.gameCode || a.personKey.localeCompare(b.personKey));
 }
 
 // ---- Team seasons ----
+
+type AdvancedTeamSeasonRow = {
+  seasonCode: string;
+  clubCode: string;
+  clubName: string | null;
+  gamesPlayed: number;
+  value: string | number | null;
+};
 
 // A club plays every game of its regular season, so its games so far meet the minimum once two thirds of a season in progress are played, and the
 // postseason never decides it.
 async function teamSeasonRecords(metric: RecordMetricDef, per: RecordPer) {
   if (metric.group === "advanced") {
-    // A club's rating after the season's latest round (scope `all`), as the standings read it.
-    const perSeason = await Promise.all(
-      SUPPORTED_SEASONS.map(async (seasonCode) => {
-        const column = columnOf(TEAM_SEASON_ADVANCED, metric.key);
-        const inSeason = and(eq(standingsStats.competitionCode, COMPETITION_CODE), eq(standingsStats.seasonCode, seasonCode), eq(standingsStats.scope, "all"));
-        const [latest] = await catalogRead(() => db.select({ round: sql<number | null>`max(${standingsStats.roundNumber})` }).from(standingsStats).where(inSeason));
-        if (latest?.round === null || latest?.round === undefined) return [];
-        const round = latest.round;
-        const minGames = metric.minGames === undefined ? undefined : seasonMinGames(seasonCode);
-        const [rows, looks] = await Promise.all([
-          catalogRead(() =>
-            db.select({ clubCode: standingsStats.clubCode, clubName: standingsStats.clubName, gamesPlayed: standingsStats.gamesPlayed, value: column })
-              .from(standingsStats)
-              .where(and(inSeason, eq(standingsStats.roundNumber, round), isNotNull(column), minGames === undefined ? undefined : gte(standingsStats.gamesPlayed, minGames)))
-              .orderBy(metric.lowerIsBetter ? asc(column) : desc(column), asc(standingsStats.clubCode))
-              .limit(LIMIT),
+    const colIdent = sql.identifier(columnOf(TEAM_SEASON_ADVANCED, metric.key).name);
+    const hasMinGames = metric.minGames !== undefined;
+    const orderDir = metric.lowerIsBetter ? sql`asc` : sql`desc`;
+    const minGamesFilter = hasMinGames ? sql`and st.games_played >= l.min_games` : sql``;
+    const [rows, allLooks] = await Promise.all([
+      catalogRead(async () => {
+        const result = await db.execute(sql`
+          with seasons(season_code, min_games) as (
+            select * from unnest(${SUPPORTED_SEASONS_ARRAY}::text[], ${SEASON_MIN_GAMES_ARRAY}::int[])
           ),
-          clubLooks(seasonCode),
-        ]);
-        return rows.map((row) => ({ seasonCode, ...row, ...(minGames !== undefined ? { minGames } : {}), clubTvCode: looks.tvCodeOf(row.clubCode), clubImageUrl: looks.crestOf(row.clubCode) }));
+          latest as (
+            select s.season_code, s.min_games, lr.round_number
+            from seasons s
+            cross join lateral (
+              select st.round_number
+              from app_standings_stats st
+              where st.competition_code = ${COMPETITION_CODE}
+                and st.season_code = s.season_code
+                and st.scope = 'all'
+              order by st.round_number desc
+              limit 1
+            ) lr
+          )
+          select l.season_code as "seasonCode", r.*
+          from latest l
+          cross join lateral (
+            select st.club_code as "clubCode",
+                   st.club_name as "clubName",
+                   st.games_played as "gamesPlayed",
+                   st.${colIdent} as "value"
+            from app_standings_stats st
+            where st.competition_code = ${COMPETITION_CODE}
+              and st.season_code = l.season_code
+              and st.scope = 'all'
+              and st.round_number = l.round_number
+              and st.${colIdent} is not null
+              ${minGamesFilter}
+            order by st.${colIdent} ${orderDir}, st.club_code asc
+            limit ${LIMIT}
+          ) r
+        `);
+        return result.rows as AdvancedTeamSeasonRow[];
       }),
-    );
-    return best(perSeason.flat(), (a, b) => a.clubCode.localeCompare(b.clubCode), metric.lowerIsBetter);
+      getAllClubLooks(),
+    ]);
+    const shaped = rows.map(({ value, ...row }) => {
+      const looks = allLooks.get(row.seasonCode);
+      return {
+        seasonCode: row.seasonCode,
+        clubCode: row.clubCode,
+        clubName: row.clubName,
+        gamesPlayed: Number(row.gamesPlayed),
+        value: value === null ? null : Number(value),
+        ...(hasMinGames ? { minGames: seasonMinGames(row.seasonCode) } : {}),
+        clubTvCode: looks?.tvCodeOf(row.clubCode) ?? row.clubCode,
+        clubImageUrl: looks?.crestOf(row.clubCode) ?? null,
+      };
+    });
+    return best(shaped, (a, b) => a.clubCode.localeCompare(b.clubCode), metric.lowerIsBetter);
   }
 
   // The season's sum of the club's game totals, over the games played; per game, that sum over those games.
@@ -392,22 +627,25 @@ async function teamSeasonRecords(metric: RecordMetricDef, per: RecordPer) {
   const clubName = sql<string | null>`case when ${gameTeamStats.side} = 'local' then ${games.localClubName} else ${games.roadClubName} end`;
   const total = sql<string | null>`sum(${column})`;
   const played = sql<number>`count(*)::int`;
-  const totals = await catalogRead(() =>
-    db.select({ seasonCode: gameTeamStats.seasonCode, clubCode, clubName, gamesPlayed: played, value: total })
-      .from(gameTeamStats)
-      .innerJoin(games, and(
-        eq(games.competitionCode, gameTeamStats.competitionCode),
-        eq(games.seasonCode, gameTeamStats.seasonCode),
-        eq(games.gameCode, gameTeamStats.gameCode),
-      ))
-      .where(and(
-        eq(gameTeamStats.competitionCode, COMPETITION_CODE),
-        inArray(gameTeamStats.seasonCode, [...SUPPORTED_SEASONS]),
-        eq(gameTeamStats.statsKind, "total"),
-        eq(games.played, true),
-      ))
-      .groupBy(gameTeamStats.seasonCode, clubCode, clubName),
-  );
+  const [totals, allLooks] = await Promise.all([
+    catalogRead(() =>
+      db.select({ seasonCode: gameTeamStats.seasonCode, clubCode, clubName, gamesPlayed: played, value: total })
+        .from(gameTeamStats)
+        .innerJoin(games, and(
+          eq(games.competitionCode, gameTeamStats.competitionCode),
+          eq(games.seasonCode, gameTeamStats.seasonCode),
+          eq(games.gameCode, gameTeamStats.gameCode),
+        ))
+        .where(and(
+          eq(gameTeamStats.competitionCode, COMPETITION_CODE),
+          inArray(gameTeamStats.seasonCode, [...SUPPORTED_SEASONS]),
+          eq(gameTeamStats.statsKind, "total"),
+          eq(games.played, true),
+        ))
+        .groupBy(gameTeamStats.seasonCode, clubCode, clubName),
+    ),
+    getAllClubLooks(),
+  ]);
   // A club needs two thirds of the season's regular-season games for a per-game record, as for the season ratings, so a few games cannot set one.
   const rows =
     per === "game"
@@ -416,10 +654,9 @@ async function teamSeasonRecords(metric: RecordMetricDef, per: RecordPer) {
           return row.gamesPlayed >= minGames && value !== null ? [{ ...row, minGames, value: Number(value) / row.gamesPlayed }] : [];
         })
       : totals.map(({ seasonCode, clubCode, clubName, value }) => ({ seasonCode, clubCode, clubName, value }));
-  const looks = new Map<string, Awaited<ReturnType<typeof clubLooks>>>(await Promise.all(SUPPORTED_SEASONS.map(async (seasonCode) => [seasonCode, await clubLooks(seasonCode)] as const)));
   const withClub = rows.flatMap((row) => {
     if (row.clubCode === null) return [];
-    const seasonLooks = looks.get(row.seasonCode);
+    const seasonLooks = allLooks.get(row.seasonCode);
     return [{ ...row, clubCode: row.clubCode, clubTvCode: seasonLooks?.tvCodeOf(row.clubCode) ?? row.clubCode, clubImageUrl: seasonLooks?.crestOf(row.clubCode) ?? null }];
   });
   return best(withClub, (a, b) => a.clubCode.localeCompare(b.clubCode));
@@ -428,77 +665,83 @@ async function teamSeasonRecords(metric: RecordMetricDef, per: RecordPer) {
 // ---- Team games ----
 
 type TeamGameRow = {
+  seasonCode: string;
   gameCode: number;
   clubCode: string | null;
   clubName: string | null;
   opponentClubCode: string | null;
   opponentName: string | null;
-  scheduledAt: (typeof games.$inferSelect)["scheduledAt"];
+  scheduledAt: Date | string | null;
   value: string | number | null;
 };
 
 async function teamGameRecords(metric: RecordMetricDef) {
-  const perSeason = await Promise.all(
-    SUPPORTED_SEASONS.map(async (seasonCode) => {
-      const isLocal = (table: typeof gameTeamStats | typeof gameTeamAdvanced) => sql`${table.side} = 'local'`;
-      const ownCode = (table: typeof gameTeamStats | typeof gameTeamAdvanced) => sql<string | null>`case when ${isLocal(table)} then ${games.localClubCode} else ${games.roadClubCode} end`;
-      const ownName = (table: typeof gameTeamStats | typeof gameTeamAdvanced) => sql<string | null>`case when ${isLocal(table)} then ${games.localClubName} else ${games.roadClubName} end`;
-      const otherCode = (table: typeof gameTeamStats | typeof gameTeamAdvanced) => sql<string | null>`case when ${isLocal(table)} then ${games.roadClubCode} else ${games.localClubCode} end`;
-      const otherName = (table: typeof gameTeamStats | typeof gameTeamAdvanced) => sql<string | null>`case when ${isLocal(table)} then ${games.roadClubName} else ${games.localClubName} end`;
-      const [rows, looks] = await Promise.all([
-        (metric.group === "traditional"
-          ? catalogRead(() => {
-              const column = boxColumn(gameTeamStats, metric.key);
-              return db.select({
-                gameCode: gameTeamStats.gameCode,
-                clubCode: ownCode(gameTeamStats),
-                clubName: ownName(gameTeamStats),
-                opponentClubCode: otherCode(gameTeamStats),
-                opponentName: otherName(gameTeamStats),
-                scheduledAt: games.scheduledAt,
-                value: column,
-              })
-                .from(gameTeamStats)
-                .innerJoin(games, and(
-                  eq(games.competitionCode, gameTeamStats.competitionCode),
-                  eq(games.seasonCode, gameTeamStats.seasonCode),
-                  eq(games.gameCode, gameTeamStats.gameCode),
-                ))
-                .where(and(eq(gameTeamStats.competitionCode, COMPETITION_CODE), eq(gameTeamStats.seasonCode, seasonCode), eq(gameTeamStats.statsKind, "total"), eq(games.played, true)))
-                .orderBy(desc(column))
-                .limit(LIMIT);
-            })
-          : catalogRead(() => {
-              const column = columnOf(TEAM_GAME_ADVANCED, metric.key);
-              return db.select({
-                gameCode: gameTeamAdvanced.gameCode,
-                clubCode: ownCode(gameTeamAdvanced),
-                clubName: ownName(gameTeamAdvanced),
-                opponentClubCode: otherCode(gameTeamAdvanced),
-                opponentName: otherName(gameTeamAdvanced),
-                scheduledAt: games.scheduledAt,
-                value: column,
-              })
-                .from(gameTeamAdvanced)
-                .innerJoin(games, and(
-                  eq(games.competitionCode, gameTeamAdvanced.competitionCode),
-                  eq(games.seasonCode, gameTeamAdvanced.seasonCode),
-                  eq(games.gameCode, gameTeamAdvanced.gameCode),
-                ))
-                .where(and(eq(gameTeamAdvanced.competitionCode, COMPETITION_CODE), eq(gameTeamAdvanced.seasonCode, seasonCode), eq(games.played, true), isNotNull(column)))
-                .orderBy(metric.lowerIsBetter ? asc(column) : desc(column))
-                .limit(LIMIT);
-            })) as Promise<TeamGameRow[]>,
-        clubLooks(seasonCode),
-      ]);
-      return rows.flatMap((row) =>
-        row.clubCode === null
-          ? []
-          : [{ ...row, seasonCode, clubCode: row.clubCode, clubTvCode: looks.tvCodeOf(row.clubCode), clubImageUrl: looks.crestOf(row.clubCode), opponentTvCode: looks.tvCodeOf(row.opponentClubCode) }],
-      );
+  const isTraditional = metric.group === "traditional";
+  const tableIdent = sql.identifier(getTableName(isTraditional ? gameTeamStats : gameTeamAdvanced));
+  const colIdent = sql.identifier((isTraditional ? boxColumn(gameTeamStats, metric.key) : columnOf(TEAM_GAME_ADVANCED, metric.key)).name);
+  const statsKindFilter = isTraditional ? sql`and t.stats_kind = 'total'` : sql``;
+  const orderDir = metric.lowerIsBetter ? sql`asc` : sql`desc`;
+
+  const [rows, allLooks] = await Promise.all([
+    catalogRead(async () => {
+      const result = await db.execute(sql`
+        with top_games as (
+          select s.season_code, r.*
+          from unnest(${SUPPORTED_SEASONS_ARRAY}::text[]) as s(season_code)
+          cross join lateral (
+            select t.game_code, t.side, t.${colIdent} as value
+            from ${tableIdent} t
+            where t.competition_code = ${COMPETITION_CODE}
+              and t.season_code = s.season_code
+              ${statsKindFilter}
+              and t.${colIdent} is not null
+              and t.game_code = any(array(
+                select g.game_code from app_games g
+                where g.competition_code = ${COMPETITION_CODE}
+                  and g.season_code = s.season_code
+                  and g.played = true
+              ))
+            order by t.${colIdent} ${orderDir}, t.game_code asc, t.side asc
+            limit ${LIMIT}
+          ) r
+        )
+        select t.season_code as "seasonCode",
+               t.game_code as "gameCode",
+               case when t.side = 'local' then g.local_club_code else g.road_club_code end as "clubCode",
+               case when t.side = 'local' then g.local_club_name else g.road_club_name end as "clubName",
+               case when t.side = 'local' then g.road_club_code else g.local_club_code end as "opponentClubCode",
+               case when t.side = 'local' then g.road_club_name else g.local_club_name end as "opponentName",
+               g.scheduled_at as "scheduledAt",
+               t.value as "value"
+        from top_games t
+        inner join app_games g
+          on g.competition_code = ${COMPETITION_CODE}
+         and g.season_code = t.season_code
+         and g.game_code = t.game_code
+      `);
+      return result.rows as TeamGameRow[];
     }),
-  );
-  return best(perSeason.flat(), (a, b) => a.gameCode - b.gameCode || a.clubCode.localeCompare(b.clubCode), metric.lowerIsBetter);
+    getAllClubLooks(),
+  ]);
+
+  const shaped = rows.flatMap(({ value, scheduledAt, ...row }) => {
+    if (row.clubCode === null) return [];
+    const looks = allLooks.get(row.seasonCode);
+    return [{
+      gameCode: Number(row.gameCode),
+      clubCode: row.clubCode,
+      clubName: row.clubName,
+      opponentClubCode: row.opponentClubCode,
+      opponentName: row.opponentName,
+      scheduledAt: toDate(scheduledAt),
+      value: !isTraditional && value !== null ? Number(value) : value,
+      seasonCode: row.seasonCode,
+      clubTvCode: looks?.tvCodeOf(row.clubCode) ?? row.clubCode,
+      clubImageUrl: looks?.crestOf(row.clubCode) ?? null,
+      opponentTvCode: looks?.tvCodeOf(row.opponentClubCode) ?? null,
+    }];
+  });
+  return best(shaped, (a, b) => a.gameCode - b.gameCode || a.clubCode.localeCompare(b.clubCode), metric.lowerIsBetter);
 }
 
 // The best 50 rows of one record kind and metric over the loaded seasons (highest first), the best of each season and the progression.
@@ -514,23 +757,73 @@ export async function getRecordRows(kind: RecordKind, metric: RecordMetricDef, p
 
 // The headline records of the book, the same six for every kind, in the order the page shows them.
 const BOOK_METRICS = ["pointsScored", "totalRebounds", "assists", "steals", "blocks", "pir"] as const;
+type BookMetricKey = (typeof BOOK_METRICS)[number];
+const BOOK_COLUMNS: ReadonlyArray<{ key: BookMetricKey; col: string }> = [
+  { key: "pointsScored", col: "points" },
+  { key: "totalRebounds", col: "total_rebounds" },
+  { key: "assists", col: "assists" },
+  { key: "steals", col: "steals" },
+  { key: "blocks", col: "blocks" },
+  { key: "pir", col: "pir" },
+];
 // The record and the row behind it, for the margin.
 const BOOK_ROWS = 2;
 
-// Each season's crests and TV codes, read only for the seasons a few rows come from.
-async function looksFor(seasonCodes: string[]) {
-  return new Map(await Promise.all([...new Set(seasonCodes)].map(async (seasonCode) => [seasonCode, await clubLooks(seasonCode)] as const)));
+function groupByMetric<Row extends { metric: string }>(rows: Row[]): Map<string, Row[]> {
+  const map = new Map<string, Row[]>();
+  for (const row of rows) {
+    const list = map.get(row.metric);
+    if (list) list.push(row);
+    else map.set(row.metric, [row]);
+  }
+  return map;
 }
 
-async function bookPlayerSeasons(metric: RecordMetricDef) {
-  const rows = await getLoadedSeasonsRecordRows(metric.key as RecordMetric, BOOK_ROWS);
-  const shaped = rows.map((player) => ({ ...player, playerImageUrl: picture(player.playerImageUrl), clubImageUrl: picture(player.clubImageUrl) }));
-  return best(shaped, () => 0).records;
+async function bookPlayerSeasonsAll(): Promise<Map<string, RecordRow[]>> {
+  const branches = BOOK_COLUMNS.map(({ key, col }) => {
+    const id = sql.identifier(col);
+    return sql`(select ${key} as "metric", season_code as "seasonCode", person_key as "personKey", player_name as "playerName", club_name as "clubName", club_tv_codes as "clubTvCodes", player_image_url as "playerImageUrl", club_image_url as "clubImageUrl", ${id} as "value" from base where ${id} is not null order by ${id} desc, season_code asc, entry_ordinal asc limit ${BOOK_ROWS})`;
+  });
+  const result = await catalogRead(() =>
+    db.execute(sql`
+      with base as materialized (
+        select season_code, person_key, player_name, club_name, club_tv_codes, player_image_url, club_image_url, entry_ordinal,
+               points, total_rebounds, assists, steals, blocks, pir
+        from app_season_player_stats_traditional
+        where competition_code = ${COMPETITION_CODE}
+          and season_code = any(${SUPPORTED_SEASONS_ARRAY}::text[])
+          and phase_code = 'all'
+          and mode = 'accumulated'
+      )
+      ${sql.join(branches, sql` union all `)}
+    `),
+  );
+  type Row = {
+    metric: string;
+    seasonCode: string;
+    personKey: string;
+    playerName: string | null;
+    clubName: string | null;
+    clubTvCodes: string | null;
+    playerImageUrl: string | null;
+    clubImageUrl: string | null;
+    value: string | null;
+  };
+  const grouped = groupByMetric(result.rows as Row[]);
+  const out = new Map<string, RecordRow[]>();
+  for (const key of BOOK_METRICS) {
+    const shaped = (grouped.get(key) ?? []).map(({ metric: _m, ...player }) => ({
+      ...player,
+      playerImageUrl: picture(player.playerImageUrl),
+      clubImageUrl: picture(player.clubImageUrl),
+    }));
+    out.set(key, best(shaped, () => 0).records);
+  }
+  return out;
 }
 
-// The best single games for one box-score metric, best first, from the given seasons. The record book reads every loaded season;
-// Overview's season highs read one.
-// `round` narrows the games to one round of one phase (Home's Round in review).
+// The best single games for one box-score metric, best first, from the given seasons. Overview's season highs and Home's
+// Round in review read one season (or one round).
 function singleGameRows(metric: RecordMetricDef, seasonCodes: string[], limit: number, round?: { phaseCode: string; roundNumber: number }) {
   const column = boxColumn(gamePlayerStats, metric.key);
   const inRound = round ? and(eq(games.phaseCode, round.phaseCode), eq(games.roundNumber, round.roundNumber)) : undefined;
@@ -556,16 +849,115 @@ function singleGameRows(metric: RecordMetricDef, seasonCodes: string[], limit: n
   );
 }
 
-async function bookSingleGames(metric: RecordMetricDef) {
-  const rows = await singleGameRows(metric, [...SUPPORTED_SEASONS], BOOK_ROWS);
-  const looks = await looksFor(rows.map((row) => row.seasonCode));
-  const shaped = rows.map(({ clubCode, playerImageUrl, localClubCode, roadClubCode, ...row }) => ({
-    ...row,
-    playerImageUrl: picture(playerImageUrl),
-    clubImageUrl: looks.get(row.seasonCode)?.crestOf(clubCode) ?? null,
-    clubTvCode: clubCode === null ? null : (looks.get(row.seasonCode)?.tvCodeOf(clubCode) ?? clubCode),
-  }));
-  return best(shaped, (a, b) => a.gameCode - b.gameCode || a.personKey.localeCompare(b.personKey)).records;
+// Top-2 single games for all 6 headline metrics in one query: first compute each season's max per metric via PK bitmap scans,
+// derive each metric's exact 2nd-highest season max as a lower bound (any global top-2 row must meet or beat it), then scan
+// only the qualifying seasons and rows.
+async function bookSingleGamesAll(looksPromise: Promise<Map<string, ClubLooks>>): Promise<Map<string, RecordRow[]>> {
+  const branches = BOOK_COLUMNS.map(({ key, col }) => {
+    const id = sql.identifier(col);
+    return sql`(select ${key} as "metric", season_code as "seasonCode", game_code as "gameCode", person_key as "personKey", person_name as "playerName", club_name as "clubName", club_code as "clubCode", headshot_url as "playerImageUrl", scheduled_at as "scheduledAt", ${id} as "value" from cand where ${id} is not null order by ${id} desc, season_code asc, game_code asc, person_key asc limit ${BOOK_ROWS})`;
+  });
+  const [result, allLooks] = await Promise.all([
+    catalogRead(() =>
+      db.execute(sql`
+      with per_season as materialized (
+        select s.season_code, m.*
+        from unnest(${SUPPORTED_SEASONS_ARRAY}::text[]) as s(season_code)
+        cross join lateral (
+          select max(p.points) as mp,
+                 max(p.total_rebounds) as mr,
+                 max(p.assists) as ma,
+                 max(p.steals) as ms,
+                 max(p.blocks) as mb,
+                 max(p.pir) as mpir
+          from app_game_player_stats p
+          where p.competition_code = ${COMPETITION_CODE}
+            and p.season_code = s.season_code
+            and p.game_code = any(array(
+              select g.game_code from app_games g
+              where g.competition_code = ${COMPETITION_CODE}
+                and g.season_code = s.season_code
+                and g.played = true
+            ))
+        ) m
+      ),
+      bounds as (
+        select
+          (select mp from per_season where mp is not null order by mp desc offset 1 limit 1) as b_pts,
+          (select mr from per_season where mr is not null order by mr desc offset 1 limit 1) as b_reb,
+          (select ma from per_season where ma is not null order by ma desc offset 1 limit 1) as b_ast,
+          (select ms from per_season where ms is not null order by ms desc offset 1 limit 1) as b_stl,
+          (select mb from per_season where mb is not null order by mb desc offset 1 limit 1) as b_blk,
+          (select mpir from per_season where mpir is not null order by mpir desc offset 1 limit 1) as b_pir
+      ),
+      qualifying_seasons as (
+        select ps.season_code
+        from per_season ps
+        cross join bounds b
+        where (b.b_pts is null and ps.mp is not null) or ps.mp >= b.b_pts
+           or (b.b_reb is null and ps.mr is not null) or ps.mr >= b.b_reb
+           or (b.b_ast is null and ps.ma is not null) or ps.ma >= b.b_ast
+           or (b.b_stl is null and ps.ms is not null) or ps.ms >= b.b_stl
+           or (b.b_blk is null and ps.mb is not null) or ps.mb >= b.b_blk
+           or (b.b_pir is null and ps.mpir is not null) or ps.mpir >= b.b_pir
+      ),
+      cand as materialized (
+        select qs.season_code, r.*
+        from qualifying_seasons qs
+        cross join bounds b
+        cross join lateral (
+          select p.game_code, p.person_key, p.person_name, p.club_name, p.club_code, p.headshot_url,
+                 (select g.scheduled_at from app_games g
+                  where g.competition_code = ${COMPETITION_CODE}
+                    and g.season_code = qs.season_code
+                    and g.game_code = p.game_code) as scheduled_at,
+                 p.points, p.total_rebounds, p.assists, p.steals, p.blocks, p.pir
+          from app_game_player_stats p
+          where p.competition_code = ${COMPETITION_CODE}
+            and p.season_code = qs.season_code
+            and (
+              (b.b_pts is null and p.points is not null) or p.points >= b.b_pts
+              or (b.b_reb is null and p.total_rebounds is not null) or p.total_rebounds >= b.b_reb
+              or (b.b_ast is null and p.assists is not null) or p.assists >= b.b_ast
+              or (b.b_stl is null and p.steals is not null) or p.steals >= b.b_stl
+              or (b.b_blk is null and p.blocks is not null) or p.blocks >= b.b_blk
+              or (b.b_pir is null and p.pir is not null) or p.pir >= b.b_pir
+            )
+            and p.game_code = any(array(
+              select g.game_code from app_games g
+              where g.competition_code = ${COMPETITION_CODE}
+                and g.season_code = qs.season_code
+                and g.played = true
+            ))
+        ) r
+      )
+      ${sql.join(branches, sql` union all `)}
+    `),
+    ),
+    looksPromise,
+  ]);
+  type Row = SingleGameRow & { metric: string };
+  const grouped = groupByMetric(result.rows as Row[]);
+  const out = new Map<string, RecordRow[]>();
+  for (const key of BOOK_METRICS) {
+    const shaped = (grouped.get(key) ?? []).map(({ metric: _m, clubCode, playerImageUrl, scheduledAt, ...row }) => {
+      const looks = allLooks.get(row.seasonCode);
+      return {
+        seasonCode: row.seasonCode,
+        gameCode: Number(row.gameCode),
+        personKey: row.personKey,
+        playerName: row.playerName,
+        clubName: row.clubName,
+        scheduledAt: toDate(scheduledAt),
+        value: row.value,
+        playerImageUrl: picture(playerImageUrl),
+        clubImageUrl: looks?.crestOf(clubCode) ?? null,
+        clubTvCode: clubCode === null ? null : (looks?.tvCodeOf(clubCode) ?? clubCode),
+      };
+    });
+    out.set(key, best(shaped, (a, b) => a.gameCode - b.gameCode || a.personKey.localeCompare(b.personKey)).records);
+  }
+  return out;
 }
 
 // ---- Season highs ----
@@ -606,88 +998,149 @@ export async function getSeasonHighs(seasonCode: string, round?: { phaseCode: st
   return { cards };
 }
 
-// A team row's own club and its opponent, from the game it belongs to.
-const ownClubCode = sql<string | null>`case when ${gameTeamStats.side} = 'local' then ${games.localClubCode} else ${games.roadClubCode} end`;
-const ownClubName = sql<string | null>`case when ${gameTeamStats.side} = 'local' then ${games.localClubName} else ${games.roadClubName} end`;
-const otherClubCode = sql<string | null>`case when ${gameTeamStats.side} = 'local' then ${games.roadClubCode} else ${games.localClubCode} end`;
-const otherClubName = sql<string | null>`case when ${gameTeamStats.side} = 'local' then ${games.roadClubName} else ${games.localClubName} end`;
-const teamGameJoin = and(eq(games.competitionCode, gameTeamStats.competitionCode), eq(games.seasonCode, gameTeamStats.seasonCode), eq(games.gameCode, gameTeamStats.gameCode));
-const playedTeamTotals = and(
-  eq(gameTeamStats.competitionCode, COMPETITION_CODE),
-  inArray(gameTeamStats.seasonCode, [...SUPPORTED_SEASONS]),
-  eq(gameTeamStats.statsKind, "total"),
-  eq(games.played, true),
-  sql`${ownClubCode} is not null`,
-);
-
-async function bookTeamSeasons(metric: RecordMetricDef) {
-  const total = sql<string | null>`sum(${boxColumn(gameTeamStats, metric.key)})`;
-  const rows = await catalogRead(() =>
-    db.select({ seasonCode: gameTeamStats.seasonCode, clubCode: ownClubCode, clubName: ownClubName, value: total })
-      .from(gameTeamStats)
-      .innerJoin(games, teamGameJoin)
-      .where(playedTeamTotals)
-      .groupBy(gameTeamStats.seasonCode, ownClubCode, ownClubName)
-      .having(sql`${total} is not null`)
-      .orderBy(sql`${total} desc`, asc(gameTeamStats.seasonCode), sql`${ownClubCode} asc`)
-      .limit(BOOK_ROWS),
-  );
-  const looks = await looksFor(rows.map((row) => row.seasonCode));
-  const shaped = rows.map((row) => {
-    const clubCode = row.clubCode ?? "";
-    return { ...row, clubCode, clubTvCode: looks.get(row.seasonCode)?.tvCodeOf(clubCode) ?? clubCode, clubImageUrl: looks.get(row.seasonCode)?.crestOf(clubCode) ?? null };
+async function bookTeamSeasonsAll(looksPromise: Promise<Map<string, ClubLooks>>): Promise<Map<string, RecordRow[]>> {
+  const branches = BOOK_COLUMNS.map(({ key, col }) => {
+    const id = sql.identifier(col);
+    return sql`(select ${key} as "metric", season_code as "seasonCode", club_code as "clubCode", club_name as "clubName", ${id} as "value" from totals where ${id} is not null order by ${id} desc, season_code asc, club_code asc limit ${BOOK_ROWS})`;
   });
-  return best(shaped, (a, b) => a.clubCode.localeCompare(b.clubCode)).records;
+  const [result, allLooks] = await Promise.all([
+    catalogRead(() =>
+      db.execute(sql`
+      with totals as materialized (
+        select t.season_code,
+               case when t.side = 'local' then g.local_club_code else g.road_club_code end as club_code,
+               case when t.side = 'local' then g.local_club_name else g.road_club_name end as club_name,
+               sum(t.points) as points,
+               sum(t.total_rebounds) as total_rebounds,
+               sum(t.assists) as assists,
+               sum(t.steals) as steals,
+               sum(t.blocks) as blocks,
+               sum(t.pir) as pir
+        from app_game_team_stats t
+        inner join app_games g
+          on g.competition_code = t.competition_code
+         and g.season_code = t.season_code
+         and g.game_code = t.game_code
+        where t.competition_code = ${COMPETITION_CODE}
+          and t.season_code = any(${SUPPORTED_SEASONS_ARRAY}::text[])
+          and t.stats_kind = 'total'
+          and g.played = true
+          and (case when t.side = 'local' then g.local_club_code else g.road_club_code end) is not null
+        group by 1, 2, 3
+      )
+      ${sql.join(branches, sql` union all `)}
+    `),
+    ),
+    looksPromise,
+  ]);
+  type Row = { metric: string; seasonCode: string; clubCode: string | null; clubName: string | null; value: string | null };
+  const grouped = groupByMetric(result.rows as Row[]);
+  const out = new Map<string, RecordRow[]>();
+  for (const key of BOOK_METRICS) {
+    const shaped = (grouped.get(key) ?? []).map(({ metric: _m, ...row }) => {
+      const clubCode = row.clubCode ?? "";
+      const looks = allLooks.get(row.seasonCode);
+      return {
+        seasonCode: row.seasonCode,
+        clubCode,
+        clubName: row.clubName,
+        value: row.value,
+        clubTvCode: looks?.tvCodeOf(clubCode) ?? clubCode,
+        clubImageUrl: looks?.crestOf(clubCode) ?? null,
+      };
+    });
+    out.set(key, best(shaped, (a, b) => a.clubCode.localeCompare(b.clubCode)).records);
+  }
+  return out;
 }
 
-async function bookTeamGames(metric: RecordMetricDef) {
-  const column = boxColumn(gameTeamStats, metric.key);
-  const rows = await catalogRead(() =>
-    db.select({
-      seasonCode: gameTeamStats.seasonCode,
-      gameCode: gameTeamStats.gameCode,
-      clubCode: ownClubCode,
-      clubName: ownClubName,
-      opponentClubCode: otherClubCode,
-      opponentName: otherClubName,
-      scheduledAt: games.scheduledAt,
-      value: column,
-    })
-      .from(gameTeamStats)
-      .innerJoin(games, teamGameJoin)
-      .where(and(playedTeamTotals, isNotNull(column)))
-      .orderBy(desc(column), asc(gameTeamStats.seasonCode), asc(gameTeamStats.gameCode), sql`${ownClubCode} asc`)
-      .limit(BOOK_ROWS),
-  );
-  const looks = await looksFor(rows.map((row) => row.seasonCode));
-  const shaped = rows.map((row) => {
-    const clubCode = row.clubCode ?? "";
-    const seasonLooks = looks.get(row.seasonCode);
-    return { ...row, clubCode, clubTvCode: seasonLooks?.tvCodeOf(clubCode) ?? clubCode, clubImageUrl: seasonLooks?.crestOf(clubCode) ?? null, opponentTvCode: seasonLooks?.tvCodeOf(row.opponentClubCode) ?? null };
+async function bookTeamGamesAll(looksPromise: Promise<Map<string, ClubLooks>>): Promise<Map<string, RecordRow[]>> {
+  const branches = BOOK_COLUMNS.map(({ key, col }) => {
+    const id = sql.identifier(col);
+    return sql`(select ${key} as "metric", season_code as "seasonCode", game_code as "gameCode", club_code as "clubCode", club_name as "clubName", opponent_club_code as "opponentClubCode", opponent_name as "opponentName", scheduled_at as "scheduledAt", ${id} as "value" from base where ${id} is not null order by ${id} desc, season_code asc, game_code asc, club_code asc limit ${BOOK_ROWS})`;
   });
-  return best(shaped, (a, b) => a.gameCode - b.gameCode || a.clubCode.localeCompare(b.clubCode)).records;
+  const [result, allLooks] = await Promise.all([
+    catalogRead(() =>
+      db.execute(sql`
+      with base as materialized (
+        select t.season_code,
+               t.game_code,
+               case when t.side = 'local' then g.local_club_code else g.road_club_code end as club_code,
+               case when t.side = 'local' then g.local_club_name else g.road_club_name end as club_name,
+               case when t.side = 'local' then g.road_club_code else g.local_club_code end as opponent_club_code,
+               case when t.side = 'local' then g.road_club_name else g.local_club_name end as opponent_name,
+               g.scheduled_at,
+               t.points, t.total_rebounds, t.assists, t.steals, t.blocks, t.pir
+        from app_game_team_stats t
+        inner join app_games g
+          on g.competition_code = t.competition_code
+         and g.season_code = t.season_code
+         and g.game_code = t.game_code
+        where t.competition_code = ${COMPETITION_CODE}
+          and t.season_code = any(${SUPPORTED_SEASONS_ARRAY}::text[])
+          and t.stats_kind = 'total'
+          and g.played = true
+          and (case when t.side = 'local' then g.local_club_code else g.road_club_code end) is not null
+      )
+      ${sql.join(branches, sql` union all `)}
+    `),
+    ),
+    looksPromise,
+  ]);
+  type Row = TeamGameRow & { metric: string };
+  const grouped = groupByMetric(result.rows as Row[]);
+  const out = new Map<string, RecordRow[]>();
+  for (const key of BOOK_METRICS) {
+    const shaped = (grouped.get(key) ?? []).map(({ metric: _m, scheduledAt, ...row }) => {
+      const clubCode = row.clubCode ?? "";
+      const looks = allLooks.get(row.seasonCode);
+      return {
+        seasonCode: row.seasonCode,
+        gameCode: Number(row.gameCode),
+        clubCode,
+        clubName: row.clubName,
+        opponentClubCode: row.opponentClubCode,
+        opponentName: row.opponentName,
+        scheduledAt: toDate(scheduledAt),
+        value: row.value,
+        clubTvCode: looks?.tvCodeOf(clubCode) ?? clubCode,
+        clubImageUrl: looks?.crestOf(clubCode) ?? null,
+        opponentTvCode: looks?.tvCodeOf(row.opponentClubCode) ?? null,
+      };
+    });
+    out.set(key, best(shaped, (a, b) => a.gameCode - b.gameCode || a.clubCode.localeCompare(b.clubCode)).records);
+  }
+  return out;
 }
 
-const BOOK_ROWS_OF: Record<RecordKind, (metric: RecordMetricDef) => Promise<RecordRow[]>> = {
-  "player-seasons": bookPlayerSeasons,
-  "single-games": bookSingleGames,
-  "team-seasons": bookTeamSeasons,
-  "team-games": bookTeamGames,
-};
-
-// The record book: for every kind, the headline metrics with their record and the row behind it. One query per kind and metric reads
-// every loaded season in the order best() ranks them, so each first row is the record that kind's route shows.
+// The record book: for every kind, the headline metrics with their record and the row behind it. One query per kind
+// reads every loaded season across all six headline metrics at once.
 export async function getRecordBook() {
-  const sections = await Promise.all(
-    RECORD_KINDS.map(async (kind) => ({
-      kind,
-      cards: await Promise.all(
-        BOOK_METRICS.map(async (key) => {
-          const metric = findRecordMetric(kind, key)!;
-          return { metric: key, label: metric.label, format: recordFormat(metric, "total"), lowerIsBetter: metric.lowerIsBetter ?? false, records: await BOOK_ROWS_OF[kind](metric) };
-        }),
-      ),
-    })),
-  );
+  const looksPromise = getAllClubLooks();
+  const [playerSeasons, singleGames, teamSeasons, teamGames] = await Promise.all([
+    bookPlayerSeasonsAll(),
+    bookSingleGamesAll(looksPromise),
+    bookTeamSeasonsAll(looksPromise),
+    bookTeamGamesAll(looksPromise),
+  ]);
+  const byKind: Record<RecordKind, Map<string, RecordRow[]>> = {
+    "player-seasons": playerSeasons,
+    "single-games": singleGames,
+    "team-seasons": teamSeasons,
+    "team-games": teamGames,
+  };
+  const sections = RECORD_KINDS.map((kind) => ({
+    kind,
+    cards: BOOK_METRICS.map((key) => {
+      const metric = findRecordMetric(kind, key)!;
+      return {
+        metric: key,
+        label: metric.label,
+        format: recordFormat(metric, "total"),
+        lowerIsBetter: metric.lowerIsBetter ?? false,
+        records: byKind[kind].get(key) ?? [],
+      };
+    }),
+  }));
   return { sections };
 }

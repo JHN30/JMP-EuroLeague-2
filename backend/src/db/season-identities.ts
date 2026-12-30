@@ -183,7 +183,13 @@ export async function getTeamsAcrossSeasons(seasonCodes: string[]): Promise<Team
   }));
 }
 
-export async function getTeam(seasonCode: string, clubCode: string): Promise<Team | null> {
+// Whether the season has this exact club code, read from its kept teams list.
+export async function hasTeam(seasonCode: string, clubCode: string): Promise<boolean> {
+  return (await getTeams(seasonCode)).some((team) => team.clubCode === clubCode);
+}
+
+// One team with its TV code. The handlers that only need to know a team exists use hasTeam.
+export async function getTeamRef(seasonCode: string, clubCode: string): Promise<TeamRef | null> {
   const rows = await catalogRead(() =>
     db.select(teamFields)
       .from(clubs)
@@ -194,12 +200,7 @@ export async function getTeam(seasonCode: string, clubCode: string): Promise<Tea
       ))
       .limit(1),
   );
-  return rows[0] ?? null;
-}
-
-// One team with its TV code. The handlers that only need to know a team exists use getTeam, which skips the lookup.
-export async function getTeamRef(seasonCode: string, clubCode: string): Promise<TeamRef | null> {
-  const team = await getTeam(seasonCode, clubCode);
+  const team = rows[0];
   return team ? withTvCode(team, await getClubTvCodes(seasonCode)) : null;
 }
 
@@ -332,10 +333,9 @@ async function getPlayerListDetails(seasonCode: string, personKeys: string[]) {
     string,
     { clubCode: string | null; clubName: string | null; crestUrl: string | null; dorsal: string | null; positionName: string | null }
   >();
-  const images = new Map<string, string>();
-  if (personKeys.length === 0) return { registrations: registrationsByPerson, images };
+  if (personKeys.length === 0) return { registrations: registrationsByPerson, images: new Map<string, string>() };
 
-  const [registrationRows, imageRows] = await Promise.all([
+  const [registrationRows, images] = await Promise.all([
     catalogRead(() =>
       db.select({
         personKey: registrations.personKey,
@@ -360,19 +360,7 @@ async function getPlayerListDetails(seasonCode: string, personKeys: string[]) {
         ))
         .orderBy(asc(registrations.sortOrder), asc(registrations.registrationKey)),
     ),
-    catalogRead(() =>
-      db.selectDistinct({
-        personKey: seasonStatsTraditional.personKey,
-        imageUrl: seasonStatsTraditional.playerImageUrl,
-      })
-        .from(seasonStatsTraditional)
-        .where(and(
-          eq(seasonStatsTraditional.competitionCode, COMPETITION_CODE),
-          eq(seasonStatsTraditional.seasonCode, seasonCode),
-          inArray(seasonStatsTraditional.personKey, personKeys),
-          sql`${seasonStatsTraditional.playerImageUrl} is not null`,
-        )),
-    ),
+    getPlayerImages(seasonCode, personKeys),
   ]);
 
   // Rows come in sort order, so the first one seen is the fallback and an active one replaces it.
@@ -383,16 +371,39 @@ async function getPlayerListDetails(seasonCode: string, personKeys: string[]) {
     }
     if (active === true) activeSeen.add(personKey);
   }
-  for (const { personKey, imageUrl } of imageRows) {
-    if (imageUrl && !images.has(personKey)) images.set(personKey, imageUrl);
-  }
   return { registrations: registrationsByPerson, images };
 }
 
 // The photo of each of these players (the season statistics are the only place the feed keeps one); a player who has not
-// played has none.
+// played has none. A season can hold several for one player, so the first by address is taken to show the same one everywhere.
 export async function getPlayerImages(seasonCode: string, personKeys: string[]): Promise<Map<string, string>> {
-  return (await getPlayerListDetails(seasonCode, personKeys)).images;
+  if (personKeys.length === 0) return new Map();
+  const rows = await catalogRead(() =>
+    db.select({
+      personKey: seasonStatsTraditional.personKey,
+      imageUrl: sql<string>`min(${seasonStatsTraditional.playerImageUrl})`,
+    })
+      .from(seasonStatsTraditional)
+      .where(and(
+        eq(seasonStatsTraditional.competitionCode, COMPETITION_CODE),
+        eq(seasonStatsTraditional.seasonCode, seasonCode),
+        inArray(seasonStatsTraditional.personKey, personKeys),
+        sql`${seasonStatsTraditional.playerImageUrl} <> ''`,
+      ))
+      .groupBy(seasonStatsTraditional.personKey),
+  );
+  return new Map(rows.map((row) => [row.personKey, row.imageUrl]));
+}
+
+// Whether the person is a player this season (the same test getPlayer applies), without the profile.
+export async function hasPlayer(seasonCode: string, personKey: string): Promise<boolean> {
+  const rows = await catalogRead(() =>
+    db.select({ personKey: people.personKey })
+      .from(people)
+      .where(and(playerScope(seasonCode), eq(people.personKey, personKey)))
+      .limit(1),
+  );
+  return rows.length > 0;
 }
 
 export async function getPlayer(seasonCode: string, personKey: string): Promise<PlayerListEntry | null> {

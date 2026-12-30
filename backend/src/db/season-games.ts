@@ -512,21 +512,11 @@ export async function getPlayerCareerGameLogs(
   return bySeason;
 }
 
-export async function getGame(seasonCode: string, gameCode: number): Promise<Game | null> {
-  const codes = await getClubTvCodes(seasonCode);
+// The row that shows a game exists, for the handlers that need nothing else about it. A game can have no round number.
+export async function getGameRound(seasonCode: string, gameCode: number): Promise<{ roundNumber: number | null } | null> {
   const rows = await catalogRead(() =>
-    db.select(gameFields)
+    db.select({ roundNumber: games.roundNumber })
       .from(games)
-      .leftJoin(localClubs, and(
-        eq(localClubs.competitionCode, games.competitionCode),
-        eq(localClubs.seasonCode, games.seasonCode),
-        eq(localClubs.clubCode, games.localClubCode),
-      ))
-      .leftJoin(roadClubs, and(
-        eq(roadClubs.competitionCode, games.competitionCode),
-        eq(roadClubs.seasonCode, games.seasonCode),
-        eq(roadClubs.clubCode, games.roadClubCode),
-      ))
       .where(and(
         eq(games.competitionCode, COMPETITION_CODE),
         eq(games.seasonCode, seasonCode),
@@ -534,32 +524,55 @@ export async function getGame(seasonCode: string, gameCode: number): Promise<Gam
       ))
       .limit(1),
   );
-  return rows[0] ? toGame(rows[0], codes) : null;
+  return rows[0] ?? null;
 }
 
 export type GameVenue = { name: string | null; capacity: number | null; attendance: number | null; neutral: boolean };
 
-// One game's arena and crowd. A capacity or attendance of 0 means the feed has none; null when the game has neither venue nor crowd.
-export async function getGameVenue(seasonCode: string, gameCode: number): Promise<GameVenue | null> {
-  const rows = await catalogRead(() =>
-    db.select({
-      name: games.venueName,
-      capacity: games.venueCapacity,
-      attendance: games.audience,
-      neutral: games.isNeutralVenue,
-    })
-      .from(games)
-      .where(and(
-        eq(games.competitionCode, COMPETITION_CODE),
-        eq(games.seasonCode, seasonCode),
-        eq(games.gameCode, gameCode),
-      ))
-      .limit(1),
-  );
+// One game with its arena and crowd. A capacity or attendance of 0 means the feed has none; the venue is null when the game has
+// neither venue nor crowd.
+export async function getGameDetail(seasonCode: string, gameCode: number): Promise<{ game: Game; venue: GameVenue | null } | null> {
+  const [codes, rows] = await Promise.all([
+    getClubTvCodes(seasonCode),
+    catalogRead(() =>
+      db.select({
+        ...gameFields,
+        venueName: games.venueName,
+        venueCapacity: games.venueCapacity,
+        audience: games.audience,
+        isNeutralVenue: games.isNeutralVenue,
+      })
+        .from(games)
+        .leftJoin(localClubs, and(
+          eq(localClubs.competitionCode, games.competitionCode),
+          eq(localClubs.seasonCode, games.seasonCode),
+          eq(localClubs.clubCode, games.localClubCode),
+        ))
+        .leftJoin(roadClubs, and(
+          eq(roadClubs.competitionCode, games.competitionCode),
+          eq(roadClubs.seasonCode, games.seasonCode),
+          eq(roadClubs.clubCode, games.roadClubCode),
+        ))
+        .where(and(
+          eq(games.competitionCode, COMPETITION_CODE),
+          eq(games.seasonCode, seasonCode),
+          eq(games.gameCode, gameCode),
+        ))
+        .limit(1),
+    ),
+  ]);
   const row = rows[0];
   if (!row) return null;
-  const venue = { name: row.name || null, capacity: row.capacity || null, attendance: row.attendance || null, neutral: row.neutral === true };
-  return venue.name === null && venue.capacity === null && venue.attendance === null ? null : venue;
+  const venue = {
+    name: row.venueName || null,
+    capacity: row.venueCapacity || null,
+    attendance: row.audience || null,
+    neutral: row.isNeutralVenue === true,
+  };
+  return {
+    game: toGame(row, codes),
+    venue: venue.name === null && venue.capacity === null && venue.attendance === null ? null : venue,
+  };
 }
 
 export type GameOfficial = { number: number; code: string; name: string; countryCode: string | null; countryName: string | null };

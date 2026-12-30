@@ -19,14 +19,15 @@ import {
   getPlayerSeasonCodes,
   getPlayers,
   PLAYER_POSITIONS,
-  getTeam,
   getTeamCoaches,
   getTeamRef,
   getTeamRoster,
   getTeams,
   getTeamsAcrossSeasons,
+  hasPlayer,
+  hasTeam,
 } from "../db/season-identities";
-import { getBoxScore, getGame, getGameOfficials, getGames, getGameVenue, getHeadToHeadGames, getLeagueTeamStats, getPhaseResults, getPlayByPlay, getPlayerCareerGameLogs, getPlayerGameLog, getPlayerShots, getPositionShots, getPostseasonSeries, getShots, getShotSummary, getTeamGames, getTeamShots, getTeamStatsSummary } from "../db/season-games";
+import { getBoxScore, getGameDetail, getGameOfficials, getGameRound, getGames, getHeadToHeadGames, getLeagueTeamStats, getPhaseResults, getPlayByPlay, getPlayerCareerGameLogs, getPlayerGameLog, getPlayerShots, getPositionShots, getPostseasonSeries, getShots, getShotSummary, getTeamGames, getTeamShots, getTeamStatsSummary } from "../db/season-games";
 import { getSeasonFormat } from "../db/season-format";
 import { seasonScopes, seasonStageCodes } from "../db/season-format-registry";
 import { getLatestStandingsRound, getStandings, getStandingsRace, getStandingsSummary } from "../db/season-standings";
@@ -935,7 +936,7 @@ seasonRouter.get("/:seasonCode/teams/:clubCode/roster", allowQuery("limit", "off
     sendError(res, 400, "INVALID_TEAM_CODE", "Invalid team code");
     return;
   }
-  if (!await getTeam(season.seasonCode, clubCode)) {
+  if (!await hasTeam(season.seasonCode, clubCode)) {
     sendError(res, 404, "TEAM_NOT_FOUND", "Team not found");
     return;
   }
@@ -954,7 +955,7 @@ seasonRouter.get("/:seasonCode/teams/:clubCode/coaches", allowQuery(), async (re
     sendError(res, 400, "INVALID_TEAM_CODE", "Invalid team code");
     return;
   }
-  if (!await getTeam(season.seasonCode, clubCode)) {
+  if (!await hasTeam(season.seasonCode, clubCode)) {
     sendError(res, 404, "TEAM_NOT_FOUND", "Team not found");
     return;
   }
@@ -969,7 +970,7 @@ seasonRouter.get("/:seasonCode/teams/:clubCode/games", allowQuery("limit", "offs
     sendError(res, 400, "INVALID_TEAM_CODE", "Invalid team code");
     return;
   }
-  if (!await getTeam(season.seasonCode, clubCode)) {
+  if (!await hasTeam(season.seasonCode, clubCode)) {
     sendError(res, 404, "TEAM_NOT_FOUND", "Team not found");
     return;
   }
@@ -991,7 +992,7 @@ seasonRouter.get("/:seasonCode/teams/:clubCode/team-stats", allowQuery("phase"),
     sendError(res, 400, "INVALID_TEAM_CODE", "Invalid team code");
     return;
   }
-  if (!await getTeam(season.seasonCode, clubCode)) {
+  if (!await hasTeam(season.seasonCode, clubCode)) {
     sendError(res, 404, "TEAM_NOT_FOUND", "Team not found");
     return;
   }
@@ -1041,7 +1042,7 @@ seasonRouter.get("/:seasonCode/teams/:clubCode/players-advanced", allowQuery("sc
   }
   const scopeValue = requestedAdvancedScope(req, res, season.seasonCode);
   if (scopeValue === null) return;
-  if (!await getTeam(season.seasonCode, clubCode)) {
+  if (!await hasTeam(season.seasonCode, clubCode)) {
     sendError(res, 404, "TEAM_NOT_FOUND", "Team not found");
     return;
   }
@@ -1065,7 +1066,7 @@ seasonRouter.get("/:seasonCode/teams/:clubCode/advanced", allowQuery("scope"), a
   }
   const scopeValue = requestedAdvancedScope(req, res, season.seasonCode);
   if (scopeValue === null) return;
-  if (!await getTeam(season.seasonCode, clubCode)) {
+  if (!await hasTeam(season.seasonCode, clubCode)) {
     sendError(res, 404, "TEAM_NOT_FOUND", "Team not found");
     return;
   }
@@ -1123,7 +1124,7 @@ seasonRouter.get("/:seasonCode/teams/:clubCode/lineups", allowQuery("limit", "mi
     sendError(res, 400, "INVALID_QUERY", "Invalid lineup filter");
     return;
   }
-  if (!await getTeam(season.seasonCode, clubCode)) {
+  if (!await hasTeam(season.seasonCode, clubCode)) {
     sendError(res, 404, "TEAM_NOT_FOUND", "Team not found");
     return;
   }
@@ -1311,12 +1312,15 @@ seasonRouter.get("/:seasonCode/players/:personKey/advanced", allowQuery("extende
   }
   const scopeValue = requestedAdvancedScope(req, res, season.seasonCode);
   if (scopeValue === null) return;
-  if (!await getPlayer(season.seasonCode, personKey)) {
+  const [isPlayer, { available, latest }] = await Promise.all([
+    hasPlayer(season.seasonCode, personKey),
+    getPlayerStatsScopes(season.seasonCode, personKey),
+  ]);
+  if (!isPlayer) {
     sendError(res, 404, "PLAYER_NOT_FOUND", "Player not found");
     return;
   }
 
-  const { available, latest } = await getPlayerStatsScopes(season.seasonCode, personKey);
   const scopes = seasonScopes(season.seasonCode).filter((code) => available.has(code));
   const scope = scopeValue ?? scopes[0];
   const seasonStats = latest.get("all");
@@ -1383,7 +1387,7 @@ seasonRouter.get("/:seasonCode/players/:personKey/registrations", allowQuery(), 
     sendError(res, 400, "INVALID_PLAYER_KEY", "Invalid player key");
     return;
   }
-  if (!await getPlayer(season.seasonCode, personKey)) {
+  if (!await hasPlayer(season.seasonCode, personKey)) {
     sendError(res, 404, "PLAYER_NOT_FOUND", "Player not found");
     return;
   }
@@ -1398,7 +1402,7 @@ seasonRouter.get("/:seasonCode/players/:personKey/games", allowQuery("limit", "o
     sendError(res, 400, "INVALID_PLAYER_KEY", "Invalid player key");
     return;
   }
-  if (!await getPlayer(season.seasonCode, personKey)) {
+  if (!await hasPlayer(season.seasonCode, personKey)) {
     sendError(res, 404, "PLAYER_NOT_FOUND", "Player not found");
     return;
   }
@@ -1498,7 +1502,7 @@ seasonRouter.get("/:seasonCode/players/:personKey/shots", allowQuery("phase"), a
     return;
   }
   if (!inSeasonFormat(season.seasonCode, phase, res)) return;
-  if (!await getPlayer(season.seasonCode, personKey)) {
+  if (!await hasPlayer(season.seasonCode, personKey)) {
     sendError(res, 404, "PLAYER_NOT_FOUND", "Player not found");
     return;
   }
@@ -1520,7 +1524,7 @@ seasonRouter.get("/:seasonCode/teams/:clubCode/shots", allowQuery("phase"), asyn
     return;
   }
   if (!inSeasonFormat(season.seasonCode, phase, res)) return;
-  if (!await getTeam(season.seasonCode, clubCode)) {
+  if (!await hasTeam(season.seasonCode, clubCode)) {
     sendError(res, 404, "TEAM_NOT_FOUND", "Team not found");
     return;
   }
@@ -1636,16 +1640,15 @@ seasonRouter.get("/:seasonCode/games/:gameCode", allowQuery(), async (req, res) 
   if (!season) return;
   const gameCode = requestedGameCode(req.params.gameCode, res);
   if (gameCode === null) return;
-  const [game, officials, venue] = await Promise.all([
-    getGame(season.seasonCode, gameCode),
+  const [detail, officials] = await Promise.all([
+    getGameDetail(season.seasonCode, gameCode),
     getGameOfficials(season.seasonCode, gameCode),
-    getGameVenue(season.seasonCode, gameCode),
   ]);
-  if (!game) {
+  if (!detail) {
     sendError(res, 404, "GAME_NOT_FOUND", "Game not found");
     return;
   }
-  res.json({ game, officials, venue });
+  res.json({ game: detail.game, officials, venue: detail.venue });
 });
 
 seasonRouter.get("/:seasonCode/games/:gameCode/box-score", allowQuery(), async (req, res) => {
@@ -1653,7 +1656,7 @@ seasonRouter.get("/:seasonCode/games/:gameCode/box-score", allowQuery(), async (
   if (!season) return;
   const gameCode = requestedGameCode(req.params.gameCode, res);
   if (gameCode === null) return;
-  if (!await getGame(season.seasonCode, gameCode)) {
+  if (!await getGameRound(season.seasonCode, gameCode)) {
     sendError(res, 404, "GAME_NOT_FOUND", "Game not found");
     return;
   }
@@ -1671,7 +1674,7 @@ seasonRouter.get("/:seasonCode/games/:gameCode/advanced", allowQuery(), async (r
   if (!season) return;
   const gameCode = requestedGameCode(req.params.gameCode, res);
   if (gameCode === null) return;
-  const game = await getGame(season.seasonCode, gameCode);
+  const game = await getGameRound(season.seasonCode, gameCode);
   if (!game) {
     sendError(res, 404, "GAME_NOT_FOUND", "Game not found");
     return;
@@ -1748,7 +1751,7 @@ seasonRouter.get("/:seasonCode/games/:gameCode/team-flow", allowQuery(), async (
   if (!season) return;
   const gameCode = requestedGameCode(req.params.gameCode, res);
   if (gameCode === null) return;
-  if (!await getGame(season.seasonCode, gameCode)) {
+  if (!await getGameRound(season.seasonCode, gameCode)) {
     sendError(res, 404, "GAME_NOT_FOUND", "Game not found");
     return;
   }
@@ -1762,7 +1765,7 @@ seasonRouter.get("/:seasonCode/games/:gameCode/lineups", allowQuery(), async (re
   if (!season) return;
   const gameCode = requestedGameCode(req.params.gameCode, res);
   if (gameCode === null) return;
-  if (!await getGame(season.seasonCode, gameCode)) {
+  if (!await getGameRound(season.seasonCode, gameCode)) {
     sendError(res, 404, "GAME_NOT_FOUND", "Game not found");
     return;
   }
@@ -1774,7 +1777,7 @@ seasonRouter.get("/:seasonCode/games/:gameCode/play-by-play", allowQuery(), asyn
   if (!season) return;
   const gameCode = requestedGameCode(req.params.gameCode, res);
   if (gameCode === null) return;
-  if (!await getGame(season.seasonCode, gameCode)) {
+  if (!await getGameRound(season.seasonCode, gameCode)) {
     sendError(res, 404, "GAME_NOT_FOUND", "Game not found");
     return;
   }
@@ -1786,7 +1789,7 @@ seasonRouter.get("/:seasonCode/games/:gameCode/shots", allowQuery(), async (req,
   if (!season) return;
   const gameCode = requestedGameCode(req.params.gameCode, res);
   if (gameCode === null) return;
-  if (!await getGame(season.seasonCode, gameCode)) {
+  if (!await getGameRound(season.seasonCode, gameCode)) {
     sendError(res, 404, "GAME_NOT_FOUND", "Game not found");
     return;
   }

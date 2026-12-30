@@ -48,7 +48,6 @@ import {
   ROUND_STAT_METRICS,
   type RoundPer100Metric,
   type RoundStatMetric,
-  getUsageLeaders,
   getPlayerClubs,
   getPlayerGames,
   getPlayerCareerLastAdvancedRounds,
@@ -1202,54 +1201,85 @@ function quantile(sorted: number[], fraction: number): number {
   return sorted[low] + (sorted[high] - sorted[low]) * (position - low);
 }
 
-// `values` is the group, `own` the player's value in it (null when the player is not in the group).
-function rankAmong(values: number[], own: number | null, minMinutes: number, lowerIsBetter = false): AdvancedRank {
+// One metric across the league: the group's values, lowest first, with their spread.
+type LeagueMetric = { sorted: number[]; spread: AdvancedRank["spread"]; minMinutes: number };
+
+function leagueMetric(values: number[], minMinutes: number): LeagueMetric {
   const sorted = values.filter((value) => Number.isFinite(value)).sort((x, y) => x - y);
   const spread = sorted.length > 0
     ? { p10: quantile(sorted, 0.1), p25: quantile(sorted, 0.25), p50: quantile(sorted, 0.5), p75: quantile(sorted, 0.75), p90: quantile(sorted, 0.9) }
     : null;
+  return { sorted, spread, minMinutes };
+}
+
+// `own` is the player's value in the group (null when the player is not in it).
+function rankAmong({ sorted, spread, minMinutes }: LeagueMetric, own: number | null, lowerIsBetter = false): AdvancedRank {
   if (own === null || !Number.isFinite(own)) return { rank: null, of: sorted.length, value: null, percentile: null, spread, minMinutes };
   const rank = sorted.filter((value) => (lowerIsBetter ? value < own : value > own)).length + 1;
   const percentile = sorted.length > 1 ? Math.round(((sorted.length - rank) / (sorted.length - 1)) * 100) : 100;
   return { rank, of: sorted.length, value: own, percentile, spread, minMinutes };
 }
 
-function rankPlayerIn(rows: { personKey: string; value: number | null }[], personKey: string, minMinutes: number): AdvancedRank {
-  const valued = rows.filter((row): row is { personKey: string; value: number } => row.value !== null && row.value !== undefined);
-  const own = valued.find((row) => row.personKey === personKey);
-  return rankAmong(valued.map((row) => Number(row.value)), own ? Number(own.value) : null, minMinutes);
+// A metric together with each player's own value in it.
+type RankedMetric = LeagueMetric & { byPlayer: Map<string, number> };
+
+function rankedMetric(rows: { personKey: string; value: number | null }[], minMinutes: number): RankedMetric {
+  const byPlayer = new Map<string, number>();
+  for (const row of rows) if (row.value !== null) byPlayer.set(row.personKey, Number(row.value));
+  return { ...leagueMetric([...byPlayer.values()], minMinutes), byPlayer };
 }
 
-// The player's rank on PER, Win Shares, Win Shares per 40, usage, RAPM and on/off net rating. PER, Win Shares and usage
-// are the scope's running totals after its last round; RAPM is a whole-season table, so it does not depend on the scope;
-// on/off uses the club the player spent most minutes with.
-async function getPlayerAdvancedRanks(seasonCode: string, scope: string, personKey: string, earlySeason: boolean) {
-  const minutesFor = (metric: string) => (earlySeason ? EARLY_SEASON_MIN_MINUTES : LEADER_DEFAULT_MIN_MINUTES[metric]);
-  const rounds = await getStatsRounds(seasonCode, scope);
-  const round = rounds[rounds.length - 1];
-  const everyone = 1000;
-  const [perRows, wsRows, usageRows, rapmRows, onOffRows] = await Promise.all([
-    round === undefined ? [] : getPerLeaders(seasonCode, scope, round, minutesFor("per") * 60, everyone),
-    round === undefined ? [] : getWinShareLeaders(seasonCode, scope, round, minutesFor("winSharesPer40") * 60, everyone),
-    round === undefined ? [] : getUsageLeaders(seasonCode, scope, round, minutesFor("per") * 60, everyone),
-    getRapmLeaders(seasonCode, minutesFor("rapm") * 60, everyone),
-    getOnOffLeaders(seasonCode, scope, minutesFor("onOff") * 60, everyone),
+const NO_ROUND = "none";
+
+// The league side of every player's ranks in one scope, read once for all of them. PER, Win Shares, usage and the round-table
+// rates are the scope's running totals after its last round; RAPM is a whole-season table, so it does not depend on the scope.
+// The two game counts are cache keys only. A result within the round changes the scope's ranks, and even a game in
+// another phase can change season-wide RAPM.
+const leagueAtRound = remembered(async function leagueAtRound(
+  seasonCode: string, scope: string, sample: string, lastRound: string, _scopeGames: string, _seasonGames: string,
+) {
+  const minutesFor = (metric: string) => (sample === "early" ? EARLY_SEASON_MIN_MINUTES : LEADER_DEFAULT_MIN_MINUTES[metric]);
+  const round = lastRound === NO_ROUND ? undefined : Number(lastRound);
+  const [perRows, wsRows, roundRows, rapmRows, onOffRows] = await Promise.all([
+    round === undefined ? [] : getPerLeaders(seasonCode, scope, round, minutesFor("per") * 60, LEADERS_EVERYONE),
+    round === undefined ? [] : getWinShareLeaders(seasonCode, scope, round, minutesFor("winSharesPer40") * 60, LEADERS_EVERYONE),
+    round === undefined ? [] : getRoundStatRows(seasonCode, scope, round, minutesFor("per") * 60),
+    getRapmLeaders(seasonCode, minutesFor("rapm") * 60, LEADERS_EVERYONE),
+    getOnOffLeaders(seasonCode, scope, minutesFor("onOff") * 60, LEADERS_EVERYONE),
   ]);
-  const ownOnOff = onOffRows
-    .filter((row) => row.personKey === personKey && row.netRatingDiff !== null)
-    .sort((x, y) => Number(y.onSeconds) - Number(x.onSeconds))[0];
+  // The on/off group has a row per club, so a traded player is in it more than once; their own value is from the club they spent
+  // most minutes with.
+  const ownOnOff = new Map<string, number>();
+  for (const row of [...onOffRows].sort((x, y) => Number(y.onSeconds) - Number(x.onSeconds))) {
+    if (row.netRatingDiff !== null && !ownOnOff.has(row.personKey)) ownOnOff.set(row.personKey, Number(row.netRatingDiff));
+  }
   return {
-    per: rankPlayerIn(perRows.map((row) => ({ personKey: row.personKey, value: row.per })), personKey, minutesFor("per")),
-    winShares: rankPlayerIn(wsRows.map((row) => ({ personKey: row.personKey, value: row.winShares })), personKey, minutesFor("winSharesPer40")),
-    winSharesPer40: rankPlayerIn(wsRows.map((row) => ({ personKey: row.personKey, value: row.winSharesPer40 })), personKey, minutesFor("winSharesPer40")),
-    usgPct: rankPlayerIn(usageRows.map((row) => ({ personKey: row.personKey, value: row.usgPct })), personKey, minutesFor("per")),
-    rapm: rankPlayerIn(rapmRows.map((row) => ({ personKey: row.personKey, value: row.rapm })), personKey, minutesFor("rapm")),
-    onOffNet: rankAmong(
-      onOffRows.map((row) => Number(row.netRatingDiff)).filter((value) => Number.isFinite(value)),
-      ownOnOff ? Number(ownOnOff.netRatingDiff) : null,
-      minutesFor("onOff"),
-    ),
+    ranked: {
+      per: rankedMetric(perRows.map((row) => ({ personKey: row.personKey, value: row.per })), minutesFor("per")),
+      winShares: rankedMetric(wsRows.map((row) => ({ personKey: row.personKey, value: row.winShares })), minutesFor("winSharesPer40")),
+      winSharesPer40: rankedMetric(wsRows.map((row) => ({ personKey: row.personKey, value: row.winSharesPer40 })), minutesFor("winSharesPer40")),
+      usgPct: rankedMetric(roundRows.map((row) => ({ personKey: row.personKey, value: row.usgPct })), minutesFor("per")),
+      rapm: rankedMetric(rapmRows.map((row) => ({ personKey: row.personKey, value: row.rapm })), minutesFor("rapm")),
+      onOffNet: { ...leagueMetric(onOffRows.map((row) => Number(row.netRatingDiff)), minutesFor("onOff")), byPlayer: ownOnOff },
+    } satisfies Record<string, RankedMetric>,
+    roundPlayers: new Set(roundRows.map((row) => row.personKey)),
+    roundMetrics: new Map(ROUND_STAT_METRIC_KEYS.map((key) => [
+      key,
+      leagueMetric(
+        roundRows.map((row) => (row as Record<string, unknown>)[key]).filter((value) => value !== null && value !== undefined).map(Number),
+        minutesFor("per"),
+      ),
+    ])),
   };
+});
+
+type LeagueAdvanced = Awaited<ReturnType<typeof leagueAtRound>>;
+
+// The player's rank on PER, Win Shares, Win Shares per 40, usage, RAPM and on/off net rating.
+function playerAdvancedRanks(league: LeagueAdvanced, personKey: string): Record<string, AdvancedRank> {
+  return Object.fromEntries(
+    Object.entries(league.ranked).map(([key, metric]) => [key, rankAmong(metric, metric.byPlayer.get(personKey) ?? null)]),
+  );
 }
 
 // Per-100 and rate figures that count against a player when high (turnovers) rank lowest first.
@@ -1257,22 +1287,14 @@ const LOWER_IS_BETTER_ROUND_STATS = new Set(["turnoversPer100", "tovPct"]);
 
 // The player's per-100 and rate figures after the scope's last round and where each ranks among the players with enough
 // minutes. A value is returned for a player under the minimum too, only without a rank.
-async function getExtendedAdvanced(seasonCode: string, scope: string, personKey: string, earlySeason: boolean, own: Record<string, unknown> | undefined) {
-  const rounds = await getStatsRounds(seasonCode, scope);
-  const round = rounds[rounds.length - 1];
-  const minMinutes = earlySeason ? EARLY_SEASON_MIN_MINUTES : LEADER_DEFAULT_MIN_MINUTES.per;
-  const rows = round === undefined ? [] : await getRoundStatRows(seasonCode, scope, round, minMinutes * 60);
+function extendedAdvanced(league: LeagueAdvanced, personKey: string, own: Record<string, unknown> | undefined) {
+  const inGroup = league.roundPlayers.has(personKey);
   const values: Record<string, number | null> = {};
   const ranks: Record<string, AdvancedRank> = {};
-  for (const key of ROUND_STAT_METRIC_KEYS) {
+  for (const [key, metric] of league.roundMetrics) {
     const raw = own?.[key];
     values[key] = raw === null || raw === undefined || !Number.isFinite(Number(raw)) ? null : Number(raw);
-    const group = rows
-      .map((row) => (row as Record<string, unknown>)[key])
-      .filter((value) => value !== null && value !== undefined)
-      .map(Number);
-    const inGroup = rows.some((row) => row.personKey === personKey);
-    ranks[key] = rankAmong(group, inGroup ? values[key] : null, minMinutes, LOWER_IS_BETTER_ROUND_STATS.has(key));
+    ranks[key] = rankAmong(metric, inGroup ? values[key] : null, LOWER_IS_BETTER_ROUND_STATS.has(key));
   }
   return { values, ranks };
 }
@@ -1295,30 +1317,33 @@ seasonRouter.get("/:seasonCode/players/:personKey/advanced", allowQuery("extende
     return;
   }
 
-  const available = new Set(await getPlayerStatsScopes(season.seasonCode, personKey));
+  const { available, latest } = await getPlayerStatsScopes(season.seasonCode, personKey);
   const scopes = seasonScopes(season.seasonCode).filter((code) => available.has(code));
   const scope = scopeValue ?? scopes[0];
-  const [seasonRounds, rapmRows] = await Promise.all([
-    getStatsRounds(season.seasonCode, "all"),
-    getPlayerRapm(season.seasonCode, { personKey, limit: 1 }),
-  ]);
-  const base = { scopes, roundsPlayed: seasonRounds.length, earlySeason: seasonRounds.length < EARLY_SEASON_ROUNDS, rapm: rapmRows[0] ?? null };
+  const seasonStats = latest.get("all");
+  const roundsPlayed = seasonStats?.rounds ?? 0;
+  const rapmRows = await getPlayerRapm(season.seasonCode, { personKey, limit: 1 });
+  const base = { scopes, roundsPlayed, earlySeason: roundsPlayed < EARLY_SEASON_ROUNDS, rapm: rapmRows[0] ?? null };
   if (scope === undefined || !available.has(scope)) {
     res.json({ ...base, scope: scope ?? null, rounds: [], onOff: [] });
     return;
   }
 
-  const [stats, ratings, winShares, onOff, teams, ranks] = await Promise.all([
+  const scopeStats = latest.get(scope);
+  const [stats, ratings, winShares, onOff, teams, league] = await Promise.all([
     getPlayerRoundStats(season.seasonCode, scope, personKey),
     getPlayerRoundRatings(season.seasonCode, scope, personKey),
     getPlayerRoundWinShares(season.seasonCode, scope, personKey),
     getPlayerOnOff(season.seasonCode, scope, { personKey, limit: 10 }),
     getTeams(season.seasonCode),
-    getPlayerAdvancedRanks(season.seasonCode, scope, personKey, base.earlySeason),
+    leagueAtRound(
+      season.seasonCode, scope, base.earlySeason ? "early" : "full",
+      String(scopeStats?.round ?? NO_ROUND), String(scopeStats?.games ?? 0), String(seasonStats?.games ?? 0),
+    ),
   ]);
   // With `extended=true`: the per-100 and rate figures (and their ranks) the player comparison reads.
   const extended = req.query.extended === "true"
-    ? await getExtendedAdvanced(season.seasonCode, scope, personKey, base.earlySeason, stats[stats.length - 1] as unknown as Record<string, unknown> | undefined)
+    ? extendedAdvanced(league, personKey, stats[stats.length - 1])
     : undefined;
   const ratingsByRound = new Map(ratings.map((row) => [row.roundNumber, row]));
   const winSharesByRound = new Map(winShares.map((row) => [row.roundNumber, row]));
@@ -1326,7 +1351,7 @@ seasonRouter.get("/:seasonCode/players/:personKey/advanced", allowQuery("extende
   res.json({
     ...base,
     scope,
-    ranks,
+    ranks: playerAdvancedRanks(league, personKey),
     ...(extended ? { extended } : {}),
     rounds: stats.map((row) => {
       const rating = ratingsByRound.get(row.roundNumber);

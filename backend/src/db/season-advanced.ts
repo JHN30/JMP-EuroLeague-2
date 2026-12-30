@@ -74,17 +74,37 @@ export async function getTeamStatsScopes(seasonCode: string, clubCode: string): 
   return rows.map((row) => row.scope);
 }
 
-export async function getPlayerStatsScopes(seasonCode: string, personKey: string): Promise<string[]> {
+// Another game can count without advancing the round. Read the latest cumulative totals alongside the player's
+// scopes on each response miss. Each game counts once per team, and the window counts rounds before DISTINCT ON.
+export async function getPlayerStatsScopes(seasonCode: string, personKey: string) {
+  const player = db.selectDistinct({ scope: playerRoundStats.scope })
+    .from(playerRoundStats)
+    .where(and(
+      eq(playerRoundStats.competitionCode, COMPETITION_CODE),
+      eq(playerRoundStats.seasonCode, seasonCode),
+      eq(playerRoundStats.personKey, personKey),
+    )).as("player_scopes");
+  const latest = db.selectDistinctOn([standingsStats.scope], {
+    scope: standingsStats.scope,
+    round: standingsStats.roundNumber,
+    games: sql<number>`(sum(${standingsStats.gamesPlayed}) / 2)::int`.as("games"),
+    rounds: sql<number>`(count(*) over (partition by ${standingsStats.scope}))::int`.as("rounds"),
+  })
+    .from(standingsStats)
+    .where(and(eq(standingsStats.competitionCode, COMPETITION_CODE), eq(standingsStats.seasonCode, seasonCode)))
+    .groupBy(standingsStats.scope, standingsStats.roundNumber)
+    .orderBy(standingsStats.scope, desc(standingsStats.roundNumber))
+    .as("latest");
+  // Keep player scopes without standings and the season's round count even for players without stats.
   const rows = await catalogRead(() =>
-    db.selectDistinct({ scope: playerRoundStats.scope })
-      .from(playerRoundStats)
-      .where(and(
-        eq(playerRoundStats.competitionCode, COMPETITION_CODE),
-        eq(playerRoundStats.seasonCode, seasonCode),
-        eq(playerRoundStats.personKey, personKey),
-      )),
+    db.select({ playerScope: player.scope, scope: latest.scope, round: latest.round, games: latest.games, rounds: latest.rounds })
+      .from(player)
+      .fullJoin(latest, eq(player.scope, latest.scope)),
   );
-  return rows.map((row) => row.scope);
+  return {
+    available: new Set(rows.map((row) => row.playerScope).filter((scope) => scope !== null)),
+    latest: new Map(rows.map((row) => [row.scope, row])),
+  };
 }
 
 export const getStatsRounds = remembered(async function getStatsRounds(seasonCode: string, scope: string): Promise<number[]> {
@@ -299,27 +319,6 @@ export async function getPerLeaders(
         gte(playerRoundRatings.secondsPlayed, minSeconds),
       ))
       .orderBy(nullsLast(playerRoundRatings.per), asc(playerRoundRatings.personKey))
-      .limit(limit),
-  );
-}
-
-// Every player's running usage at one round with at least `minSeconds` played, for ranking a player's usage.
-export async function getUsageLeaders(
-  seasonCode: string,
-  scope: string,
-  round: number,
-  minSeconds: number,
-  limit: number,
-) {
-  return catalogRead(() =>
-    db.select({ personKey: playerRoundStats.personKey, usgPct: playerRoundStats.usgPct })
-      .from(playerRoundStats)
-      .where(and(
-        ...inScope(playerRoundStats, seasonCode, scope),
-        eq(playerRoundStats.roundNumber, round),
-        gte(playerRoundStats.secondsPlayed, minSeconds),
-      ))
-      .orderBy(nullsLast(playerRoundStats.usgPct), asc(playerRoundStats.personKey))
       .limit(limit),
   );
 }

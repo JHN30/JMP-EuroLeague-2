@@ -368,13 +368,13 @@ export default function PlayerCareerSection({ personKey, seasonCode }) {
   const seasons = seasonsQuery.data?.seasons;
   const careerQuery = useQuery({
     queryKey: ["player-career", personKey, seasons?.map((season) => season.seasonCode).join(",")],
-    queryFn: () => fetchPlayerCareer(seasons, personKey),
+    queryFn: ({ signal }) => fetchPlayerCareer(seasons, personKey, { signal }),
     enabled: Boolean(seasons),
   });
   // PER, Win Shares and USG% load on their own: until they arrive, or if they fail, the tab shows everything else without them.
   const advancedQuery = useQuery({
     queryKey: ["player-career-advanced", personKey, seasons?.map((season) => season.seasonCode).join(",")],
-    queryFn: () => fetchPlayerCareerAdvanced(seasons, personKey),
+    queryFn: ({ signal }) => fetchPlayerCareerAdvanced(seasons, personKey, { signal }),
     enabled: Boolean(seasons),
   });
 

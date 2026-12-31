@@ -183,12 +183,14 @@ function PlayerPicker({ seasonCode, label, selected, excludeId, onSelect, player
   const [active, setActive] = useState(0);
   const typed = search.trim();
   const debounced = useDebouncedValue(typed);
-  const searching = debounced.length > 0;
+  // A disabled observer still holds its query. Leave the old key on blur or while typing
+  // so React Query aborts the search only when the last picker stops using it.
+  const term = open && typed === debounced ? debounced : "";
 
   const searchQuery = useQuery({
-    queryKey: ["player-picker-search", seasonCode, debounced],
-    queryFn: () => getSeasonPlayers(seasonCode, { search: debounced, limit: 8 }),
-    enabled: open && searching && typed === debounced,
+    queryKey: ["player-picker-search", seasonCode, term],
+    queryFn: ({ signal }) => getSeasonPlayers(seasonCode, { search: term, limit: 8, signal }),
+    enabled: Boolean(term),
     retry: false,
   });
   const suggestionQuery = useQuery({
@@ -196,7 +198,6 @@ function PlayerPicker({ seasonCode, label, selected, excludeId, onSelect, player
     queryFn: () => getLeaderStats(seasonCode, { phase: "RS", mode: "perGame", sort: "pointsScored", order: "desc", limit: 9 }),
     enabled: open && !typed,
     retry: false,
-    staleTime: 5 * 60 * 1000,
   });
 
   const choose = (personKey, name) => {

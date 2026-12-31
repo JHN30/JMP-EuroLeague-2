@@ -1,5 +1,5 @@
 import { useDefaultSeasonCode } from "../season/useDefaultSeasonCode";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { focusManager, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, m } from "motion/react";
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
@@ -72,6 +72,11 @@ export default function Dashboard() {
   // Before any query below or in a widget mounts. The page mounts anew for each season.
   const client = useQueryClient();
   useState(() => startHome(client, seasonCode));
+  // Back on the tab, React Query refreshes each stale widget just after telling its listeners, so the combined request is under
+  // way by then and the widgets wait for it.
+  useEffect(() => focusManager.subscribe((focused) => {
+    if (focused) startHome(client, seasonCode);
+  }), [client, seasonCode]);
   const standingsQuery = useQuery(homeStandingsOptions(seasonCode, "RS"));
   const round = standingsQuery.data?.round ?? null;
 

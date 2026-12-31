@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import { test, expect } from "@playwright/test";
 
 // Which requests a cold visit starts while an earlier one is still open. Each test holds one response, reads what else has
@@ -11,23 +12,49 @@ test.beforeAll(async ({ request }) => {
   expect((await (await request.get(`${API}/health`)).json()).target).toBe("local");
 });
 
-// Records the page's requests: the season calls ("players/003733/games", under the season) and the page modules.
+// Records the page's requests: the season calls ("players/003733/games", under the season) and the page modules. An aborted call
+// is taken off again: in development Strict Mode's first mount starts and aborts a query that takes the signal.
 function record(page) {
-  const calls = [];
+  const requests = new Map();
   const modules = [];
   const live = [];
   page.on("request", (request) => {
     if (request.method() !== "GET") return;
     const url = new URL(request.url());
     const season = url.pathname.match(/\/api\/seasons\/\d{4}\/(.+)$/);
-    if (season) calls.push(season[1]);
+    if (season) requests.set(request, season[1]);
     if (url.pathname.includes("/api/live/")) live.push(url.pathname);
     const module = url.pathname.match(PAGE_MODULE);
     if (module && !modules.includes(module[1])) modules.push(module[1]);
   });
-  const under = (prefix) => calls.filter((call) => call.startsWith(prefix)).map((call) => call.slice(prefix.length)).sort();
-  return { calls, modules, live, under, count: (path) => calls.filter((call) => call === path).length };
+  page.on("requestfailed", (request) => {
+    if (request.failure()?.errorText === "net::ERR_ABORTED") requests.delete(request);
+  });
+  return {
+    modules, live,
+    get calls() { return [...requests.values()]; },
+    clearCalls() { requests.clear(); },
+    under(prefix) { return this.calls.filter((call) => call.startsWith(prefix)).map((call) => call.slice(prefix.length)).sort(); },
+    count(path) { return this.calls.filter((call) => call === path).length; },
+  };
 }
+
+test("a late abort cannot erase a call from the next measurement", () => {
+  const page = new EventEmitter();
+  const seen = record(page);
+  const request = (path) => ({
+    method: () => "GET",
+    url: () => `${API}/seasons/2025/${path}`,
+    failure: () => ({ errorText: "net::ERR_ABORTED" }),
+  });
+  const old = request("games/4/shots");
+  page.emit("request", old);
+  seen.clearCalls();
+  page.emit("request", request("phases"));
+  page.emit("request", request("games/4/shots"));
+  page.emit("requestfailed", old);
+  expect(seen.calls).toEqual(["phases", "games/4/shots"]);
+});
 
 async function hold(page, pattern) {
   let release;
@@ -160,7 +187,7 @@ for (const { name, address, root, early, canonical, dependent } of PROFILES) {
     await expect(page.locator(`main a[href="/2025/${list}"]`).first()).toBeAttached();
 
     for (const key of ["a_b", "a".repeat(129)]) {
-      seen.calls.length = 0;
+      seen.clearCalls();
       await page.goto(`/2025/${list}/${key}`);
       await expect(page.getByText(`Could not load this ${name}.`)).toBeVisible({ timeout: 15_000 });
       await advanceRetries(page);
@@ -249,7 +276,7 @@ test.describe("standings", () => {
     expect(seen.count("phases/TS/rounds")).toBe(1);
 
     await page.unrouteAll({ behavior: "wait" });
-    seen.calls.length = 0;
+    seen.clearCalls();
     await page.route(path("format"), (route) => route.fulfill({ status: 503, json: {} }));
     const releaseAgain = await hold(page, officialTable("TS"));
     await page.reload();

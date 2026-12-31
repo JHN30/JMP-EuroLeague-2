@@ -272,21 +272,19 @@ async function mockShooting(page, player, { own, field, rivals = {} }) {
   const requests = [];
   await page.route(PLAYER_SHOTS_URL, (route) => {
     const personCode = new URL(route.request().url()).pathname.split("/").at(-2);
-    if (personCode === player.personKey) {
-      requests.push("own");
-      return route.fulfill({ json: own });
-    }
-    requests.push(personCode);
+    if (personCode === player.personKey) return route.fulfill({ json: own });
     const answer = () => route.fulfill({ json: shotsOf(field.find((shooter) => shooter.personCode === personCode)) });
     return rivals[personCode] ? rivals[personCode](route, answer) : answer();
   });
-  await page.route(SUMMARY_URL, (route) => {
-    requests.push("summary");
-    return route.fulfill({ json: summaryOf(field) });
-  });
-  await page.route(POSITION_SHOTS_URL, (route) => {
-    requests.push("pool");
-    return route.fulfill({ json: poolOf(field) });
+  await page.route(SUMMARY_URL, (route) => route.fulfill({ json: summaryOf(field) }));
+  await page.route(POSITION_SHOTS_URL, (route) => route.fulfill({ json: poolOf(field) }));
+  // The answered ones: in development Strict Mode's first mount starts and aborts each of these.
+  page.on("requestfinished", (request) => {
+    const url = new URL(request.url());
+    const personCode = url.pathname.split("/").at(-2);
+    if (PLAYER_SHOTS_URL(url)) requests.push(personCode === player.personKey ? "own" : personCode);
+    else if (SUMMARY_URL(url)) requests.push("summary");
+    else if (POSITION_SHOTS_URL(url)) requests.push("pool");
   });
   return requests;
 }
@@ -324,7 +322,7 @@ test("the Shooting tab is the studio, the player against the closest player of h
   await expect(figure(page, 1, "3PT")).toContainText("66.7%6-9");
   await expect(figure(page, 1, "Paint pts/game")).toContainText("3.0");
   // Only the two players' shots are loaded, not the position's.
-  expect([...requests].sort()).toEqual(["P2", "own", "summary"]);
+  await expect.poll(() => [...requests].sort()).toEqual(["P2", "own", "summary"]);
   // The shots come without free throws, so there is no figure for them.
   await expect(figure(page, 0, "FT")).toHaveCount(0);
   await expect(page.getByText(/per game: \S+ 3 games, Two 2 games\./)).toBeVisible();
@@ -356,7 +354,7 @@ test("the Shooting tab is the studio, the player against the closest player of h
   await expect(figure(page, 0, "2PT")).toContainText("50.0%2-4");
   await expect(page.getByRole("tab", { name: "Shot map" })).toHaveAttribute("aria-selected", "true");
   await page.getByRole("button", { name: "All periods" }).click();
-  expect(requests.slice(3)).toEqual(["P3"]);
+  await expect.poll(() => requests.slice(3)).toEqual(["P3"]);
 
   // The whole position, pooled, without his own shot.
   await picker(page).click();
@@ -365,7 +363,7 @@ test("the Shooting tab is the studio, the player against the closest player of h
   await expect(figure(page, 1, "3PT")).toContainText("25.0%6-24");
   await expect(page.getByText(/pooled \(2 players\)/)).toBeVisible();
   await expect(page.getByText(/6 player games\./)).toBeVisible();
-  expect(requests.slice(4)).toEqual(["pool"]);
+  await expect.poll(() => requests.slice(4)).toEqual(["pool"]);
 
   // Back to a player already loaded: no new request.
   await picker(page).click();
@@ -389,7 +387,7 @@ test("a player without a position is set against every player", async ({ page })
     await route.fulfill({ response, json });
   });
   const positions = [];
-  page.on("request", (request) => {
+  page.on("requestfinished", (request) => {
     const url = new URL(request.url());
     if (SUMMARY_URL(url) || POSITION_SHOTS_URL(url)) positions.push(url.searchParams.get("position"));
   });
@@ -399,7 +397,7 @@ test("a player without a position is set against every player", async ({ page })
   await expect(choices(page).nth(0)).toContainText(/^All players/);
   await choices(page).nth(0).click();
   await expect(figure(page, 1, "3PT")).toContainText("25.0%6-24");
-  expect(positions).toEqual([null, null]);
+  await expect.poll(() => positions).toEqual([null, null]);
 });
 
 test("a slow or failed comparison leaves the player's court and the picker working", async ({ page }) => {
@@ -430,16 +428,16 @@ test("a slow or failed comparison leaves the player's court and the picker worki
   const contexts = page.locator("section", { has: page.getByRole("heading", { name: "Scoring by play context" }) }).last();
   await expect(contexts.locator("tbody tr").first().locator("td").nth(2)).toHaveText("—");
 
-  // Another player is chosen meanwhile, and his request fails (after the client's own three retries).
+  // Another player is chosen meanwhile, which aborts the first request, and his own fails (after the client's three retries).
+  const dropped = page.waitForEvent("requestfailed", (request) => request.url().includes("/players/P2/shots"));
   await picker(page).click();
   await choices(page).filter({ hasText: "Sam Three" }).click();
+  expect((await dropped).failure().errorText).toBe("net::ERR_ABORTED");
   await expect(page.getByText("Could not load Three's shots.")).toBeVisible({ timeout: 30_000 });
   await expect(figure(page, 1, "3PT")).toContainText("—Unavailable");
 
-  // The first answer arrives late: it does not show under the second player's name.
-  const late = page.waitForResponse((response) => response.url().includes("/players/P2/shots"));
+  // The first answer, ready at last, does not show under the second player's name.
   releaseP2();
-  await late;
   await expect(page.getByText("Could not load Three's shots.")).toBeVisible();
   await expect(figure(page, 1, "3PT")).toContainText("—Unavailable");
 

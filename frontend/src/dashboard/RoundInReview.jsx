@@ -15,22 +15,13 @@ import { useSeasonFormat } from "../lib/useSeasonFormat";
 import { WidgetPanel } from "./Dashboard";
 import Headshot from "./Headshot";
 import { HighlightRowsSkeleton } from "./HomeSkeleton";
-import { homeStandingsOptions, recentGamesOptions, roundHighsOptions, roundsOptions, upcomingGamesOptions, raceOptions } from "./homeQueries";
+import { finishedRound, homeStandingsOptions, recentGamesOptions, roundHighsOptions, roundsOptions, upcomingGamesOptions, raceOptions } from "./homeQueries";
 
 const HIGHS = [
   { metric: "pointsScored", label: "Points" },
   { metric: "totalRebounds", label: "Rebounds" },
   { metric: "assists", label: "Assists" },
 ];
-
-// The newest finished round: the latest played game's round, unless the next scheduled game is in that same round (it is still
-// under way), then the round before it in the same phase. Null when there is none (nothing played, or the first round under way).
-function finishedRound(latest, next) {
-  if (!latest?.phaseCode || latest.roundNumber == null) return null;
-  const underWay = next?.phaseCode === latest.phaseCode && next?.roundNumber === latest.roundNumber;
-  const roundNumber = underWay ? latest.roundNumber - 1 : latest.roundNumber;
-  return roundNumber >= 1 ? { phaseCode: latest.phaseCode, roundNumber } : null;
-}
 
 // Only tell a story when both snapshots and the winning result are available for the same round.
 // The ten latest games can span several rounds, especially in the middle of a game week.

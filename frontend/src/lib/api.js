@@ -1,6 +1,8 @@
 import api from "./apiClient";
 import { seasonSlug } from "./seasonSlug";
 
+// The heavy and quickly replaced reads take the query's `signal`, so a request nobody waits for any more is aborted.
+
 function normalizeSeasons(seasons) {
   return seasons.map((season) => ({ ...season, seasonCode: seasonSlug(season.seasonCode) }));
 }
@@ -62,31 +64,31 @@ export async function getPostseasonSeries(seasonCode) {
   return data;
 }
 
-export async function getPlayerShots(seasonCode, personKey, phaseCode) {
-  const { data } = await api.get(`/seasons/${seasonCode}/players/${personKey}/shots`, { params: { phase: phaseCode } });
+export async function getPlayerShots(seasonCode, personKey, phaseCode, { signal } = {}) {
+  const { data } = await api.get(`/seasons/${seasonCode}/players/${personKey}/shots`, { params: { phase: phaseCode }, signal });
   return data;
 }
 
 // Every field-goal attempt in a phase's games of one club, its own and its opponents'.
-export async function getTeamShots(seasonCode, clubCode, phaseCode) {
-  const { data } = await api.get(`/seasons/${seasonCode}/teams/${clubCode}/shots`, { params: { phase: phaseCode } });
+export async function getTeamShots(seasonCode, clubCode, phaseCode, { signal } = {}) {
+  const { data } = await api.get(`/seasons/${seasonCode}/teams/${clubCode}/shots`, { params: { phase: phaseCode }, signal });
   return data;
 }
 
 // Every field-goal attempt of a phase by one position's players (`position` null for everyone), as compact rows.
-export async function getPositionShots(seasonCode, phaseCode, position) {
-  const { data } = await api.get(`/seasons/${seasonCode}/shots`, { params: { phase: phaseCode, position: position ?? undefined } });
+export async function getPositionShots(seasonCode, phaseCode, position, { signal } = {}) {
+  const { data } = await api.get(`/seasons/${seasonCode}/shots`, { params: { phase: phaseCode, position: position ?? undefined }, signal });
   return data;
 }
 
 // The same shots counted: each shooter's attempts, in all and from each zone (in SHOT_ZONES order).
-export async function getShotSummary(seasonCode, phaseCode, position) {
-  const { data } = await api.get(`/seasons/${seasonCode}/shots/summary`, { params: { phase: phaseCode, position: position ?? undefined } });
+export async function getShotSummary(seasonCode, phaseCode, position, { signal } = {}) {
+  const { data } = await api.get(`/seasons/${seasonCode}/shots/summary`, { params: { phase: phaseCode, position: position ?? undefined }, signal });
   return data;
 }
 
-export async function getShots(seasonCode, gameCode) {
-  const { data } = await api.get(`/seasons/${seasonCode}/games/${gameCode}/shots`);
+export async function getShots(seasonCode, gameCode, { signal } = {}) {
+  const { data } = await api.get(`/seasons/${seasonCode}/games/${gameCode}/shots`, { signal });
   return data;
 }
 
@@ -262,9 +264,10 @@ export async function getTeamLineups(seasonCode, clubCode, { scope, size, minPos
   return data;
 }
 
-export async function getSeasonPlayers(seasonCode, { search, club, position, limit, offset } = {}) {
+export async function getSeasonPlayers(seasonCode, { search, club, position, limit, offset, signal } = {}) {
   const { data } = await api.get(`/seasons/${seasonCode}/players`, {
     params: { search, club, position, limit, offset },
+    signal,
   });
   return data;
 }
@@ -282,14 +285,14 @@ export async function getPlayerAdvanced(seasonCode, personKey, { scope, extended
 }
 
 // One card per loaded season the player is in, oldest first, with what the Season by season tab shows.
-export async function getPlayerCareer(seasonCode, personKey) {
-  const { data } = await api.get(`/seasons/${seasonCode}/players/${personKey}/career`);
+export async function getPlayerCareer(seasonCode, personKey, { signal } = {}) {
+  const { data } = await api.get(`/seasons/${seasonCode}/players/${personKey}/career`, { signal });
   return data;
 }
 
 // The Season by season tab's PER, Win Shares and USG%, per season the player is in.
-export async function getPlayerCareerAdvanced(seasonCode, personKey) {
-  const { data } = await api.get(`/seasons/${seasonCode}/players/${personKey}/career/advanced`);
+export async function getPlayerCareerAdvanced(seasonCode, personKey, { signal } = {}) {
+  const { data } = await api.get(`/seasons/${seasonCode}/players/${personKey}/career/advanced`, { signal });
   return data;
 }
 
@@ -313,18 +316,18 @@ export async function getPlayerGames(seasonCode, personKey, { limit, offset } = 
 }
 
 // `per` is "game" for per-game season records; totals leave it out.
-export async function getPlayerSeasonRecords(seasonCode, metric, per) {
-  const { data } = await api.get(`/seasons/${seasonCode}/records/player-seasons`, { params: { metric, ...(per === "game" ? { per } : {}) } });
+export async function getPlayerSeasonRecords(seasonCode, metric, { per, signal } = {}) {
+  const { data } = await api.get(`/seasons/${seasonCode}/records/player-seasons`, { params: { metric, ...(per === "game" ? { per } : {}) }, signal });
   return data;
 }
 
-export async function getSingleGameRecords(seasonCode, metric) {
-  const { data } = await api.get(`/seasons/${seasonCode}/records/single-games`, { params: { metric } });
+export async function getSingleGameRecords(seasonCode, metric, { signal } = {}) {
+  const { data } = await api.get(`/seasons/${seasonCode}/records/single-games`, { params: { metric }, signal });
   return data;
 }
 
-export async function getTeamSeasonRecords(seasonCode, metric, per) {
-  const { data } = await api.get(`/seasons/${seasonCode}/records/team-seasons`, { params: { metric, ...(per === "game" ? { per } : {}) } });
+export async function getTeamSeasonRecords(seasonCode, metric, { per, signal } = {}) {
+  const { data } = await api.get(`/seasons/${seasonCode}/records/team-seasons`, { params: { metric, ...(per === "game" ? { per } : {}) }, signal });
   return data;
 }
 
@@ -336,12 +339,12 @@ export async function getSeasonHighs(seasonCode, { phase, round } = {}) {
   return data;
 }
 
-export async function getRecordBook(seasonCode) {
-  const { data } = await api.get(`/seasons/${seasonCode}/records/book`);
+export async function getRecordBook(seasonCode, { signal } = {}) {
+  const { data } = await api.get(`/seasons/${seasonCode}/records/book`, { signal });
   return data;
 }
 
-export async function getTeamGameRecords(seasonCode, metric) {
-  const { data } = await api.get(`/seasons/${seasonCode}/records/team-games`, { params: { metric } });
+export async function getTeamGameRecords(seasonCode, metric, { signal } = {}) {
+  const { data } = await api.get(`/seasons/${seasonCode}/records/team-games`, { params: { metric }, signal });
   return data;
 }

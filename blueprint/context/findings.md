@@ -77,4 +77,4 @@
 **Found:** 2026-12-30 by /audit (scope: current, lens: tests)
 **Why it matters:** After releasing P2, the test waits for the first empty court anywhere on the page. The player's own court already matches because he has no OT2 attempts. In a 390 px Chromium probe the first match was visible on the player's court while the rival response was still held. The test can clear OT2 before it checks the completed comparison. The actual selection survived loading in the separate probe.
 **Suggested fix:** Scope the empty-state assertion to the second court before checking OT2 and clearing it. That court only shows the empty state after the rival's shots arrive.
-**Resolution:**
+**Resolution:** Rechecked during Batch 11. The shooting spec passes, but the OT2 assertion still uses the first empty court on the page after releasing P2. It can still match the player's own court before the other side has loaded.

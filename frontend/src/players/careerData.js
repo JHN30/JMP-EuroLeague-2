@@ -32,8 +32,8 @@ async function fromLatestSeason(seasons, request) {
 
 // Oldest season first, one card per archived season the player is in. The advanced figures come separately (see
 // `withAdvanced`), so until then every card has none.
-export async function fetchPlayerCareer(seasons, personKey) {
-  const cardSeasons = await fromLatestSeason(seasons, (seasonCode) => getPlayerCareer(seasonCode, personKey));
+export async function fetchPlayerCareer(seasons, personKey, { signal } = {}) {
+  const cardSeasons = await fromLatestSeason(seasons, (seasonCode) => getPlayerCareer(seasonCode, personKey, { signal }));
   return cardSeasons.map((season) => {
     const seasonCode = seasonSlug(season.seasonCode);
     return {
@@ -49,8 +49,8 @@ export async function fetchPlayerCareer(seasons, personKey) {
 }
 
 // Each season's advanced figures by its year-form code.
-export async function fetchPlayerCareerAdvanced(seasons, personKey) {
-  const advancedSeasons = await fromLatestSeason(seasons, (seasonCode) => getPlayerCareerAdvanced(seasonCode, personKey));
+export async function fetchPlayerCareerAdvanced(seasons, personKey, { signal } = {}) {
+  const advancedSeasons = await fromLatestSeason(seasons, (seasonCode) => getPlayerCareerAdvanced(seasonCode, personKey, { signal }));
   return new Map(advancedSeasons.map((season) => [seasonSlug(season.seasonCode), { RS: season.advanced?.RS ?? null, all: season.advanced?.all ?? null }]));
 }
 

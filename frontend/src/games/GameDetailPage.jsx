@@ -7,6 +7,8 @@ import { Link, useLocation, useParams } from "react-router";
 import { useDefaultSeasonCode } from "../season/useDefaultSeasonCode";
 import { useAnalysisTab } from "../lib/useAnalysisTab";
 import { getBoxScore, getGame, getGameAdvanced, getGameLineups, getGameTeamFlow, getPlayByPlay, getShots } from "../lib/api";
+import { FRESH_MS } from "../lib/freshness";
+import { useDroppableQuery } from "../lib/useDroppableQuery";
 import { useKnownResults, useLiveScore } from "../live/useLive";
 import { scoreWindow, published, unavailable } from "../live/gameDay";
 import { useGameClock } from "../live/useGameClock";
@@ -641,11 +643,10 @@ function CurrentGame({ season, game, report, back }) {
 }
 
 // Whether the Games page has just listed this game as played, so its stats can be requested before the report arrives.
-// Anything less certain (an old list, another season's row, a called-off game) waits for the report.
+// Anything less certain (a list over five minutes old in any season, another season's row, a called-off game) waits for the report.
 function listedAsPlayed(client, seasonCode, gameCode) {
-  const { staleTime } = client.getDefaultOptions().queries;
   return ["fixtures", "fixtures-stages"].some(list => client.getQueryCache()
-    .findAll({ queryKey: [list, seasonCode], predicate: query => !query.isStaleByTime(staleTime) })
+    .findAll({ queryKey: [list, seasonCode], predicate: query => !query.isStaleByTime(FRESH_MS) })
     .some(query => query.state.data?.games?.some(game => String(game.gameCode) === gameCode && game.played === true &&
       !unavailable(game) && (!game.seasonCode || seasonSlug(game.seasonCode) === seasonCode))));
 }
@@ -724,9 +725,9 @@ export default function GameDetailPage() {
     retry: false,
   });
 
-  const shotsQuery = useQuery({
+  const shotsQuery = useDroppableQuery({
     queryKey: ["shots", seasonCode, gameCode],
-    queryFn: () => getShots(seasonCode, gameCode),
+    queryFn: ({ signal }) => getShots(seasonCode, gameCode, { signal }),
     enabled: loadStats && (tab === "shooting" || tab === "comparison"),
   });
 

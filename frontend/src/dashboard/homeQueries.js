@@ -1,4 +1,5 @@
 import { hashKey } from "@tanstack/react-query";
+import { freshTime } from "../lib/freshness";
 import { getHome, getLeaderForm, getLeagueTeamStats, getPhaseResults, getRounds, getSeasonGames, getSeasonHighs, getSeasonStandings, getStandingsRace } from "../lib/api";
 import { seasonFormatOptions } from "../lib/useSeasonFormat";
 
@@ -38,6 +39,7 @@ export function upcomingRoundOptions(seasonCode, phaseCode, roundNumber) {
     queryKey: ["fixtures", seasonCode, phaseCode, roundNumber],
     queryFn: () => getSeasonGames(seasonCode, { phase: phaseCode, round: roundNumber, limit: 100, order: "asc" }),
     enabled: Boolean(phaseCode) && roundNumber != null,
+    refetchOnWindowFocus: () => !loading.has(seasonCode),
   });
 }
 
@@ -52,6 +54,7 @@ export function phaseResultsOptions(seasonCode, phaseCode) {
   return widgetOptions({
     queryKey: ["phase-results", seasonCode, phaseCode],
     queryFn: () => getPhaseResults(seasonCode, phaseCode),
+    refetchOnWindowFocus: () => !loading.has(seasonCode),
   });
 }
 
@@ -63,11 +66,20 @@ export function roundsOptions(seasonCode, phaseCode) {
   });
 }
 
+// The latest played round, or the preceding one when that round is still under way.
+export function finishedRound(latest, next) {
+  if (!latest?.phaseCode || latest.roundNumber == null) return null;
+  const underWay = next?.phaseCode === latest.phaseCode && next?.roundNumber === latest.roundNumber;
+  const roundNumber = underWay ? latest.roundNumber - 1 : latest.roundNumber;
+  return roundNumber >= 1 ? { phaseCode: latest.phaseCode, roundNumber } : null;
+}
+
 export function roundHighsOptions(seasonCode, phaseCode, roundNumber) {
   return widgetOptions({
     queryKey: ["season-highs", seasonCode, phaseCode, roundNumber],
     queryFn: () => getSeasonHighs(seasonCode, { phase: phaseCode, round: roundNumber }),
     enabled: Boolean(phaseCode) && roundNumber != null,
+    refetchOnWindowFocus: () => !loading.has(seasonCode),
   });
 }
 
@@ -120,11 +132,33 @@ function homeSections(seasonCode, home) {
 // Nothing fresh is cached for the key and no request for it is under way.
 function isMissing(client, queryKey) {
   const query = client.getQueryCache().find({ queryKey });
-  return !query || (query.state.fetchStatus === "idle" && query.isStaleByTime(client.getDefaultOptions().queries.staleTime));
+  return !query || (query.state.fetchStatus === "idle" && query.isStaleByTime(freshTime(client, queryKey)));
 }
 
-// Starts Home's combined request, unless the cache can already open the page. Called before the widgets mount, so their
-// queries find it under way. It is asked for once: after a failure every widget falls back to its own request.
+// Fixtures, previous meetings and round highs depend on the refreshed schedule and recent games.
+// On focus, wait for those answers before fetching any missing sections for active widgets.
+function refreshMissingGameSections(client, seasonCode, home) {
+  const refresh = ({ queryKey }) => {
+    // A suspended tab can resume before the observer's stale timer runs. Check elapsed time directly.
+    if (!isMissing(client, queryKey)) return;
+    void client.refetchQueries({ queryKey, exact: true, type: "active" }, { cancelRefetch: false });
+  };
+  const scheduled = home?.scheduled ?? client.getQueryData(upcomingGamesOptions(seasonCode).queryKey);
+  const next = scheduled?.games[0];
+  if (next) {
+    if (!home?.upcomingRound) refresh(upcomingRoundOptions(seasonCode, next.phaseCode, next.roundNumber));
+    if (!home?.regularSeasonResults) refresh(phaseResultsOptions(seasonCode, "RS"));
+  }
+  if (!home?.roundHighs) {
+    const recent = home?.recent ?? client.getQueryData(recentGamesOptions(seasonCode).queryKey);
+    const round = finishedRound(recent?.games[0], next);
+    if (round) refresh(roundHighsOptions(seasonCode, round.phaseCode, round.roundNumber));
+  }
+}
+
+// Starts Home's combined request, unless the cache can already open the page. Called before the widgets mount, or before they
+// refresh on the way back to the tab, so their queries find it under way. It is asked for once: after a failure every widget
+// falls back to its own request.
 export function startHome(client, seasonCode) {
   if (loading.has(seasonCode)) return;
   const first = [seasonFormatOptions, upcomingGamesOptions, recentGamesOptions, (code) => homeStandingsOptions(code, "RS")];
@@ -135,9 +169,13 @@ export function startHome(client, seasonCode) {
       const pairs = homeSections(seasonCode, home);
       // The widgets that only learn what to ask for from these answers find theirs in the cache.
       for (const [queryKey, data] of pairs) if (isMissing(client, queryKey)) client.setQueryData(queryKey, data);
+      refreshMissingGameSections(client, seasonCode, home);
       return new Map(pairs.map(([queryKey, data]) => [hashKey(queryKey), data]));
     })
-    .catch(() => null)
+    .catch(() => {
+      refreshMissingGameSections(client, seasonCode, null);
+      return null;
+    })
     .finally(() => loading.delete(seasonCode));
   loading.set(seasonCode, sections);
 

@@ -109,7 +109,8 @@ export function PopularRecordsHeading() {
 // The record book: for each record type, its headline records as one list panel (one column, two from lg). A record set in the season being
 // viewed is marked new.
 export default function RecordBook({ seasonCode }) {
-  const query = useQuery({ queryKey: ["records-book", seasonCode], queryFn: () => getRecordBook(seasonCode) });
+  // The book spans every season, so its key names none; the season being viewed only picks the address asked.
+  const query = useQuery({ queryKey: ["records-book"], queryFn: ({ signal }) => getRecordBook(seasonCode, { signal }) });
   if (query.isError) return <AsyncState status="error" message="Could not load the record book." onRetry={() => query.refetch()} />;
   if (!query.data) return <AsyncState status="loading" label="Loading the record book" skeleton={<RecordBookSkeleton />} />;
   return (

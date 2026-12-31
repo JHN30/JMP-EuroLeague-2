@@ -33,7 +33,6 @@ function useRankedPlayers(seasonCode) {
   const query = useQuery({
     queryKey: ["compare-suggestions", seasonCode],
     queryFn: () => fetchQualifiedPool(seasonCode, "RS", "perGame", 1),
-    staleTime: 5 * 60 * 1000,
   });
   const all = query.data ?? [];
   const gamesSoFar = all.reduce((most, player) => Math.max(most, gamesOf(player)), 0);

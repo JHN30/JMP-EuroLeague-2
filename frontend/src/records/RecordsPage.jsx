@@ -34,8 +34,8 @@ const FETCHERS = { player: getPlayerSeasonRecords, game: getSingleGameRecords, t
 
 // What one family and metric hold, tagged with the choice that fetched it so the page draws it as that family even while the next choice
 // is loading.
-async function fetchRecords(seasonCode, family, metric, per) {
-  const data = await FETCHERS[family](seasonCode, metric, per);
+async function fetchRecords(seasonCode, family, metric, per, signal) {
+  const data = await FETCHERS[family](seasonCode, metric, { per, signal });
   return { ...data, family, metricKey: metric };
 }
 
@@ -131,10 +131,11 @@ function RecordsDetail({ seasonCode, params, setParams }) {
   // One per player or club stays on while the record type and metric change, so it lives here rather than in the Top 50.
   const [unique, setUnique] = useState(false);
 
-  // The rows stay on screen while the next choice loads; the full loading state is only for the very first load.
+  // The rows stay on screen while the next choice loads; the full loading state is only for the very first load. The records span
+  // every season, so the key names none and all seasons share the answer.
   const query = useQuery({
-    queryKey: ["records", seasonCode, family, metric, per],
-    queryFn: () => fetchRecords(seasonCode, family, metric, per),
+    queryKey: ["records", family, metric, per],
+    queryFn: ({ signal }) => fetchRecords(seasonCode, family, metric, per, signal),
     placeholderData: keepPreviousData,
   });
 

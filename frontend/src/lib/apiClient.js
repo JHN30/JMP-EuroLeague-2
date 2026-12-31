@@ -36,9 +36,11 @@ class ApiError extends Error {
   }
 }
 
-async function get(path, { params } = {}) {
+// `signal` aborts the request, which then rejects with the browser's AbortError.
+async function get(path, { params, signal } = {}) {
   const response = await fetch(address(path, params), {
     headers: { Accept: "application/json, text/plain, */*" },
+    signal,
   });
   const data = parse(await response.text());
   if (!response.ok) throw new ApiError(response.status, data);

@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { getPlayerShots, getPositionShots, getShotSummary, getTeamShots } from "./api";
+import { useDroppableQuery } from "./useDroppableQuery";
 
 // What the team and player Shooting tabs share: a club's shots in a phase (its own and its opponents'), a player's season
 // shots, the shot counts of every player at one position, and all of those players' shots.
@@ -13,7 +14,7 @@ const NO_PLAYERS = [];
 export function useTeamShots(seasonCode, clubCode, phaseCode, enabled) {
   const query = useQuery({
     queryKey: ["teamShots", seasonCode, clubCode, phaseCode],
-    queryFn: () => getTeamShots(seasonCode, clubCode, phaseCode),
+    queryFn: ({ signal }) => getTeamShots(seasonCode, clubCode, phaseCode, { signal }),
     enabled,
   });
   return {
@@ -28,7 +29,7 @@ export function useTeamShots(seasonCode, clubCode, phaseCode, enabled) {
 export function usePlayerShots(seasonCode, personKey, phaseCode, enabled) {
   const query = useQuery({
     queryKey: ["playerShots", seasonCode, personKey, phaseCode],
-    queryFn: () => getPlayerShots(seasonCode, personKey, phaseCode),
+    queryFn: ({ signal }) => getPlayerShots(seasonCode, personKey, phaseCode, { signal }),
     enabled,
   });
   return {
@@ -44,7 +45,7 @@ export function usePlayerShots(seasonCode, personKey, phaseCode, enabled) {
 export function useShotSummary(seasonCode, phaseCode, position, enabled) {
   const query = useQuery({
     queryKey: ["shotSummary", seasonCode, phaseCode, position],
-    queryFn: () => getShotSummary(seasonCode, phaseCode, position),
+    queryFn: ({ signal }) => getShotSummary(seasonCode, phaseCode, position, { signal }),
     enabled,
   });
   return {
@@ -79,9 +80,9 @@ function unpackPositionShots(data) {
 // of rows, so it is only for the whole position pooled; useShotSummary has the players. The cache keeps the compact rows and
 // they are unpacked only while `enabled`: a query's `select` would also run for a pool that is cached but not chosen.
 export function usePositionShots(seasonCode, phaseCode, position, enabled) {
-  const query = useQuery({
+  const query = useDroppableQuery({
     queryKey: ["positionShots", seasonCode, phaseCode, position],
-    queryFn: () => getPositionShots(seasonCode, phaseCode, position),
+    queryFn: ({ signal }) => getPositionShots(seasonCode, phaseCode, position, { signal }),
     enabled,
   });
   const { data } = query;

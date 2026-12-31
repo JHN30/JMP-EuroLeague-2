@@ -135,13 +135,14 @@ export default function PlayersPage() {
 
   const playersQuery = useQuery({
     queryKey: ["players", seasonCode, debouncedSearch, club, position, offset],
-    queryFn: () =>
+    queryFn: ({ signal }) =>
       getSeasonPlayers(seasonCode, {
         search: debouncedSearch || undefined,
         club: club || undefined,
         position: position || undefined,
         limit: PAGE_SIZE,
         offset,
+        signal,
       }),
     // Typing or paging keeps the cards on screen until the next ones arrive, instead of flashing a spinner.
     placeholderData: keepPreviousData,

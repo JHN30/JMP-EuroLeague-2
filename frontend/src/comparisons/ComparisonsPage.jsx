@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { m, useReducedMotion } from "motion/react";
 import { useLocation, useParams, useSearchParams } from "react-router";
@@ -17,17 +17,14 @@ import { TabPanel, TabStrip } from "../lib/TabStrip";
 import BackLink from "../lib/BackLink";
 import { gamePath } from "../lib/pagePaths";
 import CompareFixtures, { ComparisonContext } from "./CompareFixtures";
-import CompareSkeleton from "./CompareSkeleton";
+import Panel from "../lib/Panel";
+import PlayerPairHeader from "./PlayerPairHeader";
+import usePlayerRows from "./usePlayerRows";
+import { SkeletonBlock } from "../lib/Skeleton";
+import CompareSkeleton, { ComparisonStatsSkeleton, PlayerOverviewSkeleton, RostersSkeleton, TeamOverviewSkeleton, TrendsSkeleton } from "./CompareSkeleton";
 import CompareSuggestions from "./CompareSuggestions";
 import PickerPanel, { PickerImage, PickerOption } from "./PickerPanel";
 import TeamPairHeader from "./TeamPairHeader";
-import CompareRosters from "./CompareRosters";
-import ComparePlayerStats, { PlayerStatsHeader } from "./ComparePlayerStats";
-import ComparePlayerOverview, { PlayerOverviewHeader } from "./ComparePlayerOverview";
-import CompareTeamOverview from "./CompareTeamOverview";
-import CompareTeamTrends from "./CompareTeamTrends";
-import ComparePlayerTrends from "./ComparePlayerTrends";
-import CompareTeamStats from "./CompareTeamStats";
 import {
   getGame,
   getLeaderStats,
@@ -36,6 +33,34 @@ import {
   getSeasonPlayers,
   getSeasonTeams,
 } from "../lib/api";
+
+const CompareRosters = lazy(() => import("./CompareRosters"));
+const ComparePlayerStats = lazy(() => import("./ComparePlayerStats"));
+const CompareTeamOverview = lazy(() => import("./CompareTeamOverview"));
+const CompareTeamStats = lazy(() => import("./CompareTeamStats"));
+const CompareTeamTrends = lazy(() => import("./CompareTeamTrends"));
+const ComparePlayerTrends = lazy(() => import("./ComparePlayerTrends"));
+
+const loadPlayerOverview = () => import("./ComparePlayerOverview");
+const ComparePlayerOverview = lazy(loadPlayerOverview);
+const PlayerOverviewHeader = lazy(async () => ({ default: (await loadPlayerOverview()).PlayerOverviewHeader }));
+
+function PlayerStatsHeader({ title, seasonCode, phaseCode, entityA, entityB }) {
+  const [rowA, rowB] = usePlayerRows(seasonCode, phaseCode, entityA, entityB);
+  return (
+    <Panel className="overview-players mb-4 p-4">
+      <h1 className="sr-only">{title}</h1>
+      <PlayerPairHeader compact seasonCode={seasonCode} entityA={entityA} entityB={entityB} rowA={rowA} rowB={rowB} />
+    </Panel>
+  );
+}
+
+function ComparisonLoading({ section, view }) {
+  if (section === "rosters") return <AsyncState status="loading" label="Loading rosters" skeleton={<RostersSkeleton />} />;
+  if (section === "trends") return <AsyncState status="loading" label="Loading trends" skeleton={<TrendsSkeleton />} />;
+  if (section === "statistics") return <AsyncState status="loading" label="Loading comparison statistics" skeleton={<ComparisonStatsSkeleton />} />;
+  return <AsyncState status="loading" label="Loading comparison overview" skeleton={view === "teams" ? <TeamOverviewSkeleton /> : <PlayerOverviewSkeleton />} />;
+}
 
 // How long the letters typed into an open team list count as one search before a new key starts over.
 const TYPE_AHEAD_MS = 500;
@@ -621,7 +646,9 @@ function ComparisonsBody({
       ) : (section === "statistics" || section === "trends") && view === "players" ? (
         <PlayerStatsHeader title={section === "trends" ? "Compare player trends" : "Compare player statistics"} seasonCode={seasonCode} phaseCode={phaseCode} entityA={entityA} entityB={entityB} />
       ) : section === "overview" && view === "players" ? (
-        <PlayerOverviewHeader seasonCode={seasonCode} phaseCode={phaseCode} entityA={entityA} entityB={entityB} />
+        <Suspense fallback={<AsyncState status="loading" label="Loading players" skeleton={<SkeletonBlock className="mb-4 h-28" />} />}>
+          <PlayerOverviewHeader seasonCode={seasonCode} phaseCode={phaseCode} entityA={entityA} entityB={entityB} />
+        </Suspense>
       ) : (
         <PageHeader
           kicker="HEAD-TO-HEAD"
@@ -658,27 +685,29 @@ function ComparisonsBody({
       </div>
 
       <TabPanel id="comparison-section-panel" focusKey={section} scroll={false}>
-        {section === "overview" ? (
-          view === "teams" ? (
-            <CompareTeamOverview seasonCode={seasonCode} phaseCode={phaseCode} phaseName={phaseName} entityA={entityA} entityB={entityB} gameCode={gameCode} />
+        <Suspense key={section} fallback={<ComparisonLoading section={section} view={view} />}>
+          {section === "overview" ? (
+            view === "teams" ? (
+              <CompareTeamOverview seasonCode={seasonCode} phaseCode={phaseCode} phaseName={phaseName} entityA={entityA} entityB={entityB} gameCode={gameCode} />
+            ) : (
+              <ComparePlayerOverview seasonCode={seasonCode} phaseCode={phaseCode} entityA={entityA} entityB={entityB} />
+            )
+          ) : section === "statistics" ? (
+            view === "teams" ? (
+              <CompareTeamStats seasonCode={seasonCode} phaseCode={phaseCode} phaseName={phaseName} entityA={entityA} entityB={entityB} />
+            ) : (
+              <ComparePlayerStats seasonCode={seasonCode} phaseCode={phaseCode} mode={mode} entityA={entityA} entityB={entityB} />
+            )
+          ) : section === "rosters" ? (
+            <CompareRosters seasonCode={seasonCode} phaseCode={phaseCode} entityA={entityA} entityB={entityB} />
           ) : (
-            <ComparePlayerOverview seasonCode={seasonCode} phaseCode={phaseCode} entityA={entityA} entityB={entityB} />
-          )
-        ) : section === "statistics" ? (
-          view === "teams" ? (
-            <CompareTeamStats seasonCode={seasonCode} phaseCode={phaseCode} phaseName={phaseName} entityA={entityA} entityB={entityB} />
-          ) : (
-            <ComparePlayerStats seasonCode={seasonCode} phaseCode={phaseCode} mode={mode} entityA={entityA} entityB={entityB} />
-          )
-        ) : section === "rosters" ? (
-          <CompareRosters seasonCode={seasonCode} phaseCode={phaseCode} entityA={entityA} entityB={entityB} />
-        ) : (
-          view === "teams" ? (
-            <CompareTeamTrends phaseName={phaseName} seasonCode={seasonCode} phaseCode={phaseCode} entityA={entityA} entityB={entityB} />
-          ) : (
-            <ComparePlayerTrends phaseName={phaseName} seasonCode={seasonCode} phaseCode={phaseCode} entityA={entityA} entityB={entityB} />
-          )
-        )}
+            view === "teams" ? (
+              <CompareTeamTrends phaseName={phaseName} seasonCode={seasonCode} phaseCode={phaseCode} entityA={entityA} entityB={entityB} />
+            ) : (
+              <ComparePlayerTrends phaseName={phaseName} seasonCode={seasonCode} phaseCode={phaseCode} entityA={entityA} entityB={entityB} />
+            )
+          )}
+        </Suspense>
       </TabPanel>
     </m.div>
   );

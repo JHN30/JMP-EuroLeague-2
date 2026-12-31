@@ -1,3 +1,6 @@
+import { lazy, Suspense } from "react";
+import { useSectionPreload } from "../lib/useSectionPreload";
+import { SkeletonShooting } from "../lib/Skeleton";
 import "./teamProfile.css";
 import { FixtureRound, FixtureTime } from "./FixtureMeta";
 import { useProfileSection } from "../lib/useProfileTabs";
@@ -37,21 +40,27 @@ import { usePhaseParam } from "../lib/usePhaseParam";
 import { useSeasonFormat } from "../lib/useSeasonFormat";
 import { cityName } from "./cityName";
 import { classifyTeamGames } from "./teamSchedule";
-import TeamAdvancedSection from "./TeamAdvancedSection";
 import TeamGamesSection from "./TeamGamesSection";
 import TeamLeagueProfile from "./TeamLeagueProfile";
 import TeamQuickCompare from "./TeamQuickCompare";
-import TeamRosterSection from "./TeamRosterSection";
-import TeamShootingSection from "./TeamShootingSection";
 import ForfeitStatsNote from "../lib/ForfeitStatsNote";
 import TeamStatisticsSection from "./TeamStatisticsSection";
 import { fetchTeamRosterStats } from "./teamRosterStats";
-import TeamPageSkeleton, { SnapshotSkeleton, TeamLeadersSkeleton, TeamOverviewSkeleton } from "./TeamPageSkeleton";
+import TeamPageSkeleton, { SnapshotSkeleton, TeamAdvancedSkeleton, TeamLeadersSkeleton, TeamOverviewSkeleton, TeamRosterSkeleton } from "./TeamPageSkeleton";
 import { groupLabel, isGroupedTable } from "../standings/standingsGroups";
 import { advancedScopeForPhase, ordinal } from "./teamLeague";
 import ResultBadge from "../lib/ResultBadge";
 import Crest from "../lib/Crest";
 import { toNumber } from "../lib/number";
+
+const loadSection = {
+  advanced: () => import("./TeamAdvancedSection"),
+  roster: () => import("./TeamRosterSection"),
+  shooting: () => import("./TeamShootingSection"),
+};
+const TeamAdvancedSection = lazy(loadSection.advanced);
+const TeamRosterSection = lazy(loadSection.roster);
+const TeamShootingSection = lazy(loadSection.shooting);
 
 const MotionLink = m.create(Link);
 
@@ -540,6 +549,12 @@ function absentFromStageText({ clubName, phases, phaseCode, games, seasonCode, s
   return `${clubName} hasn't played in the ${stage} yet. Only the clubs that qualify play in it.`;
 }
 
+function TeamSectionLoading({ section }) {
+  if (section === "shooting") return <AsyncState status="loading" label="Loading shot chart" skeleton={<SkeletonShooting />} />;
+  if (section === "roster") return <AsyncState status="loading" label="Loading roster" skeleton={<TeamRosterSkeleton />} />;
+  return <AsyncState status="loading" label="Loading advanced statistics" skeleton={<TeamAdvancedSkeleton />} />;
+}
+
 // The tabs without a stage choice: the roster is the season's squad, and the advanced tab has its own scopes.
 const SEASON_WIDE_SECTIONS = ["roster", "advanced"];
 
@@ -556,6 +571,7 @@ export default function TeamPage() {
   const { seasonCode, clubCode: teamSegment } = useParams();
   const clubCode = codeFromSegment(teamSegment);
   const [section, setSection] = useProfileSection(SECTIONS);
+  useSectionPreload(loadSection[section]);
 
   const teamQuery = useQuery({
     queryKey: ["team", seasonCode, clubCode],
@@ -712,83 +728,85 @@ export default function TeamPage() {
       </div>
 
       <TabPanel id="team-panel" focusKey={`${phaseCode}-${section}`} scroll={false}>
-        {!phaseCode && !SEASON_WIDE_SECTIONS.includes(section) ? (
-          phasesQuery.isPending ? (
-            <AsyncState status="loading" label="Loading competition stages" compact />
-          ) : (
-            <AsyncState status="error" message="Could not load competition stages." onRetry={() => phasesQuery.refetch()} />
-          )
-        ) : absentText && !SEASON_WIDE_SECTIONS.includes(section) ? (
-          <EmptyText>{absentText}</EmptyText>
-        ) : section === "overview" ? (
-          gamesQuery.isPending ? (
-            <AsyncState status="loading" label="Loading this team's games" skeleton={<TeamOverviewSkeleton />} />
-          ) : gamesQuery.isError ? (
+        <Suspense key={section} fallback={<TeamSectionLoading section={section} />}>
+          {!phaseCode && !SEASON_WIDE_SECTIONS.includes(section) ? (
+            phasesQuery.isPending ? (
+              <AsyncState status="loading" label="Loading competition stages" compact />
+            ) : (
+              <AsyncState status="error" message="Could not load competition stages." onRetry={() => phasesQuery.refetch()} />
+            )
+          ) : absentText && !SEASON_WIDE_SECTIONS.includes(section) ? (
+            <EmptyText>{absentText}</EmptyText>
+          ) : section === "overview" ? (
+            gamesQuery.isPending ? (
+              <AsyncState status="loading" label="Loading this team's games" skeleton={<TeamOverviewSkeleton />} />
+            ) : gamesQuery.isError ? (
+              <AsyncState status="error" message="Could not load this team's games." onRetry={() => gamesQuery.refetch()} />
+            ) : (
+              <OverviewSection
+                setSection={setSection}
+                phaseGames={phaseGames}
+                seasonCode={seasonCode}
+                clubCode={clubCode}
+                team={team}
+                phaseCode={phaseCode}
+                stageName={stageName}
+                standingsQuery={standingsQuery}
+                teamStatsQuery={teamStatsSummaryQuery}
+                rosterStatsQuery={rosterStatsQuery}
+                games={games}
+                schedule={schedule}
+              />
+            )
+          ) : section === "statistics" ? (
+            <TeamStatisticsSection
+              seasonCode={seasonCode}
+              phaseCode={phaseCode}
+              stageName={stageName}
+              clubCode={clubCode}
+              team={team}
+              teamStatsSummaryQuery={teamStatsSummaryQuery}
+            />
+          ) : section === "shooting" && gamesQuery.isPending ? (
+            <AsyncState status="loading" label="Loading this team's games" compact />
+          ) : section === "shooting" && gamesQuery.isError ? (
             <AsyncState status="error" message="Could not load this team's games." onRetry={() => gamesQuery.refetch()} />
-          ) : (
-            <OverviewSection
-              setSection={setSection}
-              phaseGames={phaseGames}
+          ) : section === "shooting" ? (
+            <TeamShootingSection
+              key={`${seasonCode}-${clubCode}-${phaseCode}`}
+              seasonCode={seasonCode}
+              phaseCode={phaseCode}
+              stageName={stageName}
+              team={team}
+              games={games}
+              teamStatsSummaryQuery={teamStatsSummaryQuery}
+            />
+          ) : section === "advanced" ? (
+            <TeamAdvancedSection
+              key={`${seasonCode}-${clubCode}`}
               seasonCode={seasonCode}
               clubCode={clubCode}
+            />
+          ) : section === "roster" ? (
+            <TeamRosterSection
+              rosterQuery={rosterQuery}
+              rosterStatsQuery={rosterStatsQuery}
+              coachesQuery={coachesQuery}
+              seasonCode={seasonCode}
+              clubCode={clubCode}
+            />
+          ) : (
+            <TeamGamesSection
+              key={`${seasonCode}-${clubCode}-${phaseCode}`}
+              gamesQuery={gamesQuery}
+              schedule={schedule}
+              seasonCode={seasonCode}
               team={team}
               phaseCode={phaseCode}
               stageName={stageName}
-              standingsQuery={standingsQuery}
-              teamStatsQuery={teamStatsSummaryQuery}
-              rosterStatsQuery={rosterStatsQuery}
-              games={games}
-              schedule={schedule}
             />
-          )
-        ) : section === "statistics" ? (
-          <TeamStatisticsSection
-            seasonCode={seasonCode}
-            phaseCode={phaseCode}
-            stageName={stageName}
-            clubCode={clubCode}
-            team={team}
-            teamStatsSummaryQuery={teamStatsSummaryQuery}
-          />
-        ) : section === "shooting" && gamesQuery.isPending ? (
-          <AsyncState status="loading" label="Loading this team's games" compact />
-        ) : section === "shooting" && gamesQuery.isError ? (
-          <AsyncState status="error" message="Could not load this team's games." onRetry={() => gamesQuery.refetch()} />
-        ) : section === "shooting" ? (
-          <TeamShootingSection
-            key={`${seasonCode}-${clubCode}-${phaseCode}`}
-            seasonCode={seasonCode}
-            phaseCode={phaseCode}
-            stageName={stageName}
-            team={team}
-            games={games}
-            teamStatsSummaryQuery={teamStatsSummaryQuery}
-          />
-        ) : section === "advanced" ? (
-          <TeamAdvancedSection
-            key={`${seasonCode}-${clubCode}`}
-            seasonCode={seasonCode}
-            clubCode={clubCode}
-          />
-        ) : section === "roster" ? (
-          <TeamRosterSection
-            rosterQuery={rosterQuery}
-            rosterStatsQuery={rosterStatsQuery}
-            coachesQuery={coachesQuery}
-            seasonCode={seasonCode}
-            clubCode={clubCode}
-          />
-        ) : (
-          <TeamGamesSection
-            key={`${seasonCode}-${clubCode}-${phaseCode}`}
-            gamesQuery={gamesQuery}
-            schedule={schedule}
-            seasonCode={seasonCode}
-            team={team}
-            phaseCode={phaseCode}
-            stageName={stageName}
-          />
-        )}
+          )}
+        </Suspense>
       </TabPanel>
     </div>
   );

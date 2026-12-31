@@ -1,29 +1,17 @@
 import { useQuery } from "@tanstack/react-query";
 import { getLeagueTeamStats, getPlayerAdvanced, getPlayerSeasonStats, getSeasonStandings } from "../lib/api";
 import AsyncState from "../lib/AsyncState";
-import Panel from "../lib/Panel";
 import { ADVANCED_STATS } from "../leaders/leaderDefs";
 import { formatAdvancedValue } from "../leaders/leaderData";
 import { fetchLeagueLeaderboard, leaderboardQueryKey } from "../players/leagueLeaderboard";
 import { formatSheetValue, leagueStanding, STAT_GROUPS, statValue } from "../players/playerStatDefs";
 import { advancedScopeForPhase, ordinal } from "../teams/teamLeague";
 import { chartNames } from "./playerLabels";
-import PlayerPairHeader from "./PlayerPairHeader";
 import { PLAYER_STAT_TIPS } from "./statTips";
 import { toNumber } from "../lib/number";
 import usePlayerRows from "./usePlayerRows";
 import { comparisonRow } from "./comparisonRow";
 import ComparisonStats from "./ComparisonStats";
-
-export function PlayerStatsHeader({ title, seasonCode, phaseCode, entityA, entityB }) {
-  const [rowA, rowB] = usePlayerRows(seasonCode, phaseCode, entityA, entityB);
-  return (
-    <Panel className="overview-players mb-4 p-4">
-      <h1 className="sr-only">{title}</h1>
-      <PlayerPairHeader compact seasonCode={seasonCode} entityA={entityA} entityB={entityB} rowA={rowA} rowB={rowB} />
-    </Panel>
-  );
-}
 
 // The on/off figure of a player is shown only from this many minutes on the floor, as on the player's Advanced tab.
 const ON_OFF_MIN_SECONDS = 300 * 60;

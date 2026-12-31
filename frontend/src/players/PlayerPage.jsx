@@ -1,3 +1,5 @@
+import { lazy, Suspense } from "react";
+import { useSectionPreload } from "../lib/useSectionPreload";
 import { useProfileSection } from "../lib/useProfileTabs";
 import { useQuery } from "@tanstack/react-query";
 import { useParams } from "react-router";
@@ -12,23 +14,30 @@ import { toNumber } from "../lib/number";
 import LabelledSelect from "../lib/LabelledSelect";
 import AsyncState from "../lib/AsyncState";
 import { SkeletonShooting } from "../lib/Skeleton";
-import PlayerPageSkeleton from "./PlayerPageSkeleton";
+import PlayerPageSkeleton, { PlayerAdvancedSkeleton, PlayerCareerSkeleton, PlayerOverviewSkeleton } from "./PlayerPageSkeleton";
 import BackLink from "../lib/BackLink";
 import EmptyText from "../lib/EmptyText";
 import { TabPanel, TabStrip } from "../lib/TabStrip";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { usePhaseParam } from "../lib/usePhaseParam";
-import PlayerAdvancedSection from "./PlayerAdvancedSection";
-import PlayerCareerSection from "./PlayerCareerSection";
 import { displayName } from "../lib/playerName";
 import { codeFromSegment, playerPath, useCanonicalPath } from "../lib/pagePaths";
 import { isEntityKey, retryProfileRead } from "../lib/profileReads";
 import PlayerHero from "./PlayerHero";
 import PlayerGamesSection from "./PlayerGamesSection";
-import PlayerOverviewSection from "./PlayerOverviewSection";
-import PlayerShootingSection from "./PlayerShootingSection";
 import PlayerStatisticsSection from "./PlayerStatisticsSection";
 import { fetchLeagueLeaderboard, leaderboardQueryKey } from "./leagueLeaderboard";
+
+const loadSection = {
+  overview: () => import("./PlayerOverviewSection"),
+  seasons: () => import("./PlayerCareerSection"),
+  advanced: () => import("./PlayerAdvancedSection"),
+  shooting: () => import("./PlayerShootingSection"),
+};
+const PlayerOverviewSection = lazy(loadSection.overview);
+const PlayerCareerSection = lazy(loadSection.seasons);
+const PlayerAdvancedSection = lazy(loadSection.advanced);
+const PlayerShootingSection = lazy(loadSection.shooting);
 
 const GAMES_LIMIT = 100;
 
@@ -61,10 +70,18 @@ const SECTIONS = [
   { key: "games", label: "Games" },
 ];
 
+function PlayerSectionLoading({ section }) {
+  if (section === "shooting") return <AsyncState status="loading" label="Loading this player's shot locations" skeleton={<SkeletonShooting />} />;
+  if (section === "seasons") return <AsyncState status="loading" label="Loading player career" skeleton={<PlayerCareerSkeleton />} />;
+  if (section === "advanced") return <AsyncState status="loading" label="Loading advanced statistics" skeleton={<PlayerAdvancedSkeleton />} />;
+  return <AsyncState status="loading" label="Loading player overview" skeleton={<PlayerOverviewSkeleton />} />;
+}
+
 export default function PlayerPage() {
   const { seasonCode, personKey: playerSegment } = useParams();
   const personKey = codeFromSegment(playerSegment);
   const [section, setSection] = useProfileSection(SECTIONS);
+  useSectionPreload(loadSection[section]);
 
   const playerQuery = useQuery({
     queryKey: ["player", seasonCode, personKey],
@@ -155,52 +172,54 @@ export default function PlayerPage() {
           tabs={SECTIONS}
         />
         <TabPanel id="player-detail-panel" focusKey={section} scroll={false}>
-          {section === "overview" ? (
-            phasesQuery.isError ? (
-              <AsyncState status="error" message="Could not load player phases." onRetry={() => phasesQuery.refetch()} />
-            ) : phasesQuery.isSuccess && !phases.length ? (
-              <EmptyText>No phases available for this season.</EmptyText>
+          <Suspense key={section} fallback={<PlayerSectionLoading section={section} />}>
+            {section === "overview" ? (
+              phasesQuery.isError ? (
+                <AsyncState status="error" message="Could not load player phases." onRetry={() => phasesQuery.refetch()} />
+              ) : phasesQuery.isSuccess && !phases.length ? (
+                <EmptyText>No phases available for this season.</EmptyText>
+              ) : (
+                <>
+                  {phaseCode ? (
+                    <div className="mb-4 flex flex-wrap items-end gap-x-4 gap-y-2">
+                      <LabelledSelect label="Phase" ariaLabel="Player phase" value={phaseCode} onChange={(event) => setPhaseCode(event.target.value)}>
+                        {phases.map((phase) => (
+                          <option key={phase.code} value={phase.code}>{phase.name ?? phase.code}</option>
+                        ))}
+                      </LabelledSelect>
+                      {gamesPlayed != null ? (
+                        <p className="muted py-1.5 text-sm tabular-nums" role="status">
+                          Per game · {gamesPlayed} {gamesPlayed === 1 ? "game" : "games"}
+                        </p>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  <PlayerOverviewSection leaderboardQuery={leaderboardQuery} gamesQuery={gamesQuery} own={own} personKey={personKey} seasonCode={seasonCode} phaseCode={phaseCode} />
+                </>
+              )
+            ) : section === "seasons" ? (
+              <PlayerCareerSection personKey={personKey} seasonCode={seasonCode} />
+            ) : section === "statistics" ? (
+              <PlayerStatisticsSection
+                key={`${seasonCode}-${personKey}`}
+                seasonCode={seasonCode}
+                personKey={personKey}
+                phases={phases}
+                phaseCode={phaseCode}
+                onPhaseChange={setPhaseCode}
+              />
+            ) : section === "advanced" ? (
+              <PlayerAdvancedSection key={`${seasonCode}-${personKey}`} seasonCode={seasonCode} personKey={personKey} />
+            ) : section === "shooting" ? (
+              <PlayerShootingTab
+                seasonCode={seasonCode}
+                phaseCode={phaseCode}
+                phaseName={phases.find((phase) => phase.code === phaseCode)?.name ?? phaseCode}
+                player={player} gamesQuery={gamesQuery} personKey={personKey} />
             ) : (
-              <>
-                {phaseCode ? (
-                  <div className="mb-4 flex flex-wrap items-end gap-x-4 gap-y-2">
-                    <LabelledSelect label="Phase" ariaLabel="Player phase" value={phaseCode} onChange={(event) => setPhaseCode(event.target.value)}>
-                      {phases.map((phase) => (
-                        <option key={phase.code} value={phase.code}>{phase.name ?? phase.code}</option>
-                      ))}
-                    </LabelledSelect>
-                    {gamesPlayed != null ? (
-                      <p className="muted py-1.5 text-sm tabular-nums" role="status">
-                        Per game · {gamesPlayed} {gamesPlayed === 1 ? "game" : "games"}
-                      </p>
-                    ) : null}
-                  </div>
-                ) : null}
-                <PlayerOverviewSection leaderboardQuery={leaderboardQuery} gamesQuery={gamesQuery} own={own} personKey={personKey} seasonCode={seasonCode} phaseCode={phaseCode} />
-              </>
-            )
-          ) : section === "seasons" ? (
-            <PlayerCareerSection personKey={personKey} seasonCode={seasonCode} />
-          ) : section === "statistics" ? (
-            <PlayerStatisticsSection
-              key={`${seasonCode}-${personKey}`}
-              seasonCode={seasonCode}
-              personKey={personKey}
-              phases={phases}
-              phaseCode={phaseCode}
-              onPhaseChange={setPhaseCode}
-            />
-          ) : section === "advanced" ? (
-            <PlayerAdvancedSection key={`${seasonCode}-${personKey}`} seasonCode={seasonCode} personKey={personKey} />
-          ) : section === "shooting" ? (
-            <PlayerShootingTab
-              seasonCode={seasonCode}
-              phaseCode={phaseCode}
-              phaseName={phases.find((phase) => phase.code === phaseCode)?.name ?? phaseCode}
-              player={player} gamesQuery={gamesQuery} personKey={personKey} />
-          ) : (
-            <PlayerGamesSection gamesQuery={gamesQuery} seasonCode={seasonCode} />
-          )}
+              <PlayerGamesSection gamesQuery={gamesQuery} seasonCode={seasonCode} />
+            )}
+          </Suspense>
         </TabPanel>
       </section>
     </div>

@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { lazy, Suspense, useEffect, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 
 import { Link, useParams } from "react-router";
@@ -25,13 +25,17 @@ import { useSeasonFormat } from "../lib/useSeasonFormat";
 import { TabPanel, TabStrip } from "../lib/TabStrip";
 import StandingsSkeleton, { StandingsBodySkeleton, RaceSkeleton, AdvancedStandingsSkeleton } from "./StandingsSkeleton";
 import StandingsTable, { BreakdownTabs } from "./StandingsTable";
-import RaceView from "./RaceView";
-import AdvancedStandingsView from "./AdvancedStandingsView";
+import { useSectionPreload } from "../lib/useSectionPreload";
 import { groupLabel, groupStandings, selectedGroup } from "./standingsGroups";
 import { byClub, tableRows, groupRows, views, breakdowns, scopes, sections } from "./standingsData";
 import { carryMetric } from "./metrics";
 import { Picker } from "./StandingsParts";
 import "./standings.css";
+
+const loadRace = () => import("./RaceView");
+const loadAdvanced = () => import("./AdvancedStandingsView");
+const RaceView = lazy(loadRace);
+const AdvancedStandingsView = lazy(loadAdvanced);
 
 const ADVANCED_TABS = Object.entries(sections).map(([key, label]) => ({ key, label }));
 const VIEW_TABS = Object.entries(views).map(([key, label]) => ({ key, label }));
@@ -158,6 +162,7 @@ export default function StandingsPage() {
 
   const table = mode === "table";
   const advanced = mode === "advanced";
+  useSectionPreload(advanced ? loadAdvanced : table ? null : loadRace);
   const compact = useMediaQuery("(max-width: 800px)");
   const section = Object.hasOwn(sections, p.section) ? p.section : "overview";
   const selectSection = (next) => change({ section: next, direction: null, ...carryMetric(section, next, p) });
@@ -233,6 +238,16 @@ export default function StandingsPage() {
   const scopeRound = scope === phaseCode ? stageRound : (number) => number;
   const roundOptions = Object.fromEntries((stats.data?.rounds ?? [selectedRound ?? round]).map((n) => [n, "R" + scopeRound(n)]));
   const scheduled = !grouped && stage?.gamesPerClub >= round ? stage.gamesPerClub : null;
+
+  const loading = (
+    <AsyncState
+      status="loading"
+      label="Loading standings"
+      skeleton={
+        advanced ? <AdvancedStandingsSkeleton /> : table ? <StandingsBodySkeleton showControls={false} /> : <RaceSkeleton />
+      }
+    />
+  );
 
   return (
     <div className="standings-page">
@@ -382,94 +397,90 @@ export default function StandingsPage() {
             {table && race.isError && (
               <AsyncState compact status="error" message="Round changes are unavailable." onRetry={() => race.refetch()} />
             )}
-            {failed ? (
-              <>
-                <AsyncState
-                  status="error"
-                  message={advanced ? "Could not load advanced standings." : "Could not load standings race."}
-                  onRetry={() => failed.refetch()}
+            <Suspense key={mode} fallback={loading}>
+              {failed ? (
+                <>
+                  <AsyncState
+                    status="error"
+                    message={advanced ? "Could not load advanced standings." : "Could not load standings race."}
+                    onRetry={() => failed.refetch()}
+                  />
+                  {advanced && (selectedRound || scope !== phaseCode) && (
+                    <button className="link link-primary" onClick={() => change({ scope: null, round: null })}>
+                      Return to latest round
+                    </button>
+                  )}
+                </>
+              ) : pending ? (
+                loading
+              ) : advanced ? (
+                <AdvancedStandingsView
+                  compact={compact}
+                  section={section}
+                  select={selectSection}
+                  year={seasonCode}
+                  p={p}
+                  change={change}
+                  teams={teams}
+                  grouped={grouped}
+                  stats={stats.data}
+                  round={scopeRound(stats.data.round)}
                 />
-                {advanced && (selectedRound || scope !== phaseCode) && (
-                  <button className="link link-primary" onClick={() => change({ scope: null, round: null })}>
-                    Return to latest round
-                  </button>
-                )}
-              </>
-            ) : pending ? (
-              <AsyncState
-                status="loading"
-                label="Loading standings"
-                skeleton={
-                  advanced ? <AdvancedStandingsSkeleton /> : table ? <StandingsBodySkeleton showControls={false} /> : <RaceSkeleton />
-                }
-              />
-            ) : advanced ? (
-              <AdvancedStandingsView
-                compact={compact}
-                section={section}
-                select={selectSection}
-                year={seasonCode}
-                p={p}
-                change={change}
-                teams={teams}
-                grouped={grouped}
-                stats={stats.data}
-                round={scopeRound(stats.data.round)}
-              />
-            ) : (
-              displayedGroups.map(({ name }, index) => {
-                if (grouped && !name)
+              ) : (
+                displayedGroups.map(({ name }, index) => {
+                  if (grouped && !name)
+                    return (
+                      <section key="missing">
+                        <h2>Group unavailable</h2>
+                        <EmptyText>Group assignments are unavailable for these clubs.</EmptyText>
+                      </section>
+                    );
+                  const rows = groupRows(allRows, name, table && Object.hasOwn(views, view) && view !== "overall");
+                  const sorted = [...rows].sort((a, b) => a.basic.position - b.basic.position);
+                  const args = {
+                    year: seasonCode,
+                    phase: phaseCode,
+                    rows,
+                    sorted,
+                    lines,
+                    title,
+                    teams,
+                    p,
+                    change,
+                    group: name,
+                    rounds,
+                    stageRound,
+                  };
                   return (
-                    <section key="missing">
-                      <h2>Group unavailable</h2>
-                      <EmptyText>Group assignments are unavailable for these clubs.</EmptyText>
+                    <section
+                      key={[seasonCode, phaseCode, groupName, name].join("-")}
+                      aria-label={grouped ? groupLabel(name) : undefined}
+                      className="min-w-0"
+                    >
+                      {grouped && <h2 className="mb-3">{groupLabel(name)}</h2>}
+                      {!rows.length ? (
+                        <EmptyText>No positions available.</EmptyText>
+                      ) : table ? (
+                        <StandingsTable
+                          {...args}
+                          view={view}
+                          showQualification={showQualification}
+                          destination={grouped ? destination : "Direct playoffs"}
+                        />
+                      ) : (
+                        <RaceView
+                          {...args}
+                          scheduled={scheduled}
+                          stageName={grouped ? stageLabel : null}
+                          local={grouped && !groupName}
+                          showContext={index === 0}
+                        />
+                      )}
                     </section>
                   );
-                const rows = groupRows(allRows, name, table && Object.hasOwn(views, view) && view !== "overall");
-                const sorted = [...rows].sort((a, b) => a.basic.position - b.basic.position);
-                const args = {
-                  year: seasonCode,
-                  phase: phaseCode,
-                  rows,
-                  sorted,
-                  lines,
-                  title,
-                  teams,
-                  p,
-                  change,
-                  group: name,
-                  rounds,
-                  stageRound,
-                };
-                return (
-                  <section
-                    key={[seasonCode, phaseCode, groupName, name].join("-")}
-                    aria-label={grouped ? groupLabel(name) : undefined}
-                    className="min-w-0"
-                  >
-                    {grouped && <h2 className="mb-3">{groupLabel(name)}</h2>}
-                    {!rows.length ? (
-                      <EmptyText>No positions available.</EmptyText>
-                    ) : table ? (
-                      <StandingsTable
-                        {...args}
-                        view={view}
-                        showQualification={showQualification}
-                        destination={grouped ? destination : "Direct playoffs"}
-                      />
-                    ) : (
-                      <RaceView
-                        {...args}
-                        scheduled={scheduled}
-                        stageName={grouped ? stageLabel : null}
-                        local={grouped && !groupName}
-                        showContext={index === 0}
-                      />
-                    )}
-                  </section>
-                );
-              })
-            )}
+                })
+              )}
+            </Suspense>
           </div>
         )}
       </TabPanel>

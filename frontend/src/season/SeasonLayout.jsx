@@ -1,57 +1,11 @@
-import { Suspense, useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, Navigate, Outlet, useLocation, useNavigate, useParams } from "react-router";
 import { getSeasons } from "../lib/api";
 import { isLegacySeasonCode, seasonSlug } from "../lib/seasonSlug";
 import AsyncState from "../lib/AsyncState";
-import CompareSkeleton from "../comparisons/CompareSkeleton";
-import HeadToHeadSkeleton from "../comparisons/HeadToHeadSkeleton";
-import HomeSkeleton from "../dashboard/HomeSkeleton";
-import GamePageSkeleton from "../games/GamePageSkeleton";
-import GamesSkeleton from "../games/GamesSkeleton";
-import LeadersSkeleton from "../leaders/LeadersSkeleton";
 import { SkeletonPage } from "../lib/Skeleton";
-import PlayerPageSkeleton from "../players/PlayerPageSkeleton";
-import PlayersSkeleton from "../players/PlayersSkeleton";
-import PostseasonSkeleton from "../postseason/PostseasonSkeleton";
-import RecordsSkeleton from "../records/RecordsSkeleton";
-import StandingsSkeleton from "../standings/StandingsSkeleton";
-import TeamPageSkeleton from "../teams/TeamPageSkeleton";
-import TeamsSkeleton from "../teams/TeamsSkeleton";
-import OverviewSkeleton from "./OverviewSkeleton";
 
-// The list pages' own skeletons, by their path under the season. `/:season` is Home too.
-const PAGE_SKELETONS = {
-  "": HomeSkeleton,
-  home: HomeSkeleton,
-  overview: OverviewSkeleton,
-  standings: StandingsSkeleton,
-  games: GamesSkeleton,
-  teams: TeamsSkeleton,
-  players: PlayersSkeleton,
-  leaders: LeadersSkeleton,
-  records: RecordsSkeleton,
-  postseason: PostseasonSkeleton,
-  compare: CompareSkeleton,
-};
-
-// The detail pages' own skeletons, by the list they open from: `/:season/teams/:clubCode` is a team page,
-// `/:season/players/:personKey` a player page, `/:season/games/:gameCode` a game page and `/:season/compare/head-to-head`
-// Head-to-head.
-const DETAIL_SKELETONS = {
-  teams: TeamPageSkeleton,
-  players: PlayerPageSkeleton,
-  games: GamePageSkeleton,
-  compare: HeadToHeadSkeleton,
-};
-
-// The skeleton of the page being opened, while its code loads: every season page has its own; an unknown path gets the
-// generic one.
-function pageSkeleton(pathname) {
-  const [, , page = "", detail, extra] = pathname.split("/");
-  const Skeleton = extra ? null : detail ? DETAIL_SKELETONS[page] : PAGE_SKELETONS[page];
-  return Skeleton ? <Skeleton /> : <SkeletonPage />;
-}
 import { BackTargetContext } from "../lib/backTarget";
 import { isPlainClick, useBackLinkClick } from "../lib/historyTrail";
 import RouteErrorBoundary from "../ErrorBoundary";
@@ -65,6 +19,43 @@ import { formatSeasonLabel } from "../lib/format";
 import NavBar from "./NavBar";
 import SiteMenu from "./SiteMenu";
 import { pageLabel } from "./sections";
+
+// Only request a route's detailed placeholder if the page itself suspends.
+const HomeSkeleton = lazy(() => import("../dashboard/HomeSkeleton"));
+
+// The list pages' own skeletons, by their path under the season. `/:season` is Home too.
+const PAGE_SKELETONS = {
+  "": HomeSkeleton,
+  home: HomeSkeleton,
+  overview: lazy(() => import("./OverviewSkeleton")),
+  standings: lazy(() => import("../standings/StandingsSkeleton")),
+  games: lazy(() => import("../games/GamesSkeleton")),
+  teams: lazy(() => import("../teams/TeamsSkeleton")),
+  players: lazy(() => import("../players/PlayersSkeleton")),
+  leaders: lazy(() => import("../leaders/LeadersSkeleton")),
+  records: lazy(() => import("../records/RecordsSkeleton")),
+  postseason: lazy(() => import("../postseason/PostseasonSkeleton")),
+  compare: lazy(() => import("../comparisons/CompareSkeleton")),
+};
+
+// The detail pages' own skeletons, by the list they open from: `/:season/teams/:clubCode` is a team page,
+// `/:season/players/:personKey` a player page, `/:season/games/:gameCode` a game page and `/:season/compare/head-to-head`
+// Head-to-head.
+const DETAIL_SKELETONS = {
+  teams: lazy(() => import("../teams/TeamPageSkeleton")),
+  players: lazy(() => import("../players/PlayerPageSkeleton")),
+  games: lazy(() => import("../games/GamePageSkeleton")),
+  compare: lazy(() => import("../comparisons/HeadToHeadSkeleton")),
+};
+
+// The skeleton of the page being opened, while its code loads: every season page has its own; an unknown path gets the
+// generic one.
+function pageSkeleton(pathname) {
+  const [, , page = "", detail, extra] = pathname.split("/");
+  const Skeleton = extra ? null : detail ? DETAIL_SKELETONS[page] : PAGE_SKELETONS[page];
+  if (!Skeleton) return <SkeletonPage />;
+  return <Suspense fallback={<SkeletonPage />}><Skeleton /></Suspense>;
+}
 
 function SunIcon(props) {
   return (

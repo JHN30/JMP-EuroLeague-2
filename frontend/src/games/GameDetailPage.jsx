@@ -14,7 +14,7 @@ import { scoreWindow, published, unavailable } from "../live/gameDay";
 import { useGameClock } from "../live/useGameClock";
 import GameScoreboard from "../live/GameScoreboard";
 import AsyncState from "../lib/AsyncState";
-import GamePageSkeleton, { BoxScoreSkeleton, BoxScoreTablesSkeleton, GameFlowSkeleton, GameShootingSkeleton, PlayByPlaySkeleton } from "./GamePageSkeleton";
+import GamePageSkeleton, { BoxScoreSkeleton, BoxScoreTablesSkeleton, GameFlowSkeleton, GameOverviewSkeleton, GameShootingSkeleton, PlayByPlaySkeleton, RotationsSkeleton, TeamComparisonSkeleton } from "./GamePageSkeleton";
 import CompetitionContext from "../lib/CompetitionContext";
 import { useSeasonFormat } from "../lib/useSeasonFormat";
 import BackLink from "../lib/BackLink";
@@ -36,22 +36,39 @@ import { seasonSlug } from "../lib/seasonSlug";
 import { sectionContainer, sectionItem } from "../lib/motion";
 import { AnimatedBody, AnimatedRow } from "../standings/motionTable";
 import { compareByName, hasMinutes, isStarter, madeAttempted, shortTeamName, teamName } from "./gameUtils";
-import { PeriodTable, ScoreFlowChart } from "./gameFlow";
-import { computeGameFlow, momentLabel, withRunningScore } from "./gameFlowData";
+import { useSectionPreload } from "../lib/useSectionPreload";
+import { withRunningScore } from "./gameFlowData";
 import { advancedColumns, attachAdvanced } from "./AdvancedBoxScore";
 import FilterDisclosure from "./FilterDisclosure";
 import MatchupHeader from "./MatchupHeader";
-import OverviewTab from "./OverviewTab";
-import TeamComparisonTab from "./TeamComparisonTab";
 import PlayerLink from "./PlayerLink";
-import RotationsTab from "./RotationsTab";
 import { TabPanel, TabStrip } from "../lib/TabStrip";
-import ShootingStudio from "./ShootingStudio";
 import { PORTRAIT_WIDTH, sizedImageUrl } from "../lib/imageSize";
 import Crest from "../lib/Crest";
 
+const loadSection = {
+  overview: () => import("./OverviewTab"),
+  "game-flow": () => import("./GameFlowTab"),
+  rotations: () => import("./RotationsTab"),
+  comparison: () => import("./TeamComparisonTab"),
+  shooting: () => import("./ShootingStudio"),
+};
+const OverviewTab = lazy(loadSection.overview);
+const GameFlowTab = lazy(loadSection["game-flow"]);
+const RotationsTab = lazy(loadSection.rotations);
+const TeamComparisonTab = lazy(loadSection.comparison);
+const ShootingStudio = lazy(loadSection.shooting);
+
 const GamePreview = import.meta.env.DEV ? lazy(() => import("../live/GamePreview")) : null;
 const NativeGame = lazy(() => import("../live/NativeGame"));
+
+function GameSectionLoading({ tab }) {
+  if (tab === "game-flow") return <AsyncState status="loading" label="Loading game flow" skeleton={<GameFlowSkeleton />} />;
+  if (tab === "rotations") return <AsyncState status="loading" label="Loading rotations" skeleton={<RotationsSkeleton />} />;
+  if (tab === "comparison") return <AsyncState status="loading" label="Loading team comparison" skeleton={<TeamComparisonSkeleton />} />;
+  if (tab === "shooting") return <AsyncState status="loading" label="Loading shot chart" skeleton={<GameShootingSkeleton />} />;
+  return <AsyncState status="loading" label="Loading game overview" skeleton={<GameOverviewSkeleton />} />;
+}
 
 const GAME_TABS = [
   { key: "overview", label: "Overview" },
@@ -530,89 +547,6 @@ function PlayByPlaySection({ events, localTeam, roadTeam }) {
   );
 }
 
-// `team` puts its crest before the label.
-function FlowMetric({ label, value, detail, tone, team, className = "" }) {
-  return (
-    <Panel className={`p-4 max-sm:p-3 lg:p-3 ${tone ? `border-${tone} bg-${tone}/10` : ""} ${className}`}>
-      {/* At least the crest's height, so a card without a crest (Lead changes) puts its value on the same line. */}
-      <div className="mb-1 flex min-h-5 items-start gap-2">
-        <Crest url={team?.crestUrl} className="size-5 flex-none" animate={false} />
-        {/* Between lg and xl five cards in a row leave a label room for about one short line: each keeps two lines, so the
-            values still line up when one wraps. */}
-        <p className="eyebrow min-w-0 lg:max-xl:min-h-[2lh]">{label}</p>
-      </div>
-      <p className="text-2xl font-semibold max-sm:text-xl lg:text-xl">{value}</p>
-      {detail ? <p className="muted mt-1 text-xs">{detail}</p> : null}
-    </Panel>
-  );
-}
-
-// A team in a tile's label: its TV code (else its abbreviated name) at every width, so five tiles in a row keep one-line
-// labels; the full name stays for screen readers.
-function TileTeam({ team }) {
-  return (
-    <>
-      <span aria-hidden="true">{team?.tvCode ?? shortTeamName(team)}</span>
-      <span className="sr-only">{teamName(team)}</span>
-    </>
-  );
-}
-
-// The game's headline numbers: lead changes, then each team's biggest lead and best run with the moment it came, in the
-// team's colour from the lead tracker. Two columns from sm (home left, road right), one row from lg.
-function FlowMetrics({ flow, localTeam, roadTeam }) {
-  const biggestLead = (team, biggest) => (
-    <FlowMetric
-      label={<><TileTeam team={team} /> biggest lead</>}
-      value={biggest ? `+${biggest.margin}` : "—"}
-      detail={biggest ? momentLabel(biggest.moment) : "Never led"}
-      tone={team === localTeam ? "primary" : "secondary"}
-      team={team}
-    />
-  );
-  const bestRun = (team, run) => (
-    <FlowMetric
-      label={<><TileTeam team={team} /> best run</>}
-      value={run ? `${run.points}-0` : "—"}
-      detail={run ? momentLabel(run.endMoment) : "No runs"}
-      tone={team === localTeam ? "primary" : "secondary"}
-      team={team}
-    />
-  );
-
-  return (
-    <div className="grid gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-5 lg:gap-3">
-      <FlowMetric label="Lead changes" value={flow.leadChanges} detail={`${flow.ties} tie${flow.ties === 1 ? "" : "s"}`} className="sm:col-span-2 lg:col-span-1" />
-      {biggestLead(localTeam, flow.localBiggest)}
-      {biggestLead(roadTeam, flow.roadBiggest)}
-      {bestRun(localTeam, flow.localRun)}
-      {bestRun(roadTeam, flow.roadRun)}
-    </div>
-  );
-}
-
-function GameFlowTab({ events, periodScores, localTeam, roadTeam, forfeit }) {
-  const flow = useMemo(
-    () => computeGameFlow(events, localTeam?.clubCode, roadTeam?.clubCode),
-    [events, localTeam?.clubCode, roadTeam?.clubCode],
-  );
-
-  // Lead changes, leads, runs and the score flow all come from the events: without any, they are unknown, not zero.
-  return (
-    <div className="flex flex-col gap-6 lg:gap-4">
-      {events.length === 0 ? (
-        <EmptyText>Lead changes, runs and the score flow aren't available: there is no play-by-play for this game.</EmptyText>
-      ) : (
-        <>
-          <FlowMetrics flow={flow} localTeam={localTeam} roadTeam={roadTeam} />
-          <ScoreFlowChart flow={flow} localTeam={localTeam} roadTeam={roadTeam} />
-        </>
-      )}
-      <PeriodTable periodScores={periodScores} localTeam={localTeam} roadTeam={roadTeam} forfeit={forfeit} />
-    </div>
-  );
-}
-
 // Reuse the card's score, including its original expiry. Only the report can authorize opening the stream.
 function PendingGame({ season, game, report, back }) {
   const now = useGameClock([game]);
@@ -689,6 +623,7 @@ export default function GameDetailPage() {
 
   // A failed refresh can leave a usable published game, including a preview resolved by another page.
   const loadStats = !preview && (listedPlayed || (game?.played === true && (isCurrent || gameQuery.isSuccess)));
+  useSectionPreload(loadStats ? loadSection[tab] : null);
   const boxScoreQuery = useQuery({
     queryKey: ["box-score", seasonCode, gameCode],
     queryFn: () => getBoxScore(seasonCode, gameCode),
@@ -807,93 +742,99 @@ export default function GameDetailPage() {
       />
 
       <TabPanel id="game-detail-panel" focusKey={tab} scroll={false}>
-        <m.div key={tab} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.25 }}>
-        {cancelled && !game.played ? <EmptyText>This fixture was not played because the season was cancelled. No result or performance statistics were recorded.</EmptyText> : <>
-        {tab === "overview" ? <OverviewTab game={game} seasonCode={seasonCode} boxScoreQuery={boxScoreQuery} playByPlayQuery={playByPlayQuery} advancedQuery={advancedQuery} teamFlowQuery={teamFlowQuery} /> : null}
+        <Suspense key={tab} fallback={<GameSectionLoading tab={tab} />}>
+          <m.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.25 }}>
+            {cancelled && !game.played ? (
+              <EmptyText>This fixture was not played because the season was cancelled. No result or performance statistics were recorded.</EmptyText>
+            ) : (
+              <>
+                {tab === "overview" ? <OverviewTab game={game} seasonCode={seasonCode} boxScoreQuery={boxScoreQuery} playByPlayQuery={playByPlayQuery} advancedQuery={advancedQuery} teamFlowQuery={teamFlowQuery} /> : null}
 
-        {tab === "box-score" ? (
-          boxScoreQuery.isPending ? (
-            <AsyncState status="loading" label="Loading the box score" skeleton={<BoxScoreSkeleton />} />
-          ) : boxScoreQuery.isError ? (
-            <AsyncState status="error" message="Could not load box score." onRetry={() => boxScoreQuery.refetch()} />
-          ) : (
-            <BoxScoreTab
-              boxScore={boxScoreQuery.data}
-              game={game}
-              seasonCode={seasonCode}
-              localWon={localWon}
-              roadWon={roadWon}
-              advancedQuery={advancedQuery}
-            />
-          )
-        ) : null}
+                {tab === "box-score" ? (
+                  boxScoreQuery.isPending ? (
+                    <AsyncState status="loading" label="Loading the box score" skeleton={<BoxScoreSkeleton />} />
+                  ) : boxScoreQuery.isError ? (
+                    <AsyncState status="error" message="Could not load box score." onRetry={() => boxScoreQuery.refetch()} />
+                  ) : (
+                    <BoxScoreTab
+                      boxScore={boxScoreQuery.data}
+                      game={game}
+                      seasonCode={seasonCode}
+                      localWon={localWon}
+                      roadWon={roadWon}
+                      advancedQuery={advancedQuery}
+                    />
+                  )
+                ) : null}
 
-        {tab === "rotations" ? <RotationsTab game={game} seasonCode={seasonCode} boxScoreQuery={boxScoreQuery} playByPlayQuery={playByPlayQuery} lineupsQuery={lineupsQuery} /> : null}
+                {tab === "rotations" ? <RotationsTab game={game} seasonCode={seasonCode} boxScoreQuery={boxScoreQuery} playByPlayQuery={playByPlayQuery} lineupsQuery={lineupsQuery} /> : null}
 
-        {tab === "game-flow" ? (
-          boxScoreQuery.isPending || playByPlayQuery.isPending ? (
-            <AsyncState status="loading" label="Loading game flow" skeleton={<GameFlowSkeleton />} />
-          ) : boxScoreQuery.isError || playByPlayQuery.isError ? (
-            <AsyncState
-              status="error"
-              message="Could not load game flow."
-              onRetry={() => {
-                boxScoreQuery.refetch();
-                playByPlayQuery.refetch();
-              }}
-            />
-          ) : (
-            <GameFlowTab
-              events={playByPlayQuery.data.events}
-              periodScores={boxScoreQuery.data.periodScores}
-              localTeam={game.localTeam}
-              roadTeam={game.roadTeam}
-              forfeit={game.gameStatus === "Walkover"}
-            />
-          )
-        ) : null}
-        {tab === "comparison" ? <TeamComparisonTab game={game} boxScoreQuery={boxScoreQuery} advancedQuery={advancedQuery} teamFlowQuery={teamFlowQuery} shotsQuery={shotsQuery} /> : null}
+                {tab === "game-flow" ? (
+                  boxScoreQuery.isPending || playByPlayQuery.isPending ? (
+                    <AsyncState status="loading" label="Loading game flow" skeleton={<GameFlowSkeleton />} />
+                  ) : boxScoreQuery.isError || playByPlayQuery.isError ? (
+                    <AsyncState
+                      status="error"
+                      message="Could not load game flow."
+                      onRetry={() => {
+                        boxScoreQuery.refetch();
+                        playByPlayQuery.refetch();
+                      }}
+                    />
+                  ) : (
+                    <GameFlowTab
+                      events={playByPlayQuery.data.events}
+                      periodScores={boxScoreQuery.data.periodScores}
+                      localTeam={game.localTeam}
+                      roadTeam={game.roadTeam}
+                      forfeit={game.gameStatus === "Walkover"}
+                    />
+                  )
+                ) : null}
+                {tab === "comparison" ? <TeamComparisonTab game={game} boxScoreQuery={boxScoreQuery} advancedQuery={advancedQuery} teamFlowQuery={teamFlowQuery} shotsQuery={shotsQuery} /> : null}
 
-        {tab === "shooting" ? (
-          boxScoreQuery.isPending || shotsQuery.isPending ? (
-            <AsyncState status="loading" label="Loading shot chart" skeleton={<GameShootingSkeleton />} />
-          ) : boxScoreQuery.isError || shotsQuery.isError ? (
-            <AsyncState
-              status="error"
-              message="Could not load shot chart."
-              onRetry={() => {
-                boxScoreQuery.refetch();
-                shotsQuery.refetch();
-              }}
-            />
-          ) : (
-            <ShootingStudio
-              shots={shotsQuery.data.shots}
-              localTeam={game.localTeam}
-              roadTeam={game.roadTeam}
-              boxScore={boxScoreQuery.data}
-              title={`${shortTeamName(game.localTeam)} vs ${shortTeamName(game.roadTeam)}`}
-              playerFilters
-              freeThrowsNote="Full game"
-            />
-          )
-        ) : null}
+                {tab === "shooting" ? (
+                  boxScoreQuery.isPending || shotsQuery.isPending ? (
+                    <AsyncState status="loading" label="Loading shot chart" skeleton={<GameShootingSkeleton />} />
+                  ) : boxScoreQuery.isError || shotsQuery.isError ? (
+                    <AsyncState
+                      status="error"
+                      message="Could not load shot chart."
+                      onRetry={() => {
+                        boxScoreQuery.refetch();
+                        shotsQuery.refetch();
+                      }}
+                    />
+                  ) : (
+                    <ShootingStudio
+                      shots={shotsQuery.data.shots}
+                      localTeam={game.localTeam}
+                      roadTeam={game.roadTeam}
+                      boxScore={boxScoreQuery.data}
+                      title={`${shortTeamName(game.localTeam)} vs ${shortTeamName(game.roadTeam)}`}
+                      playerFilters
+                      freeThrowsNote="Full game"
+                    />
+                  )
+                ) : null}
 
-        {tab === "play-by-play" ? (
-          playByPlayQuery.isPending ? (
-            <AsyncState status="loading" label="Loading play-by-play" skeleton={<PlayByPlaySkeleton />} />
-          ) : playByPlayQuery.isError ? (
-            <AsyncState status="error" message="Could not load play-by-play." onRetry={() => playByPlayQuery.refetch()} />
-          ) : (
-            <PlayByPlaySection
-              events={playByPlayQuery.data.events}
-              localTeam={game.localTeam}
-              roadTeam={game.roadTeam}
-            />
-          )
-        ) : null}
-        </>}
-        </m.div>
+                {tab === "play-by-play" ? (
+                  playByPlayQuery.isPending ? (
+                    <AsyncState status="loading" label="Loading play-by-play" skeleton={<PlayByPlaySkeleton />} />
+                  ) : playByPlayQuery.isError ? (
+                    <AsyncState status="error" message="Could not load play-by-play." onRetry={() => playByPlayQuery.refetch()} />
+                  ) : (
+                    <PlayByPlaySection
+                      events={playByPlayQuery.data.events}
+                      localTeam={game.localTeam}
+                      roadTeam={game.roadTeam}
+                    />
+                  )
+                ) : null}
+              </>
+            )}
+          </m.div>
+        </Suspense>
       </TabPanel>
     </div>
   );

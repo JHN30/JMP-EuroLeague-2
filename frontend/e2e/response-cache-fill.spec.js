@@ -20,22 +20,44 @@ let gzipCalls = 0;
 let gzipFails = false;
 let held = Promise.resolve();
 
-test.beforeAll(async () => {
-  Object.assign(process.env, {
+const backend = createRequire(new URL("../../backend/package.json", import.meta.url));
+
+// Playwright may have loaded the cache for another spec in this worker. It captures gzip at
+// module load, so load a private copy and restore the worker's state before serving any requests.
+function loadTestCache() {
+  const path = backend.resolve("./src/response-cache.ts");
+  const previousModule = backend.cache[path];
+  const settings = {
     PORT: "3000",
     DB_TARGET: "local",
     LOCAL_DB_URL: "postgres://127.0.0.1:1/unused",
     FRONTEND_URL: "http://localhost:5173",
-  });
-  // Replaced before the cache is loaded, because it keeps the function it finds then.
-  const realGzip = zlib.gzip;
-  zlib.gzip = (input, done) => {
-    gzipCalls++;
-    if (gzipFails) setImmediate(done, new Error("gzip failed"));
-    else realGzip(input, done);
   };
-  const { responseCache } = await import("../../backend/src/response-cache.ts");
-  const express = createRequire(new URL("../../backend/package.json", import.meta.url))("express");
+  const previousSettings = Object.keys(settings).map((key) => [key, process.env[key]]);
+  const realGzip = zlib.gzip;
+  try {
+    Object.assign(process.env, settings);
+    zlib.gzip = (input, done) => {
+      gzipCalls++;
+      if (gzipFails) setImmediate(done, new Error("gzip failed"));
+      else realGzip(input, done);
+    };
+    delete backend.cache[path];
+    return backend(path).responseCache;
+  } finally {
+    if (previousModule) backend.cache[path] = previousModule;
+    else delete backend.cache[path];
+    zlib.gzip = realGzip;
+    for (const [key, value] of previousSettings) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+}
+
+test.beforeAll(async () => {
+  const responseCache = loadTestCache();
+  const express = backend("express");
   const routes = express.Router();
   routes.get("/large/:id", async (req, res) => {
     routeRuns++;

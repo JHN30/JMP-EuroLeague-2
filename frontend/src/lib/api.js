@@ -91,6 +91,12 @@ export async function getShots(seasonCode, gameCode) {
 }
 
 // The season's competition format with its status, each stage's loaded data and any place where the data contradicts the format.
+// What Home shows at first, except the standings race: a section for each of its widgets' own requests.
+export async function getHome(seasonCode) {
+  const { data } = await api.get(`/seasons/${seasonCode}/home`);
+  return data;
+}
+
 export async function getSeasonFormat(seasonCode) {
   const { data } = await api.get(`/seasons/${seasonCode}/format`);
   return data.format;

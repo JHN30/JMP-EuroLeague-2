@@ -49,8 +49,10 @@ const sorted = (values: Iterable<string>) => [...values].sort((left, right) => (
 // A game the league cancelled is not owed, so it neither counts against loading nor keeps a stage open.
 const owed = (game: GameRow) => game.status !== "cancelled";
 
-async function latestStandings(seasonCode: string, phaseCode: string): Promise<StandingRow[]> {
-  const round = await getLatestStandingsRound(seasonCode, phaseCode);
+type LatestRound = (phaseCode: string) => Promise<number | null>;
+
+async function latestStandings(seasonCode: string, phaseCode: string, latestRound: LatestRound): Promise<StandingRow[]> {
+  const round = await latestRound(phaseCode);
   if (round === null) return [];
   return catalogRead(() =>
     db.select({ clubCode: standings.clubCode, groupName: standings.groupName, gamesPlayed: standings.basicGamesPlayed })
@@ -79,8 +81,20 @@ function seasonStatus(format: SeasonFormat, gameRows: GameRow[]): SeasonStatus {
   return lastGames.filter((game) => (game.roundNumber ?? 0) === lastRound).every((game) => game.played) ? "completed" : "inProgress";
 }
 
-// The season's format with what the loaded data shows for each stage, and every place where the two disagree.
-export async function getSeasonFormat(seasonCode: string): Promise<SeasonFormatResponse | null> {
+// The table stage Home and Overview summarise, as `summaryTableStage` in frontend/src/lib/seasonFormat.js picks it: the latest
+// table stage with a played game in a season with groups, the regular season in every other.
+export function summaryTableStage(format: SeasonFormatResponse): string {
+  const tables = format.stages.filter((stage) => stage.type === "table");
+  if (!tables.some((stage) => (stage.plannedGroups ?? 0) > 1)) return "RS";
+  return (tables.filter((stage) => stage.observed.gamesPlayed > 0).at(-1) ?? tables[0]).code;
+}
+
+// The season's format with what the loaded data shows for each stage, and every place where the two disagree. A caller that
+// also reads the tables passes its own `latestRound`, so each stage's latest round is looked up once.
+export async function getSeasonFormat(
+  seasonCode: string,
+  latestRound: LatestRound = (phaseCode) => getLatestStandingsRound(seasonCode, phaseCode),
+): Promise<SeasonFormatResponse | null> {
   const format = seasonFormat(seasonCode);
   if (!format) return null;
 
@@ -102,7 +116,7 @@ export async function getSeasonFormat(seasonCode: string): Promise<SeasonFormatR
         .from(postseasonSeries)
         .where(and(eq(postseasonSeries.competitionCode, COMPETITION_CODE), eq(postseasonSeries.seasonCode, seasonCode))),
     ),
-    ...format.stages.map((stage) => (stage.type === "table" ? latestStandings(seasonCode, stage.code) : Promise.resolve([]))),
+    ...format.stages.map((stage) => (stage.type === "table" ? latestStandings(seasonCode, stage.code, latestRound) : Promise.resolve([]))),
   ]);
 
   const status = seasonStatus(format, gameRows);

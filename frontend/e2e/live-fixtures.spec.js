@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { serveHome, setSchedule } from "./support/home";
 
 const api = "http://localhost:3000/api";
 const now = Date.parse("2026-12-03T19:00:00+01:00");
@@ -81,6 +82,7 @@ async function fixtures(page, count = 6) {
     const selected = params.has("round") ? rows.filter(r => r.roundNumber === Number(params.get("round"))) : rows;
     return route.fulfill({ json: { games: selected, pagination: { total: selected.length, hasMore: false } } });
   });
+  await serveHome(page, home => setSchedule(home, rows, rows.filter(row => row.roundNumber === rows[0].roundNumber)));
   return { year, rows, calls, scores };
 }
 
@@ -685,10 +687,7 @@ for (const source of ["recap", "phase"]) {
 test("Home shows a published round result over an older schedule without requesting its score", async ({ page }) => {
   const { year, rows, calls } = await fixtures(page, 2);
   const result = { ...rows[0], played: true, status: "completed", localScore: 80, roadScore: 75 };
-  await page.route(`**/api/seasons/${year}/games?*`, route => {
-    if (!new URL(route.request().url()).searchParams.has("round")) return route.fallback();
-    return route.fulfill({ json: { games: [result, rows[1]], pagination: { total: 2, hasMore: false } } });
-  });
+  await serveHome(page, home => setSchedule(home, rows, [result, rows[1]]));
   await page.goto(`/${year}/home`);
   await expect(card(page, 2)).toContainText("Live · OT1");
   await expect(card(page, 1).locator(".score")).toHaveText(["80", "75"]);

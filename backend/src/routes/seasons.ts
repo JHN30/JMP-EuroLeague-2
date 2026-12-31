@@ -27,8 +27,8 @@ import {
   hasPlayer,
   hasTeam,
 } from "../db/season-identities";
-import { getBoxScore, getGameDetail, getGameOfficials, getGameRound, getGames, getHeadToHeadGames, getLeagueTeamStats, getPhaseResults, getPlayByPlay, getPlayerCareerGameLogs, getPlayerGameLog, getPlayerShots, getPositionShots, getPostseasonSeries, getShots, getShotSummary, getTeamGames, getTeamShots, getTeamStatsSummary } from "../db/season-games";
-import { getSeasonFormat } from "../db/season-format";
+import { type Game, getBoxScore, getGameDetail, getGameOfficials, getGameRound, getGames, getHeadToHeadGames, getLeagueTeamStats, getPhaseResults, getPlayByPlay, getPlayerCareerGameLogs, getPlayerGameLog, getPlayerShots, getPositionShots, getPostseasonSeries, getShots, getShotSummary, getTeamGames, getTeamShots, getTeamStatsSummary } from "../db/season-games";
+import { getSeasonFormat, summaryTableStage } from "../db/season-format";
 import { seasonScopes, seasonStageCodes } from "../db/season-format-registry";
 import { getLatestStandingsRound, getStandings, getStandingsRace, getStandingsSummary } from "../db/season-standings";
 import {
@@ -169,11 +169,15 @@ const ADVANCED_SCOPES = ["RS", "TS", "all", "PS"];
 const STAGE_CODES = ["RS", "TS", "PI", "PO", "FF"];
 const SEASON_STATS_PHASES = ["RS", "TS", "PI", "PO", "FF", "all"];
 
-// False (with the 404 sent) when `code` is a phase or scope the competition knows but this season's format does not hold.
-function inSeasonFormat(seasonCode: string, code: string, res: Response): boolean {
-  const held: string[] = [...seasonStageCodes(seasonCode), ...seasonScopes(seasonCode)];
+// Unknown codes keep the individual route's validation error.
+function allowedByFormat(seasonCode: string, code: string): boolean {
   const known = STAGE_CODES.includes(code) || ADVANCED_SCOPES.includes(code);
-  if (known && !held.includes(code)) {
+  const held: string[] = [...seasonStageCodes(seasonCode), ...seasonScopes(seasonCode)];
+  return !known || held.includes(code);
+}
+
+function inSeasonFormat(seasonCode: string, code: string, res: Response): boolean {
+  if (!allowedByFormat(seasonCode, code)) {
     sendError(res, 404, "PHASE_NOT_IN_SEASON", "Phase not in this season's format");
     return false;
   }
@@ -1807,6 +1811,112 @@ seasonRouter.get("/:seasonCode/format", allowQuery(), async (req, res) => {
     return;
   }
   res.json({ format });
+});
+
+const HOME_GAMES = 10;
+const HOME_ROUND_GAMES = 100;
+const HOME_FORM_GAMES = 5;
+
+// The round Home's Round in review shows, as `finishedRound` in frontend/src/dashboard/RoundInReview.jsx picks it: the latest
+// played game's, or the one before while the next game is in that same round.
+function finishedRound(latest: Game | undefined, next: Game | undefined): { phaseCode: string; roundNumber: number } | null {
+  if (!latest?.phaseCode || latest.roundNumber === null) return null;
+  const underWay = next?.phaseCode === latest.phaseCode && next.roundNumber === latest.roundNumber;
+  const roundNumber = underWay ? latest.roundNumber - 1 : latest.roundNumber;
+  return roundNumber >= 1 ? { phaseCode: latest.phaseCode, roundNumber } : null;
+}
+
+// Everything Home's widgets ask for at first, in one answer. Each section holds what its own route above answers, under the
+// phase and round it was read for; a section that route would refuse, or that Home does not need, is null or left out. The
+// standings race is not here: it is slower and the scores must not wait for it. One failed read fails the whole answer, so a
+// failure is never cached as an empty section.
+seasonRouter.get("/:seasonCode/home", allowQuery(), async (req, res) => {
+  const season = await requestedSeason(req, res);
+  if (!season) return;
+  const { seasonCode } = season;
+
+  const latestRounds = new Map<string, Promise<number | null>>();
+  const latestRound = (phaseCode: string) => {
+    const round = latestRounds.get(phaseCode) ?? getLatestStandingsRound(seasonCode, phaseCode);
+    latestRounds.set(phaseCode, round);
+    return round;
+  };
+  const phases = getPhases(seasonCode);
+  // A warehouse row can name a stage the season never held. Only seed keys their own routes would serve.
+  const held = async (phaseCode: string) =>
+    STAGE_CODES.includes(phaseCode) && allowedByFormat(seasonCode, phaseCode) && (await phases).some((phase) => phase.code === phaseCode);
+  const roundsOf = async (phaseCode: string) => (await held(phaseCode)) ? getRounds(seasonCode, phaseCode) : null;
+  const hasRound = async (phaseCode: string, roundNumber: number) =>
+    roundNumber > 0 && (await roundsOf(phaseCode))?.some((round) => round.number === roundNumber);
+  const gamesPage = async (limit: number, order: "asc" | "desc", status?: "played" | "scheduled", phaseCode?: string, round?: number) => {
+    const { items, hasMore, total } = await getGames(seasonCode, limit, 0, status, order, phaseCode, round, status === "played");
+    return { games: items, pagination: { limit, offset: 0, hasMore, total } };
+  };
+  const standingsOf = async (phaseCode: string) => {
+    if (!(await held(phaseCode))) return null;
+    const round = await latestRound(phaseCode);
+    return { phaseCode, round, standings: round === null ? [] : await getStandingsSummary(seasonCode, phaseCode, round) };
+  };
+  const formOf = async (phaseCode: string) => {
+    const { players } = await playerForm(seasonCode, phaseCode, String(HOME_FORM_GAMES));
+    return { phaseCode, games: HOME_FORM_GAMES, ...getFormHighlights(players, HOME_FORM_GAMES) };
+  };
+
+  const format = getSeasonFormat(seasonCode, latestRound);
+  const scheduled = gamesPage(HOME_GAMES, "asc", "scheduled");
+  const recent = gamesPage(HOME_GAMES, "desc", "played");
+  const next = scheduled.then(({ games }) => games.at(0));
+  const latest = recent.then(({ games }) => games.at(0));
+  const reviewed = Promise.all([latest, next]).then((games) => finishedRound(...games));
+  const tableStage = format.then((value) => (value ? summaryTableStage(value) : "RS"));
+
+  const upcomingRound = next.then(async (game) => {
+    if (!game?.phaseCode || game.roundNumber === null || !(await hasRound(game.phaseCode, game.roundNumber))) return null;
+    const { phaseCode, roundNumber } = game;
+    return { phaseCode, roundNumber, ...(await gamesPage(HOME_ROUND_GAMES, "asc", undefined, phaseCode, roundNumber)) };
+  });
+  const regularSeasonResults = next.then(async (game) =>
+    game && (await held("RS")) ? { results: await getPhaseResults(seasonCode, "RS") } : null);
+  const standings = Promise.all([
+    standingsOf("RS"),
+    tableStage.then((stage) => (stage === "RS" ? null : standingsOf(stage))),
+  ]);
+  const teamStats = tableStage.then(async (stage) => ((await held(stage)) ? getLeagueTeamStats(seasonCode, stage) : null));
+  const roundHighs = reviewed.then(async (round) =>
+    round && (await hasRound(round.phaseCode, round.roundNumber)) ? { ...round, ...(await getSeasonHighs(seasonCode, round)) } : null);
+  // The names of the rounds shown. A regular-season game carries its own, so the header needs none for it.
+  const roundLists = Promise.all([next, reviewed]).then(async ([game, round]) => {
+    const codes = new Set([game?.phaseCode === "RS" ? null : game?.phaseCode, round?.phaseCode].filter((code) => code != null));
+    const lists = await Promise.all([...codes].map(async (phaseCode) => {
+      const rounds = await roundsOf(phaseCode);
+      return rounds === null ? null : { phaseCode, rounds };
+    }));
+    return lists.filter((list) => list !== null);
+  });
+  // The stage being played, and the regular season when that stage is too young for anyone to have enough games.
+  const form = latest.then(async (game) => {
+    const phaseCode = game?.phaseCode ?? "RS";
+    if (!FORM_PHASES.includes(phaseCode) || !allowedByFormat(seasonCode, phaseCode)) return [];
+    const current = await formOf(phaseCode);
+    return current.phaseCode === "RS" || current.hasEligiblePlayers ? [current] : [current, await formOf("RS")];
+  });
+
+  // Every read is awaited here, so whichever fails first answers for all of them.
+  const sections = await Promise.all([
+    format, scheduled, recent, upcomingRound, regularSeasonResults, standings, teamStats, roundHighs, roundLists, form, phases,
+  ]);
+  res.json({
+    format: sections[0],
+    scheduled: sections[1],
+    recent: sections[2],
+    upcomingRound: sections[3],
+    regularSeasonResults: sections[4],
+    standings: sections[5].filter((table) => table !== null),
+    teamStats: sections[6],
+    roundHighs: sections[7],
+    rounds: sections[8],
+    form: sections[9],
+  });
 });
 
 seasonRouter.get("/:seasonCode/postseason-series", allowQuery(), async (req, res) => {

@@ -1,9 +1,8 @@
 import { useDefaultSeasonCode } from "../season/useDefaultSeasonCode";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, m } from "motion/react";
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
-import { getRounds } from "../lib/api";
 import { useConfirmedGames, useFinalGames, useKnownResults } from "../live/useLive";
 import { inWindow } from "../live/gameDay";
 import { confirmedInRound } from "../live/fixtureStatus";
@@ -24,7 +23,7 @@ import RoundInReview from "./RoundInReview";
 import StandingsSnapshot from "./StandingsSnapshot";
 import { roundProgress, roundStatus } from "./roundStatus";
 import UpcomingGames from "./UpcomingGames";
-import { homeStandingsOptions, upcomingGamesOptions, upcomingRoundOptions } from "./homeQueries";
+import { homeStandingsOptions, roundsOptions, startHome, upcomingGamesOptions, upcomingRoundOptions } from "./homeQueries";
 
 // `skeleton` stands in for the content while it loads (see `AsyncState`).
 export function WidgetPanel({ kicker, title, trailing, compact = false, isLoading, isError, onRetry, isEmpty, emptyMessage, skeleton = null, className = "", children }) {
@@ -70,6 +69,9 @@ function useNow(intervalMs) {
 export default function Dashboard() {
   useDocumentTitle("Home");
   const { seasonCode } = useParams();
+  // Before any query below or in a widget mounts. The page mounts anew for each season.
+  const client = useQueryClient();
+  useState(() => startHome(client, seasonCode));
   const standingsQuery = useQuery(homeStandingsOptions(seasonCode, "RS"));
   const round = standingsQuery.data?.round ?? null;
 
@@ -89,8 +91,7 @@ export default function Dashboard() {
   const nextStage = format?.stages.find((stage) => stage.code === nextGame?.phaseCode) ?? null;
   // Outside the regular season a round's own name ("Game 2", "Semifinal") comes from the phase's rounds, the same request as Games.
   const stageRoundsQuery = useQuery({
-    queryKey: ["rounds", seasonCode, nextGame?.phaseCode],
-    queryFn: () => getRounds(seasonCode, nextGame.phaseCode),
+    ...roundsOptions(seasonCode, nextGame?.phaseCode),
     enabled: Boolean(nextGame?.phaseCode) && nextGame?.phaseCode !== "RS",
   });
   const stageRoundName = stageRoundsQuery.data?.rounds?.find((entry) => entry.number === nextGame?.roundNumber)?.name ?? null;

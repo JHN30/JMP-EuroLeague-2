@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useParams } from "react-router";
-import { getRounds, getSeasonHighs } from "../lib/api";
 import { shortTeamName } from "../games/gameUtils";
 import { isForfeit } from "../lib/forfeit";
 import { ordinal } from "../teams/teamLeague";
@@ -16,7 +15,7 @@ import { useSeasonFormat } from "../lib/useSeasonFormat";
 import { WidgetPanel } from "./Dashboard";
 import Headshot from "./Headshot";
 import { HighlightRowsSkeleton } from "./HomeSkeleton";
-import { homeStandingsOptions, recentGamesOptions, upcomingGamesOptions, raceOptions } from "./homeQueries";
+import { homeStandingsOptions, recentGamesOptions, roundHighsOptions, roundsOptions, upcomingGamesOptions, raceOptions } from "./homeQueries";
 
 const HIGHS = [
   { metric: "pointsScored", label: "Points" },
@@ -143,17 +142,9 @@ export default function RoundInReview() {
   // Every club's crest, from the standings Home already loads: the round's best game can be older than the latest ten.
   const standingsQuery = useQuery(homeStandingsOptions(seasonCode, "RS"));
 
-  const highsQuery = useQuery({
-    queryKey: ["season-highs", seasonCode, round?.phaseCode, round?.roundNumber],
-    queryFn: () => getSeasonHighs(seasonCode, { phase: round.phaseCode, round: round.roundNumber }),
-    enabled: round != null,
-  });
+  const highsQuery = useQuery(roundHighsOptions(seasonCode, round?.phaseCode, round?.roundNumber));
   // The round's own name ("Round 14", "Game 2"), from the phase's rounds (the request the Games page and Home's header make).
-  const roundsQuery = useQuery({
-    queryKey: ["rounds", seasonCode, round?.phaseCode],
-    queryFn: () => getRounds(seasonCode, round.phaseCode),
-    enabled: round != null,
-  });
+  const roundsQuery = useQuery(roundsOptions(seasonCode, round?.phaseCode));
   const format = useSeasonFormat(seasonCode).data;
 
   if (playedQuery.isError || nextQuery.isError || (playedQuery.isSuccess && nextQuery.isSuccess && !round)) return null;

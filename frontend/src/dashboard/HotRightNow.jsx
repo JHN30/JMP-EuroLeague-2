@@ -1,32 +1,20 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router";
-import { getLeaderForm } from "../lib/api";
 import { formatSignedDecimal } from "../lib/format";
 import { PHASE_NAMES } from "../lib/phaseSummary";
-import { useCurrentPhaseCode } from "../lib/useCurrentPhaseCode";
 import { displayName } from "../lib/playerName";
 import { playerPath } from "../lib/pagePaths";
 import { WidgetPanel } from "./Dashboard";
 import Headshot from "./Headshot";
-import { upcomingGamesOptions } from "./homeQueries";
+import { FORM_GAMES, formOptions, recentGamesOptions, upcomingGamesOptions } from "./homeQueries";
 import { HighlightRowsSkeleton } from "./HomeSkeleton";
 
-// The Leaders page's form window and rule: only players who played all of their last five games count.
-const FORM_GAMES = 5;
 const STATS = [
   { key: "pts", label: "Points" },
   { key: "reb", label: "Rebounds" },
   { key: "ast", label: "Assists" },
   { key: "pir", label: "PIR" },
 ];
-
-function useForm(seasonCode, phaseCode, enabled = true) {
-  return useQuery({
-    queryKey: ["leaders-form-highlights", seasonCode, phaseCode, FORM_GAMES],
-    queryFn: () => getLeaderForm(seasonCode, { phase: phaseCode, games: FORM_GAMES, view: "highlights" }),
-    enabled: Boolean(phaseCode) && enabled,
-  });
-}
 
 function FormRow({ seasonCode, stat, player }) {
   const recent = player?.recent?.toFixed(1);
@@ -67,10 +55,12 @@ function FormRow({ seasonCode, stat, player }) {
 // five games (the playoffs' first weeks, the Final Four) falls back to the regular season's closing stretch.
 export default function HotRightNow() {
   const { seasonCode } = useParams();
-  const currentPhase = useCurrentPhaseCode(seasonCode);
-  const currentQuery = useForm(seasonCode, currentPhase);
+  // Phases never overlap, so the latest result's is the current one; the regular season before any game is played.
+  const recentQuery = useQuery(recentGamesOptions(seasonCode));
+  const currentPhase = recentQuery.data?.games[0]?.phaseCode ?? "RS";
+  const currentQuery = useQuery({ ...formOptions(seasonCode, currentPhase), enabled: !recentQuery.isPending });
   const fallback = currentPhase !== "RS" && currentQuery.isSuccess && !currentQuery.data.hasEligiblePlayers;
-  const regularQuery = useForm(seasonCode, "RS", fallback);
+  const regularQuery = useQuery({ ...formOptions(seasonCode, "RS"), enabled: fallback });
   const query = fallback ? regularQuery : currentQuery;
   const phaseCode = fallback ? "RS" : currentPhase;
 
@@ -85,7 +75,7 @@ export default function HotRightNow() {
       className="min-w-0 only:col-span-full"
       title={title}
       trailing={<span className="muted text-sm font-semibold">{stageName}</span>}
-      isLoading={query.isLoading || currentQuery.isLoading}
+      isLoading={query.isPending}
       isError={query.isError}
       onRetry={() => query.refetch()}
       isEmpty={query.isSuccess && !query.data.hasEligiblePlayers}

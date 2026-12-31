@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { findPageOverflow, HEIGHT } from "./support/layout";
 import { textContrast } from "./support/contrast";
+import { serveHome } from "./support/home";
 
 test("first-place numerals have sufficient contrast on Home and Standings in both themes", async ({ page }) => {
   for (const [route, selector] of [["/2026/home", ".rank.rank-1"], ["/2025/standings", ".club-line .pos b"]]) {
@@ -94,6 +95,8 @@ test("Scores render before standings history and team stats retry independently"
     await pending;
     await route.continue();
   });
+  // Without its section, the team stats make their own request.
+  await serveHome(page, home => { home.teamStats = null; });
   const stats = "**/team-stats?*";
   await page.route(stats, route => route.fulfill({ status: 503, json: {} }));
   await page.goto("/2026/home", { waitUntil: "domcontentloaded" });
@@ -136,17 +139,15 @@ test("Round movement connects a verified win to two snapshots and respects group
     localScore: 105, roadScore: 113, scheduledAt: "2026-10-12T18:00:00Z",
   };
   let previousGroup = "Regular Season";
-  await page.route("**/games?*", route => {
-    const params = new URL(route.request().url()).searchParams;
-    if (params.get("status") !== "played") return route.fallback();
-    return route.fulfill({ json: { games: [game] } });
+  await serveHome(page, home => {
+    home.recent.games = [game];
+    home.roundHighs = { phaseCode: "RS", roundNumber: 4, cards: [
+      { metric: "pir", record: { gameCode: 40, playerName: "Smith, John", clubCode: "VIR", value: 36 } },
+    ] };
   });
   await page.route("**/standings/race*", route => route.fulfill({ json: { rounds: [
     { round: 3, standings: [{ clubCode: "VIR", position: 11, groupName: previousGroup }] },
     { round: 4, standings: [{ clubCode: "VIR", position: 8, groupName: "Regular Season" }] },
-  ] } }));
-  await page.route("**/season-highs?*", route => route.fulfill({ json: { cards: [
-    { metric: "pir", record: { gameCode: 40, playerName: "Smith, John", clubCode: "VIR", value: 36 } },
   ] } }));
   await page.goto("/2026/home");
   const review = page.getByRole("group", { name: "Round in review" });
@@ -171,25 +172,25 @@ async function serveHomeImages(page, photos = {}) {
   await page.route("https://media-cdn.*/**", route => (route.request().url().includes("broken")
     ? route.fulfill({ status: 404, body: "" })
     : route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="75" height="100"><rect width="75" height="100" fill="blue"/></svg>' })));
-  await page.route("**/games?*", route => {
-    if (new URL(route.request().url()).searchParams.get("status") !== "played") return route.fallback();
-    return route.fulfill({ json: { games: [{
-      gameCode: 40, phaseCode: "RS", roundNumber: 4, roundName: "Round 4", played: true, scheduledAt: "2026-10-12T18:00:00Z",
-      localTeam: { clubCode: "MAD", tvCode: "RMB", name: "Real Madrid", abbreviatedName: "Real Madrid", crestUrl: portrait("crest-mad") },
-      roadTeam: { clubCode: "VIR", tvCode: "VIR", name: "Virtus Bologna", abbreviatedName: "Virtus", crestUrl: portrait("crest-vir") },
-      localScore: 105, roadScore: 113,
-    }] } });
-  });
+  const game = {
+    gameCode: 40, phaseCode: "RS", roundNumber: 4, roundName: "Round 4", played: true, scheduledAt: "2026-10-12T18:00:00Z",
+    localTeam: { clubCode: "MAD", tvCode: "RMB", name: "Real Madrid", abbreviatedName: "Real Madrid", crestUrl: portrait("crest-mad") },
+    roadTeam: { clubCode: "VIR", tvCode: "VIR", name: "Virtus Bologna", abbreviatedName: "Virtus", crestUrl: portrait("crest-vir") },
+    localScore: 105, roadScore: 113,
+  };
   const high = (metric, name, gameCode = 40) => ({ metric, record: {
     gameCode, personKey: name, playerName: `${name}, Test`, clubCode: "BAR", clubTvCode: "BAR", clubName: "FC Barcelona", value: 20, playerImageUrl: imageUrl(name),
   } });
-  await page.route("**/season-highs?*", route => route.fulfill({ json: { cards: [
-    high("pir", "Best", 31), high("pointsScored", "Scorer"), high("totalRebounds", "Rebounder"), high("assists", "Passer"),
-  ] } }));
   const form = name => ({ personKey: name, playerName: `${name}, Test`, clubCode: "BAR", clubName: "FC Barcelona", imageUrl: imageUrl(name), recent: 20, season: 15 });
-  await page.route("**/leaders/form?*", route => route.fulfill({ json: { hasEligiblePlayers: true, leaders: {
-    pts: form("FormPoints"), reb: form("FormRebounds"), ast: form("FormAssists"), pir: form("FormPir"),
-  } } }));
+  await serveHome(page, home => {
+    home.recent.games = [game];
+    home.roundHighs = { phaseCode: "RS", roundNumber: 4, cards: [
+      high("pir", "Best", 31), high("pointsScored", "Scorer"), high("totalRebounds", "Rebounder"), high("assists", "Passer"),
+    ] };
+    home.form = [{ phaseCode: "RS", games: 5, hasEligiblePlayers: true, leaders: {
+      pts: form("FormPoints"), reb: form("FormRebounds"), ast: form("FormAssists"), pir: form("FormPir"),
+    } }];
+  });
 }
 
 async function expectImage(row, name) {

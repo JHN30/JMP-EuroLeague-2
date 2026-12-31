@@ -2,7 +2,6 @@ import { useQuery } from "@tanstack/react-query";
 import { m } from "motion/react";
 import { useState } from "react";
 import { useParams } from "react-router";
-import { getPhaseResults } from "../lib/api";
 import { listContainer } from "../lib/motion";
 import { seasonStatusText } from "../lib/seasonFormat";
 import { useSeasonFormat } from "../lib/useSeasonFormat";
@@ -15,7 +14,7 @@ import UpcomingCard from "./UpcomingCard";
 import { roundLabel } from "./roundLabel";
 import { WidgetPanel } from "./Dashboard";
 import { UpcomingGamesSkeleton, VISIBLE_ON_MOBILE } from "./HomeSkeleton";
-import { homeStandingsOptions, upcomingGamesOptions, upcomingRoundOptions } from "./homeQueries";
+import { homeStandingsOptions, phaseResultsOptions, upcomingGamesOptions, upcomingRoundOptions } from "./homeQueries";
 
 const LIST_ID = "upcoming-games-list";
 
@@ -77,8 +76,7 @@ export default function UpcomingGames({ pageTitle }) {
   // The regular season's results (the Standings page's request), for each card's earlier meeting. Their trouble only leaves the
   // meetings out.
   const resultsQuery = useQuery({
-    queryKey: ["phase-results", seasonCode, REGULAR_SEASON],
-    queryFn: () => getPhaseResults(seasonCode, REGULAR_SEASON),
+    ...phaseResultsOptions(seasonCode, REGULAR_SEASON),
     enabled: allGames.length > 0,
   });
   const byClub = resultsByClub(resultsQuery.data);

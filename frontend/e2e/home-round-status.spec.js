@@ -1,9 +1,10 @@
 import { test, expect } from "@playwright/test";
 import { HEIGHT, seasonSlug } from "./support/layout";
+import { HOME, serveHome, setSchedule } from "./support/home";
 
-// The Home header names the round of the next unplayed game and says where it stands. The clock is fixed and the two games requests the
-// header makes (the next scheduled games, and the games of that round) are answered from here, so every state can be reached whatever
-// the season's real calendar.
+// The Home header names the round of the next unplayed game and says where it stands. The clock is fixed and the schedule in Home's
+// answer (the next scheduled games, and the games of that round) is made up here, so every state can be reached whatever the season's
+// real calendar.
 const API = "http://localhost:3000/api/seasons";
 
 // Four real games supply the fields Upcoming games needs; each state sets their start times, results and round.
@@ -19,14 +20,11 @@ function roundOf(games, { at, played = [], round = 5 }) {
   return games.map((game, index) => ({ ...game, roundNumber: round, roundName: `Round ${round}`, scheduledAt: at[index], played: Boolean(played[index]) }));
 }
 
-async function serveRound(page, { scheduled, round }) {
-  await page.route(/\/api\/seasons\/[^/]+\/games\?/, (route) => {
-    const url = new URL(route.request().url());
-    if (url.searchParams.get("status") === "scheduled") return route.fulfill({ json: { games: scheduled, pagination: { limit: 10, offset: 0, total: scheduled.length, hasMore: false } } });
-    if (url.searchParams.get("round")) return route.fulfill({ json: { games: round, pagination: { limit: 100, offset: 0, total: round.length, hasMore: false } } });
-    return route.fallback();
-  });
-}
+// With nothing scheduled, the season's format says why: finished, or waiting for its next stage's fixtures.
+const serveRound = (page, { scheduled, round, status }) => serveHome(page, (home) => {
+  setSchedule(home, scheduled, round);
+  if (status) home.format.status = status;
+});
 
 const header = (page) => page.locator("main h1");
 const statusLine = (page) => header(page).locator("xpath=following-sibling::p");
@@ -108,19 +106,9 @@ test.describe("the round line", () => {
     await expect(statusLine(page)).toHaveText(/^Starts in 6 days \(Tue, Oct 20, 0?5:45\s?PM\)$/);
   });
 
-  // With nothing scheduled, the season's format says why: finished, or waiting for its next stage's fixtures.
-  async function serveFormatStatus(page, status) {
-    await page.route(/\/api\/seasons\/[^/]+\/format$/, async (route) => {
-      const response = await route.fetch();
-      const { format } = await response.json();
-      await route.fulfill({ response, json: { format: { ...format, status: status ?? format.status } } });
-    });
-  }
-
   test("says the season has finished when the format says it is complete", async ({ page }) => {
     const { slug } = await openHome(page, "2026-10-14T09:00:00Z");
-    await serveRound(page, { scheduled: [], round: [] });
-    await serveFormatStatus(page, "completed");
+    await serveRound(page, { scheduled: [], round: [], status: "completed" });
     await page.goto(`/${slug}/home`);
     await expect(header(page)).toHaveText("Season overview", { timeout: 30_000 });
     await expect(statusLine(page)).toHaveText("The season has finished.");
@@ -129,6 +117,7 @@ test.describe("the round line", () => {
 
   test("an unavailable schedule still offers retry on a completed season", async ({ page }) => {
     const schedule = /\/api\/seasons\/[^/]+\/games\?(?=.*status=scheduled)/;
+    await page.route(HOME, route => route.fulfill({ status: 500, json: {} }));
     await page.route(schedule, route => route.fulfill({ status: 500, json: {} }));
     await page.goto("/2025/home");
     const panel = page.locator("section", { has: page.getByRole("heading", { name: "Upcoming games" }) });
@@ -142,7 +131,6 @@ test.describe("the round line", () => {
   test("names the next stage, not the end of the season, when an ongoing season has nothing scheduled", async ({ page }) => {
     const { slug } = await openHome(page, "2026-10-14T09:00:00Z");
     await serveRound(page, { scheduled: [], round: [] });
-    await serveFormatStatus(page, null);
     await page.goto(`/${slug}/home`);
     await expect(header(page)).toHaveText("Season overview", { timeout: 30_000 });
     await expect(statusLine(page)).toHaveText("Play-In fixtures not published yet.");
@@ -151,6 +139,7 @@ test.describe("the round line", () => {
 
   test("keeps today's header, with no line, when the games cannot be loaded", async ({ page }) => {
     const { slug } = await openHome(page, "2026-10-10T12:00:00Z");
+    await page.route(HOME, (route) => route.fulfill({ status: 500, json: {} }));
     await page.route(/\/api\/seasons\/[^/]+\/games\?(?=.*status=scheduled)/, (route) => route.fulfill({ status: 500, json: {} }));
     await page.goto(`/${slug}/home`);
     await expect(header(page)).toHaveText(/^(Round \d+|Season overview)$/, { timeout: 45_000 });

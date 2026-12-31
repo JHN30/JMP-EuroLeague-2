@@ -1,6 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router";
-import { getLeagueTeamStats } from "../lib/api";
 import AsyncState from "../lib/AsyncState";
 import Crest from "../lib/Crest";
 import { PHASE_NAMES } from "../lib/phaseSummary";
@@ -8,7 +7,7 @@ import { useSeasonFormat } from "../lib/useSeasonFormat";
 import { formatPerGame } from "../lib/format";
 import { WidgetPanel } from "./Dashboard";
 import { useSummaryTableStage } from "../lib/useSummaryTableStage";
-import { homeStandingsOptions } from "./homeQueries";
+import { homeStandingsOptions, leagueTeamStatsOptions } from "./homeQueries";
 import { teamPath } from "../lib/pagePaths";
 import { isGroupedTable, mostWinsEntry } from "../standings/standingsGroups";
 
@@ -68,10 +67,9 @@ export default function KpiStrip() {
   const standings = standingsQuery.data?.standings ?? [];
   // Best offense and defense come from the pipeline's team totals, which count overtime. The official standings' points
   // are regulation time only, so they would pick the wrong club when overtime games differ between clubs.
-  const teamStatsQuery = useQuery({
-    queryKey: ["league-team-stats", seasonCode, phaseCode],
-    queryFn: () => getLeagueTeamStats(seasonCode, phaseCode),
-  });
+  // They wait for the format, which names the table stage, so a grouped season never asks for the wrong one.
+  const formatQuery = useSeasonFormat(seasonCode);
+  const teamStatsQuery = useQuery({ ...leagueTeamStatsOptions(seasonCode, phaseCode), enabled: !formatQuery.isPending });
   const standingByClub = new Map(standings.map((entry) => [entry.clubCode, entry]));
 
   // A grouped table has one leader per group, so the strip shows the most wins in any group instead of a league leader.
@@ -121,9 +119,9 @@ export default function KpiStrip() {
   const comeback = bestRecord(standings, (entry) => entry.aheadBehind?.half1Behind);
 
   const recordText = (record) => `${record.won}-${record.lost}`;
-  const stage = useSeasonFormat(seasonCode).data?.stages.find(item => item.code === phaseCode);
+  const stage = formatQuery.data?.stages.find(item => item.code === phaseCode);
   const stageName = stage?.name ?? PHASE_NAMES[phaseCode] ?? phaseCode;
-  const scoringStatus = teamStatsQuery.isLoading ? "loading" : teamStatsQuery.isError ? "error" : "ready";
+  const scoringStatus = teamStatsQuery.isPending ? "loading" : teamStatsQuery.isError ? "error" : "ready";
 
   return (
     <WidgetPanel

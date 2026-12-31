@@ -41,6 +41,22 @@ test("the Advanced view shows the pipeline's per-game measures and the season-to
   await expect(totals.nth(COLUMN.usg)).toHaveText("—");
 });
 
+test("game highs follow the view and keep tied scorers highlighted on phones", async ({ page }) => {
+  await openAdvanced(page);
+  const local = rowFor(page, "SAM STARTER");
+  const road = rowFor(page, "ROY RIVAL");
+  await expect(road.locator("td").nth(COLUMN.gmsc)).toHaveText("28.1");
+  await expect(road.locator("td").nth(COLUMN.gmsc)).toHaveClass(/font-bold/);
+  await expect(local.locator("td").nth(COLUMN.gmsc)).not.toHaveClass(/font-bold/);
+
+  await page.getByRole("tab", { name: "Traditional", exact: true }).click();
+  await expect(local.getByText("25", { exact: true })).toHaveClass(/font-bold/);
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const row of [local, road]) {
+    await expect(row.getByText("30", { exact: true })).toHaveClass(/font-bold/);
+  }
+});
+
 test("a missing measure is an em dash, and a missing season row is a dash too", async ({ page }) => {
   await page.setViewportSize({ width: 1500, height: 1000 });
   await openAdvanced(page);

@@ -340,10 +340,13 @@ function BoxScoreTab({ boxScore, game, seasonCode, localWon, roadWon, advancedQu
     () => (showAdvanced ? advancedColumns({ round: advanced.round, minSeasonMinutes: advanced.minSeasonMinutes }) : null),
     [showAdvanced, advanced],
   );
-  const shown = showAdvanced ? attachAdvanced(boxScore, advanced) : boxScore;
+  const shown = useMemo(
+    () => (showAdvanced ? attachAdvanced(boxScore, advanced) : boxScore),
+    [showAdvanced, boxScore, advanced],
+  );
   const phone = useMediaQuery("not (min-width: 40rem)");
   const columns = advancedView?.columns ?? (phone ? PHONE_COLUMNS : BOX_SCORE_COLUMNS);
-  const gameHighs = computeGameHighs(shown.playerStats, columns);
+  const gameHighs = useMemo(() => computeGameHighs(shown.playerStats, columns), [shown.playerStats, columns]);
   const statsFor = (side, kind) => shown.teamStats.find((row) => row.side === side && row.statsKind === kind);
   const otherSide = (side) => (side === "local" ? "road" : "local");
 
@@ -457,22 +460,27 @@ function PlayByPlaySection({ events, localTeam, roadTeam }) {
   const [teamFilter, setTeamFilter] = useState("all");
   const [visibleCount, setVisibleCount] = useState(PAGE_STEP);
 
+  const periodNumbers = useMemo(
+    () => [...new Set(events.map((event) => event.periodNumber))].sort((a, b) => a - b),
+    [events],
+  );
+  // Carry scores through the full chronological log, including plays hidden by a filter.
+  const withScores = useMemo(() => withRunningScore(events), [events]);
+  const newestFirst = useMemo(() => {
+    const typeTest = EVENT_TYPE_FILTERS.find((filter) => filter.key === typeFilter)?.test ?? (() => true);
+    const filtered = withScores.filter((event) => {
+      if (!typeTest(event.playType)) return false;
+      if (periodFilter !== "all" && String(event.periodNumber) !== periodFilter) return false;
+      if (teamFilter !== "all" && event.clubCode !== teamFilter) return false;
+      return true;
+    });
+    return filtered.reverse();
+  }, [withScores, typeFilter, periodFilter, teamFilter]);
+
   if (events.length === 0) {
     return <EmptyText>Play-by-play isn't available for this game yet.</EmptyText>;
   }
 
-  const periodNumbers = [...new Set(events.map((event) => event.periodNumber))].sort((a, b) => a - b);
-  const withScores = withRunningScore(events);
-  const typeTest = EVENT_TYPE_FILTERS.find((filter) => filter.key === typeFilter)?.test ?? (() => true);
-
-  const filtered = withScores.filter((event) => {
-    if (!typeTest(event.playType)) return false;
-    if (periodFilter !== "all" && String(event.periodNumber) !== periodFilter) return false;
-    if (teamFilter !== "all" && event.clubCode !== teamFilter) return false;
-    return true;
-  });
-
-  const newestFirst = [...filtered].reverse();
   const visible = newestFirst.slice(0, visibleCount);
 
   function resetPaging(setter) {
@@ -488,7 +496,7 @@ function PlayByPlaySection({ events, localTeam, roadTeam }) {
         <PanelHeader
           kicker="LIVE LOG"
           title="Play-by-play"
-          trailing={<span className="stat-badge stat-badge-neutral">{formatCount(filtered.length)} events</span>}
+          trailing={<span className="stat-badge stat-badge-neutral">{formatCount(newestFirst.length)} events</span>}
         />
         <FilterDisclosure
           activeCount={[typeFilter !== "key", periodFilter !== "all", teamFilter !== "all"].filter(Boolean).length}

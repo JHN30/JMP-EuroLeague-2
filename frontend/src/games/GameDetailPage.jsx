@@ -30,6 +30,7 @@ import Panel from "../lib/Panel";
 import PanelHeader from "../lib/PanelHeader";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { codeFromSegment, gamePath, useCanonicalPath } from "../lib/pagePaths";
+import { seasonSlug } from "../lib/seasonSlug";
 import { sectionContainer, sectionItem } from "../lib/motion";
 import { AnimatedBody, AnimatedRow } from "../standings/motionTable";
 import { compareByName, hasMinutes, isStarter, madeAttempted, shortTeamName, teamName } from "./gameUtils";
@@ -639,6 +640,16 @@ function CurrentGame({ season, game, report, back }) {
   );
 }
 
+// Whether the Games page has just listed this game as played, so its stats can be requested before the report arrives.
+// Anything less certain (an old list, another season's row, a called-off game) waits for the report.
+function listedAsPlayed(client, seasonCode, gameCode) {
+  const { staleTime } = client.getDefaultOptions().queries;
+  return ["fixtures", "fixtures-stages"].some(list => client.getQueryCache()
+    .findAll({ queryKey: [list, seasonCode], predicate: query => !query.isStaleByTime(staleTime) })
+    .some(query => query.state.data?.games?.some(game => String(game.gameCode) === gameCode && game.played === true &&
+      !unavailable(game) && (!game.seasonCode || seasonSlug(game.seasonCode) === seasonCode))));
+}
+
 export default function GameDetailPage() {
   const { seasonCode, gameCode: gameSegment } = useParams();
   const gameCode = codeFromSegment(gameSegment);
@@ -670,12 +681,13 @@ export default function GameDetailPage() {
   // Another page can learn the result before this report does.
   const game = gameQuery.data?.game && resolve(gameQuery.data.game);
   useCanonicalPath(game && String(game.gameCode) === gameCode ? gamePath(seasonCode, game) : null);
-  const tabs = game?.played ? GAME_TABS : UNPLAYED_TABS;
+  const listedPlayed = gameQuery.isPending && listedAsPlayed(client, seasonCode, gameCode);
+  const tabs = game?.played || listedPlayed ? GAME_TABS : UNPLAYED_TABS;
   const [tab, setTab] = useAnalysisTab(tabs);
   useDocumentTitle(game ? `${teamName(game.localTeam)} vs ${teamName(game.roadTeam)}` : "Games");
 
   // A failed refresh can leave a usable published game, including a preview resolved by another page.
-  const loadStats = !preview && game?.played === true && (isCurrent || gameQuery.isSuccess);
+  const loadStats = !preview && (listedPlayed || (game?.played === true && (isCurrent || gameQuery.isSuccess)));
   const boxScoreQuery = useQuery({
     queryKey: ["box-score", seasonCode, gameCode],
     queryFn: () => getBoxScore(seasonCode, gameCode),

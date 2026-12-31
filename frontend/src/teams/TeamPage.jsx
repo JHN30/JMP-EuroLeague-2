@@ -29,6 +29,7 @@ import PlayerPortrait from "../lib/PlayerPortrait";
 import { displayName, readableName } from "../lib/playerName";
 import { codeFromSegment, teamPath, useCanonicalPath, playerPath, gamePath } from "../lib/pagePaths";
 import PanelHeader from "../lib/PanelHeader";
+import { isEntityKey, retryProfileRead } from "../lib/profileReads";
 import ShortLabel from "../lib/ShortLabel";
 import { TabPanel, TabStrip } from "../lib/TabStrip";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
@@ -565,13 +566,16 @@ export default function TeamPage() {
   useCanonicalPath(team?.clubCode === clubCode ? teamPath(seasonCode, team) : null);
   useDocumentTitle(team ? (team.name ?? team.abbreviatedName ?? team.clubCode) : "Teams");
 
+  // Phases and games need only the address, so they start with the team. A failed team stops them, and its retry starts them again.
+  const readable = isEntityKey(clubCode) && !teamQuery.isError;
   const phasesQuery = useQuery({
     queryKey: ["phases", seasonCode],
     queryFn: () => getPhases(seasonCode),
     retry: false,
-    enabled: teamQuery.isSuccess,
+    enabled: readable,
   });
-  const phases = phasesQuery.data?.phases ?? [];
+  // Phases that arrive before the team wait for it, so an unknown team's address is never corrected.
+  const phases = (teamQuery.isSuccess && phasesQuery.data?.phases) || [];
   const [phaseCode, setPhaseCode] = usePhaseParam(phases);
 
   const standingsQuery = useQuery({
@@ -603,7 +607,8 @@ export default function TeamPage() {
   const gamesQuery = useQuery({
     queryKey: ["team-games", seasonCode, clubCode],
     queryFn: () => getTeamGames(seasonCode, clubCode, { limit: GAMES_LIMIT, order: "asc" }),
-    enabled: teamQuery.isSuccess,
+    retry: retryProfileRead,
+    enabled: readable,
   });
 
   const teamStatsSummaryQuery = useQuery({

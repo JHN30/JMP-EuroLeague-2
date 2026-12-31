@@ -94,6 +94,9 @@ export default function StandingsPage() {
     groups.length > 1 ||
     (!stage && groups.some((group) => group.name === null)) ||
     (formatQuery.isError && groups.some((group) => group.name !== null));
+  // Before the rows arrive, a stage known to have a table is enough to request what goes with them. Any other stage waits for rows.
+  const tableStage = stage ? stage.type === "table" && stage.dataState !== "upcoming" : phaseCode === "RS" || phaseCode === "TS";
+  const hasTable = Boolean(phaseCode) && (standings.length > 0 || (standingsQuery.isPending && tableStage));
   const groupName = grouped ? selectedGroup(searchParams, groups) : null;
   const displayedGroups = grouped ? groups.filter((group) => groupName === null || group.name === groupName) : [{ name: null, standings }];
   const groupTiers = grouped ? tableTiers(format, phaseCode, "group") : null;
@@ -107,7 +110,7 @@ export default function StandingsPage() {
   const roundsQuery = useQuery({
     queryKey: ["rounds", seasonCode, phaseCode],
     queryFn: () => getRounds(seasonCode, phaseCode),
-    enabled: Boolean(phaseCode) && grouped && standings.length > 0,
+    enabled: hasTable && grouped,
   });
   const phaseRounds = roundsQuery.data?.rounds ?? [];
   // Snapshots carry season-wide round numbers. A later stage counts its own rounds from 1.
@@ -164,22 +167,22 @@ export default function StandingsPage() {
   const stats = useQuery({
     queryKey: ["advanced-standings", seasonCode, scope, selectedRound],
     queryFn: () => getAdvancedStandings(seasonCode, { scope, round: selectedRound }),
-    enabled: ready && mode !== "race",
+    enabled: hasTable && mode !== "race",
   });
   const results = useQuery({
     queryKey: ["phase-results", seasonCode, phaseCode],
     queryFn: () => getPhaseResults(seasonCode, phaseCode),
-    enabled: ready && table,
+    enabled: hasTable && table,
   });
   const race = useQuery({
     queryKey: ["standings-race", seasonCode, phaseCode],
     queryFn: () => getStandingsRace(seasonCode, phaseCode),
-    enabled: ready && !advanced,
+    enabled: hasTable && !advanced,
   });
   const flow = useQuery({
     queryKey: ["game-flow", seasonCode, phaseCode],
     queryFn: () => getGameFlow(seasonCode, { scope: phaseCode }),
-    enabled: ready && table && view === "flow",
+    enabled: hasTable && table && view === "flow",
   });
 
   if (phasesQuery.isLoading) return <AsyncState status="loading" label="Loading phases" skeleton={<StandingsSkeleton />} />;
@@ -211,7 +214,7 @@ export default function StandingsPage() {
       }))
     : standings;
   const allRows =
-    advanced || pending || failed
+    !ready || advanced || pending || failed
       ? []
       : tableRows({
           entries,

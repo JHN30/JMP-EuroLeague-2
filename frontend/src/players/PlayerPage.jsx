@@ -22,6 +22,7 @@ import PlayerAdvancedSection from "./PlayerAdvancedSection";
 import PlayerCareerSection from "./PlayerCareerSection";
 import { displayName } from "../lib/playerName";
 import { codeFromSegment, playerPath, useCanonicalPath } from "../lib/pagePaths";
+import { isEntityKey, retryProfileRead } from "../lib/profileReads";
 import PlayerHero from "./PlayerHero";
 import PlayerGamesSection from "./PlayerGamesSection";
 import PlayerOverviewSection from "./PlayerOverviewSection";
@@ -74,18 +75,22 @@ export default function PlayerPage() {
   useCanonicalPath(player?.personKey === personKey ? playerPath(seasonCode, personKey, player.name) : null);
   useDocumentTitle(player ? displayName(player.name ?? player.jerseyName ?? player.personKey) : "Players");
 
+  // These need only the address, so they start with the player. A failed player stops them, and its retry starts them again.
+  const readable = isEntityKey(personKey) && !playerQuery.isError;
   const registrationsQuery = useQuery({
     queryKey: ["player-registrations", seasonCode, personKey],
     queryFn: () => getPlayerRegistrations(seasonCode, personKey),
-    enabled: playerQuery.isSuccess,
+    retry: retryProfileRead,
+    enabled: readable,
   });
 
   const phasesQuery = useQuery({
     queryKey: ["phases", seasonCode],
     queryFn: () => getPhases(seasonCode),
-    enabled: playerQuery.isSuccess,
+    enabled: readable,
   });
-  const phases = phasesQuery.data?.phases ?? [];
+  // Phases that arrive before the player wait for it, so an unknown player's address is never corrected.
+  const phases = (playerQuery.isSuccess && phasesQuery.data?.phases) || [];
   const [phaseCode, setPhaseCode] = usePhaseParam(phases);
 
   const statsQuery = useQuery({
@@ -98,7 +103,8 @@ export default function PlayerPage() {
   const gamesQuery = useQuery({
     queryKey: ["player-games", seasonCode, personKey],
     queryFn: () => getPlayerGames(seasonCode, personKey, { limit: GAMES_LIMIT }),
-    enabled: playerQuery.isSuccess && (section === "overview" || section === "games" || section === "shooting"),
+    retry: retryProfileRead,
+    enabled: readable && (section === "overview" || section === "games" || section === "shooting"),
   });
 
   const leaderboardQuery = useQuery({

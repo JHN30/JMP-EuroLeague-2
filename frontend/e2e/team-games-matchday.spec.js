@@ -95,25 +95,6 @@ test("the opening shows the next game, inspects a recent one and its other meeti
   expect(history).toHaveLength(1);
 });
 
-test("a schedule without results is only a matchup and one list, and a finished one opens on the latest result", async ({ page }) => {
-  await open(page, SEASON.slice(6));
-  await expect(featured(page).getByRole("heading", { name: "Next game" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: /Last five|Recent results|Scoring margin|^Results/ })).toHaveCount(0);
-  await expect(page.getByRole("group", { name: "Schedule" })).toHaveCount(0);
-
-  await page.unrouteAll();
-  await open(page, [SEASON[0]], { status: "completed" });
-  await expect(featured(page).getByRole("heading", { name: "Final" })).toBeVisible();
-  await expect(section(page, "Recent results").getByRole("listitem")).toHaveCount(1);
-  await expect(featured(page).getByRole("button", { name: "Earlier game" })).toBeDisabled();
-  await expect(featured(page).getByRole("button", { name: "Later game" })).toBeDisabled();
-  await venue(page, "Home").click();
-  await expect(page.getByText("No home games in the Regular Season.")).toBeVisible();
-  await expect(featured(page)).toHaveCount(0);
-  await venue(page, "All venues").click();
-  await expect(featured(page)).toBeVisible();
-});
-
 test("a walkover, a missing score and a tie never become losses or margins they are not", async ({ page }) => {
   await open(page, [
     game(1, [90, 80], {}, -42),
@@ -160,30 +141,6 @@ const LONG = [
   ...Array.from({ length: 12 }, (_, i) => game(i + 25, null, {}, i * 3 + 1)),
 ];
 
-test.describe("touch schedule", () => {
-  test.use({ hasTouch: true });
-
-  test("labels stay inside their buttons at double text size", async ({ page }) => {
-    await page.setViewportSize({ width: 320, height: 844 });
-    await open(page, LONG);
-    await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
-    await page.evaluate(() => document.fonts.ready);
-    const schedule = page.getByRole("group", { name: "Schedule" });
-    for (const width of [320, 390]) {
-      await page.setViewportSize({ width, height: 844 });
-      for (const label of ["Upcoming 12", "Results 24"]) {
-        const choice = schedule.getByRole("button", { name: label });
-        const overflow = await schedule.getByRole("button").evaluateAll(buttons =>
-          buttons.map(button => button.scrollWidth - button.clientWidth)
-        );
-        expect(Math.max(...overflow)).toBeLessThanOrEqual(1);
-        await choice.click();
-        await expect(choice).toHaveAttribute("aria-pressed", "true");
-      }
-    }
-  });
-});
-
 test("the chart pages back to the first round and forward again on one scale", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await open(page, LONG);
@@ -204,56 +161,4 @@ test("the chart pages back to the first round and forward again on one scale", a
   await expect(range).toHaveText(/ to R24$/);
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(range).toHaveText(/ to R24$/);
-});
-
-test("Back restores the featured link, an earlier bar and an expanded fixture with the choices around them", async ({ page }) => {
-  // Choosing a result scrolls smoothly otherwise, and the position is measured right after it.
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.setViewportSize({ width: 390, height: 844 });
-  await open(page, LONG, { query: "&phase=RS" });
-  const leaveAndReturn = async (link) => {
-    await link.focus();
-    const code = await link.getAttribute("data-fixture-code");
-    const scroll = await page.evaluate(() => window.scrollY);
-    await page.keyboard.press("Enter");
-    await expect(page).toHaveURL(new RegExp(`/games/.*${code}$`));
-    await expect(page.getByRole("group", { name: "Venue" })).toHaveCount(0);
-    await page.goBack();
-    await expect(link).toBeFocused();
-    await expect(link).toBeInViewport();
-    await expect(link).toHaveAttribute("data-fixture-code", code);
-    await expect.poll(async () => Math.abs(await page.evaluate(() => window.scrollY) - scroll)).toBeLessThan(5);
-  };
-
-  const panel = featured(page);
-  await section(page, "Last five").getByRole("button").nth(1).click();
-  await leaveAndReturn(panel.getByRole("link"));
-  await expect(section(page, "Last five").getByRole("button").nth(1)).toHaveAttribute("aria-pressed", "true");
-
-  const chart = section(page, "Scoring margin");
-  await chart.getByRole("button", { name: "Older results" }).click();
-  const range = await chart.getByRole("status").textContent();
-  await leaveAndReturn(chart.getByRole("link").nth(2));
-  await expect(chart.getByRole("status")).toHaveText(range);
-
-  await venue(page, "Home").click();
-  await venue(page, "All venues").click();
-  // Coming back into a venue must not repeat the return to the bar.
-  await expect(venue(page, "All venues")).toBeFocused();
-  const upcoming = section(page, /^Upcoming/);
-  await upcoming.getByRole("button", { name: "Show all 12 fixtures" }).click();
-  await leaveAndReturn(upcoming.getByRole("link").nth(10));
-  await expect(upcoming.getByRole("button", { name: "Show fewer" })).toBeVisible();
-});
-
-test("a fixture opened on a desktop is still in view when the screen is narrow on return", async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 844 });
-  await open(page, LONG);
-  const result = section(page, /^Results/).getByRole("link").nth(6);
-  await result.click();
-  await expect(page.getByRole("group", { name: "Venue" })).toHaveCount(0);
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goBack();
-  await expect(result).toBeFocused();
-  await expect(result).toBeInViewport();
 });

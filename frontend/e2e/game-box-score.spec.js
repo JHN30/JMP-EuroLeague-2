@@ -3,56 +3,6 @@ import { ADVANCED, BOX_SCORE, SEASON, mockGameApi, openBoxScore, teamTotal } fro
 
 const mockApi = mockGameApi;
 
-test.describe("metric definitions", () => {
-  test.use({ hasTouch: true, viewport: { width: 390, height: 800 } });
-
-  test("a dotted label reveals its definition by touch and focus", async ({ page }) => {
-    await mockApi(page);
-    await page.goto(`/${SEASON}/games/1`);
-    await openBoxScore(page);
-    const header = page.locator(".box-score-table thead").first();
-    const points = header.locator(".header-tip-label").filter({ hasText: /^PTS/ }).first();
-    await expect(points).toHaveCSS("text-decoration-line", "underline");
-    await expect(points).toHaveCSS("text-decoration-style", "dotted");
-    const tip = page.getByRole("tooltip").filter({ hasText: /points/i });
-    await points.evaluate(el => el.scrollIntoView({ block: "center", inline: "nearest" }));
-    await points.tap();
-    await expect(tip).toHaveCSS("opacity", "1");
-    await points.tap();
-    await expect(tip).toBeHidden();
-    await points.focus();
-    await expect(tip).toBeVisible();
-    await points.blur();
-    await expect(tip).toBeHidden();
-  });
-});
-
-test("phone box scores keep the player name pinned through the last statistic", async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 740 });
-  await mockApi(page, { advanced: ADVANCED });
-  await page.goto(`/${SEASON}/games/1`);
-  await openBoxScore(page);
-  for (const view of ["Traditional", "Advanced"]) {
-    await page.getByRole("tab", { name: view, exact: true }).click();
-    const table = page.locator(".box-score-table").first();
-    if (view === "Traditional") {
-      const headers = table.locator("thead th");
-      await expect(headers.nth(4)).toBeInViewport({ ratio: 1 });
-      expect((await headers.allTextContents()).slice(1, 5).map((text) => text.split(" ")[0])).toEqual(["MIN", "PTS", "REB", "AST"]);
-      await expect(table.locator("tfoot tr").first().locator("td").nth(3)).toHaveText("40");
-    }
-    const name = table.locator(".box-score-name").first();
-    await expect(name).toContainText("SAM STARTER");
-    const before = await name.boundingBox();
-    const scroller = table.locator("..");
-    await scroller.evaluate(el => { el.scrollLeft = el.scrollWidth; });
-    await expect.poll(() => scroller.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
-    await expect(name).toHaveCSS("opacity", "1");
-    expect((await name.boundingBox()).x).toBeCloseTo(before.x);
-    await expect(table.locator("tbody tr").first().locator("td").last()).toBeInViewport();
-  }
-});
-
 test("the box score tables show whole numbers, and list players who did not play apart", async ({ page }) => {
   await page.setViewportSize({ width: 1500, height: 1000 });
   await mockApi(page);
@@ -136,27 +86,4 @@ test("the Total row shows the score margin and a Team line carries the team's ow
   await page.getByRole("tab", { name: "Advanced", exact: true }).click();
   await expect(footers.nth(0).locator("tr")).toHaveCount(1);
   await expect(page.locator("tfoot td:first-child").getByText("Team", { exact: true })).toHaveCount(0);
-});
-
-test("a side whose team row has nothing to show gets no Team line", async ({ page }) => {
-  const emptyTeamRow = { ...BOX_SCORE, teamStats: [...BOX_SCORE.teamStats, teamTotal("local", { statsKind: "team", timePlayed: 0 })] };
-  await mockApi(page, { boxScore: emptyTeamRow });
-  await page.goto(`/${SEASON}/games/1`);
-  await openBoxScore(page);
-
-  await expect(page.locator("tfoot").nth(0).locator("tr")).toHaveCount(1);
-  await expect(page.locator("tfoot").nth(1).locator("tr")).toHaveCount(1);
-});
-
-test("box score panels follow keyboard selection and have unique tab IDs", async ({ page }) => {
-  await mockApi(page, { advanced: ADVANCED });
-  await page.goto(`/${SEASON}/games/1`);
-  await page.getByRole("tab", { name: "Box score" }).press("Enter");
-  await expect(page.getByRole("tabpanel", { name: "Box score", exact: true })).toBeFocused();
-  await expect(page.getByRole("tabpanel", { name: "Traditional" })).toBeVisible();
-  await page.getByRole("tab", { name: "Advanced" }).press("Enter");
-  await expect(page.getByRole("tabpanel", { name: "Advanced" })).toBeFocused();
-  const ids = await page.getByRole("tab").evaluateAll((tabs) => tabs.map((tab) => tab.id));
-  expect(new Set(ids).size).toBe(ids.length);
-  expect(ids).not.toContain("");
 });

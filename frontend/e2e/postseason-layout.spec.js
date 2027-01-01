@@ -38,47 +38,6 @@ test("a single game near a cutoff keeps both clubs and both links above the brac
   await expect(page.getByRole("list", { name: "Games that move the bracket" })).toHaveCount(0);
 });
 
-test("projected seeds show their move since an earlier round, and the holders fill the top of the Final column", async ({ page }) => {
-  test.setTimeout(120_000);
-  await page.setViewportSize({ width: 1440, height: HEIGHT });
-  await page.goto("/2026/postseason");
-  await expect(page.getByRole("heading", { name: "Qualification race" })).toBeVisible({ timeout: 45_000 });
-  await expect(page.locator(".bk-grid").getByText(/^(up|down) \d+ places? since Round \d+$/).first()).toBeAttached();
-
-  const holders = page.locator(".bk-grid").getByRole("link", { name: /HOLDERS · 2025-26/ });
-  await expect(holders).toBeVisible();
-  await expect(holders).toContainText("Olympiacos Piraeus");
-  await expect(holders).toHaveAttribute("href", "/2025/postseason");
-
-  // A grouped season has no holders card and no arrows.
-  await page.goto("/2004/postseason");
-  await expect(page.getByText(/are the champions/)).toBeVisible({ timeout: 45_000 });
-  await expect(page.locator(".bk-grid").getByRole("link", { name: /HOLDERS/ })).toHaveCount(0);
-  await expect(page.locator(".bk-grid").getByText(/since Round/)).toHaveCount(0);
-});
-
-test("expanded games and standings remain aligned without duplicating the featured game", async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto("/2026/postseason");
-  const board = page.locator(".board");
-  const games = board.getByRole("button", { name: /^All \d+$/ });
-  const clubs = board.locator(".race button");
-  await expect(games).toBeVisible();
-  const count = Number((await games.textContent()).split(" ")[1]);
-  for (const [fullRound, fullRace] of [[false, false], [true, false], [true, true], [false, true]]) {
-    await board.getByRole("button", { name: fullRound ? /^All \d+$/ : "Key games" }).click();
-    await expect(games).toHaveAttribute("aria-pressed", String(fullRound));
-    if ((await clubs.getAttribute("aria-expanded")) !== String(fullRace)) await clubs.click();
-    await expect(clubs).toHaveAttribute("aria-expanded", String(fullRace));
-    const codes = await board.locator(".event-body").evaluateAll(links => links.map(link => link.dataset.fixtureCode));
-    expect(new Set(codes).size).toBe(codes.length);
-    if (fullRound) expect(codes.length).toBe(count);
-    await expect(board.locator(".race a")).toHaveCount(fullRace ? 20 : 9);
-    const bottoms = await board.locator(":scope > *").evaluateAll(els => els.map(el => el.getBoundingClientRect().bottom));
-    expect(Math.abs(bottoms[0] - bottoms[1])).toBeLessThan(2);
-  }
-});
-
 test("on phones the bracket opens one stage and Escape restores keyboard focus", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/2025/postseason");

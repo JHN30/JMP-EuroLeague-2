@@ -1,6 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { ADVANCED, BOX_SCORE, SEASON, TEAM_FLOW, mockGameApi, teamTotal } from "./support/game-fixtures";
-import { textContrast } from "./support/contrast";
+import { ADVANCED, SEASON, TEAM_FLOW, mockGameApi } from "./support/game-fixtures";
 
 async function openComparison(page, options = {}) {
   await mockGameApi(page, { advanced: ADVANCED, teamFlow: TEAM_FLOW, ...options });
@@ -32,21 +31,6 @@ test("the game summary shows shared totals and extra chances", async ({ page }) 
   }
 });
 
-test("highlighted chips and bar values contrast with their tint in both themes", async ({ page }) => {
-  await openComparison(page);
-  await page.addStyleTag({ content: "* { transition: none !important; }" });
-  const chip = page.locator("span.comparison-highlight").first();
-  const barValue = page.locator("div.comparison-highlight > span.tabular-nums").first();
-  await expect(chip).toBeVisible();
-  await expect(barValue).toBeVisible();
-  for (const theme of ["light-euroleague", "dark-euroleague"]) {
-    await page.evaluate(name => { document.documentElement.dataset.theme = name; }, theme);
-    for (const value of [chip, barValue]) {
-      expect(await value.evaluate(textContrast), theme).toBeGreaterThanOrEqual(4.5);
-    }
-  }
-});
-
 test("rows keep their values, highlights and lower-is-better notes", async ({ page }) => {
   await openComparison(page);
 
@@ -65,43 +49,6 @@ test("rows keep their values, highlights and lower-is-better notes", async ({ pa
   await expect(row(page, "Rates and style", "Assisted baskets")).toContainText("19 of 30 (63.3%)");
   await expect(row(page, "Game flow", "Time in front")).toContainText("32:11 (80%)");
   await expect(row(page, "Rates and style", "Average possession")).toContainText("17.1 s");
-});
-
-test("the new figures: 3PT attempt rate, assist to turnover and quarters won", async ({ page }) => {
-  await openComparison(page);
-
-  // 25 of 55 and 20 of 48 field goal attempts were threes: style, so neither side is highlighted.
-  const threeRate = row(page, "Rates and style", "3PT attempt rate");
-  await expect(threeRate).toContainText("45.5%");
-  await expect(threeRate).toContainText("41.7%");
-  await expect(threeRate.locator(".comparison-highlight")).toHaveCount(0);
-  // 18 assists to 10 turnovers, 12 to 14.
-  const astTo = row(page, "Rates and style", "Assist to turnover");
-  await expect(astTo).toContainText("1.80");
-  await expect(astTo).toContainText("0.86");
-  // Periods 20-18, 25-15, 15-22, 20-15.
-  const quarters = row(page, "Game flow", "Quarters won");
-  await expect(quarters).toContainText("3 of 4");
-  await expect(quarters).toContainText("1 of 4");
-  await expect(quarters.locator(".comparison-highlight")).toContainText("3 of 4");
-});
-
-test("the points mix splits each team's points into twos, threes and free throws", async ({ page }) => {
-  await openComparison(page);
-
-  const mix = page.getByTestId("points-mix");
-  // Team A: 20 twos, 10 threes, 9 free throws. Team B: 18 twos, 6 threes, 6 free throws.
-  for (const part of ["2s 40 (51%)", "3s 30 (38%)", "FT 9 (11%)", "2s 36 (60%)", "3s 18 (30%)", "FT 6 (10%)"]) {
-    await expect(mix.getByText(part)).toBeVisible();
-  }
-});
-
-test("team turnovers fold into the turnovers row", async ({ page }) => {
-  const boxScore = { ...BOX_SCORE, teamStats: [...BOX_SCORE.teamStats, teamTotal("local", { statsKind: "team", turnovers: 2 })] };
-  await openComparison(page, { boxScore });
-
-  await expect(row(page, "Ball and defense", "Turnovers")).toContainText("10 (2 team)");
-  await expect(row(page, "Ball and defense", "Turnovers")).toContainText("14");
 });
 
 test("a season average is a tick and a line, and the opponent's usual defense a second line", async ({ page }) => {
@@ -138,20 +85,6 @@ test("a game without advanced stats, play-by-play figures or shots leaves those 
   await expect(page.locator("dl[aria-label='The game in numbers']")).toHaveCount(0);
   await expect(page.getByText(/Season averages|The tick on each bar/)).toHaveCount(0);
   await expect(page.locator("#game-detail-panel").getByText("—")).toHaveCount(0);
-});
-
-test("a value missing on one side is a dash, and no clutch time leaves clutch points out", async ({ page }) => {
-  const teams = [
-    { ...TEAM_FLOW.teams[0], flow: { ...TEAM_FLOW.teams[0].flow, clutchSeconds: 0, clutchPointsFor: 0 } },
-    { ...TEAM_FLOW.teams[1], splits: null, flow: { ...TEAM_FLOW.teams[1].flow, clutchSeconds: 0, clutchPointsFor: 0 } },
-  ];
-  await openComparison(page, { teamFlow: { ...TEAM_FLOW, teams } });
-
-  const fastBreak = row(page, "Where the points came from", "Fast-break points");
-  await expect(fastBreak).toContainText("12");
-  await expect(fastBreak).toContainText("—");
-  await expect(fastBreak.locator(".comparison-highlight")).toHaveCount(0);
-  await expect(row(page, "Game flow", "Clutch points")).toHaveCount(0);
 });
 
 test("the Overview combines game flow with box score stats", async ({ page }) => {

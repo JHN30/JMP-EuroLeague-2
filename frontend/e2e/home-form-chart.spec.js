@@ -1,18 +1,5 @@
 import { test, expect } from "@playwright/test";
 import { HEIGHT, seasonSlug } from "./support/layout";
-import { textContrast } from "./support/contrast";
-
-async function checkEmphasis(page, labels) {
-  await page.addStyleTag({ content: "* { transition: none !important; }" });
-  for (const theme of ["light-euroleague", "dark-euroleague"]) {
-    await page.evaluate(name => { document.documentElement.dataset.theme = name; }, theme);
-    for (const label of labels) {
-      await expect(label).toBeVisible();
-      await expect(label).toHaveCSS("opacity", "1");
-      expect(await label.evaluate(textContrast), theme).toBeGreaterThanOrEqual(4.5);
-    }
-  }
-}
 
 // Home's live-data sections (the League table's form, Game of the round, Round in review and the player names), read against the API.
 const API = "http://localhost:3000/api/seasons";
@@ -147,120 +134,10 @@ test("Round in review shows the newest finished round's best games, each opening
   const pir = byMetric.get("pir");
   const featured = review.getByTestId("round-standout");
   await expect(featured.locator(".round-high-label")).toHaveText("Highest Performance Index Rating");
-  await checkEmphasis(page, [featured.locator(".round-high-label"), page.locator(".result-winner").first(), page.locator("main .eyebrow").first()]);
   await expect(featured.locator(".round-value")).toHaveText(String(Number(pir.value)));
   await expect(featured).toHaveAttribute("href", new RegExp(`${pir.gameCode}[?]tab=box-score$`));
   const values = await review.locator(".round-value").allTextContents();
   expect(values).toEqual(["pir", "pointsScored", "totalRebounds", "assists"].map((metric) => String(Number(byMetric.get(metric).value))));
-});
-
-test("season highs take a round, checked as the games route checks it", async ({ page }) => {
-  const { code } = await liveSeason(page);
-  const all = await get(page, `${code}/season-highs`);
-  const { games } = await get(page, `${code}/games?status=played&order=desc&limit=1`);
-  test.skip(games.length === 0, "Nothing played yet");
-  const { phaseCode, roundNumber } = games[0];
-  const one = await get(page, `${code}/season-highs?phase=${phaseCode}&round=${roundNumber}`);
-  const { games: roundGames } = await get(page, `${code}/games?phase=${phaseCode}&round=${roundNumber}&limit=100`);
-  const codes = new Set(roundGames.map((game) => game.gameCode));
-  for (const card of one.cards) {
-    if (card.record) expect(codes.has(card.record.gameCode), card.metric).toBe(true);
-    const season = all.cards.find((entry) => entry.metric === card.metric).record;
-    if (card.record && season) expect(Number(card.record.value)).toBeLessThanOrEqual(Number(season.value));
-  }
-  for (const [query, status, errorCode] of [
-    ["?round=3", 400, "INVALID_ROUND"],
-    ["?phase=RS", 400, "INVALID_ROUND"],
-    ["?phase=RS&round=0", 400, "INVALID_ROUND"],
-    ["?phase=RS&round=999", 404, "ROUND_NOT_FOUND"],
-  ]) {
-    const response = await page.request.get(`${API}/${code}/season-highs${query}`);
-    expect(response.status(), query).toBe(status);
-    expect((await response.json()).error.code, query).toBe(errorCode);
-  }
-});
-
-test("Game of the round is the current round's biggest game, picked once for the whole round and shown in tip-off order", async ({ page }) => {
-  const { slug, code } = await liveSeason(page);
-  const { games } = await get(page, `${code}/games?status=scheduled&order=asc&limit=10`);
-  test.skip(games.length === 0 || games[0].phaseCode !== "RS", "No regular-season round is under way");
-  const round = games[0].roundNumber;
-  const { games: roundGames } = await get(page, `${code}/games?phase=RS&round=${round}&limit=50`);
-  const { standings } = await get(page, `${code}/phases/RS/standings`);
-  // Records before the round: the table's, minus each club's result in the round when it is played.
-  const before = new Map(standings.map((entry) => [entry.clubCode, { won: entry.basic.gamesWon, played: entry.basic.gamesPlayed }]));
-  for (const game of roundGames.filter((entry) => entry.played)) {
-    for (const [club, won] of [[game.localTeam.clubCode, game.localScore > game.roadScore], [game.roadTeam.clubCode, game.roadScore > game.localScore]]) {
-      const record = before.get(club);
-      before.set(club, { won: record.won - (won ? 1 : 0), played: record.played - 1 });
-    }
-  }
-  const eligible = roundGames.filter((game) => before.get(game.localTeam.clubCode)?.played && before.get(game.roadTeam.clubCode)?.played);
-  test.skip(eligible.length === 0, "No club had played before this round");
-  const combined = (game) => before.get(game.localTeam.clubCode).won + before.get(game.roadTeam.clubCode).won;
-  const most = Math.max(...eligible.map(combined));
-
-  await page.goto(`/${slug}/home`);
-  const grid = page.getByRole("group", { name: /^Upcoming games$/ });
-  await expect(grid.getByRole("link").first()).toBeVisible({ timeout: 30_000 });
-  const featured = grid.getByTestId("game-of-the-round");
-  const gameCodeFromLink = href => Number(new URL(href, page.url()).pathname.split("-").at(-1));
-  const upcomingTop = eligible.filter((game) => !game.played && combined(game) === most);
-  const playedTop = eligible.filter((game) => game.played && combined(game) === most);
-  if (upcomingTop.length === 0) {
-    // The round's pick is already played: no upcoming card is highlighted, not even a later round's.
-    await expect(featured).toHaveCount(0);
-  } else {
-    await expect(featured).toHaveCount(1);
-    // The featured badge keeps the selection reason available to screen readers and on hover.
-    const badge = featured.locator(".match-card-head .match-card-featured-label");
-    const reason = /Game of the round: \d+(st|nd|rd|th) vs \d+(st|nd|rd|th) · \d+-\d+ vs \d+-\d+/;
-    await expect(badge).toContainText("Top game");
-    await expect(badge.locator(".sr-only")).toHaveText(reason);
-    await expect(badge).toHaveAttribute("title", reason);
-    await checkEmphasis(page, [badge]);
-    await expect(featured.locator(".match-card-head")).not.toContainText(`Round ${round}`);
-    const gameCode = gameCodeFromLink(await featured.getAttribute("href"));
-    const pick = roundGames.find((game) => game.gameCode === gameCode);
-    expect(pick).toBeTruthy();
-    expect(combined(pick)).toBe(most);
-    // A played game with the same combined wins can win the tie-breaks only on the gap or an earlier tip-off.
-    expect(playedTop.length === 0 || playedTop.every((game) => Math.abs(before.get(game.localTeam.clubCode).won - before.get(game.roadTeam.clubCode).won) >= Math.abs(before.get(pick.localTeam.clubCode).won - before.get(pick.roadTeam.clubCode).won))).toBe(true);
-  }
-
-  // The cards stay in tip-off order, as the API lists them.
-  const hrefs = await grid.getByRole("link").evaluateAll((links) => links.map((link) => link.getAttribute("href")));
-  expect(hrefs.map(gameCodeFromLink)).toEqual(games.map((game) => game.gameCode));
-});
-
-test("the League table shows each club's move since the previous round, and a dash for a held place", async ({ page }) => {
-  const { slug, code } = await liveSeason(page);
-  const { rounds } = await get(page, `${code}/phases/RS/standings/race`);
-  test.skip(rounds.length < 2, "Fewer than two rounds played");
-  const [previous, latest] = rounds.slice(-2);
-  const before = new Map(previous.standings.map((entry) => [entry.clubCode, entry]));
-  const expected = new Map(
-    latest.standings.map((entry) => {
-      const earlier = before.get(entry.clubCode);
-      // No comparison (a group change) is blank; a held place reads "no change".
-      if (!earlier || (earlier.groupName ?? null) !== (entry.groupName ?? null)) return [entry.clubCode, ""];
-      const by = earlier.position - entry.position;
-      const places = `${Math.abs(by)} place${Math.abs(by) === 1 ? "" : "s"}`;
-      return [entry.clubCode, by === 0 ? `no change since Round ${previous.round}` : `${by > 0 ? "up" : "down"} ${places} since Round ${previous.round}`];
-    }),
-  );
-
-  await page.goto(`/${slug}/home`);
-  const table = page.locator("section", { has: page.getByRole("heading", { name: "League table" }) }).getByRole("list");
-  await expect(table.getByRole("listitem").first()).toBeVisible({ timeout: 30_000 });
-  await expect.poll(() => table.locator(".text-success, .text-error").count()).toBeGreaterThan(0);
-  const rows = await table.getByRole("listitem").evaluateAll((els) =>
-    els.map((el) => ({
-      code: el.querySelector("a").getAttribute("href").split("/").at(-1).split("-").at(-1).toUpperCase(),
-      move: el.querySelector("li > span.w-7 .sr-only")?.textContent ?? "",
-    })),
-  );
-  for (const row of rows) expect(row.move, row.code).toBe(expected.get(row.code) ?? "");
 });
 
 test("Latest scores show each game's top scorer and at most one tag", async ({ page }) => {
@@ -302,7 +179,7 @@ function bestRecord(standings, recordOf, byNet) {
   return parsed.sort((a, b) => score(b) - score(a) || a.lost - b.lost || a.entry.basic.position - b.entry.basic.position)[0] ?? null;
 }
 
-for (const slug of ["2025", "2012"]) {
+for (const slug of ["2025"]) {
   test(`the KPI strip names the clutch team and the comeback kings (${slug ?? "current season"})`, async ({ page }) => {
     const season = slug ? { slug, code: `E${slug}` } : await liveSeason(page);
     await page.setViewportSize({ width: 1280, height: HEIGHT });

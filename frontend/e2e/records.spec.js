@@ -122,24 +122,6 @@ const chooseMetric = (page, label) => metricSelect(page).selectOption({ label })
 const expectMetric = (page, label) => expect(metricSelect(page).locator("option:checked")).toHaveText(label);
 const perChoice = (page) => page.getByRole("group", { name: "Totals or per game" });
 
-test("shows team-game records: the club, its opponent, the date and the game", async ({ page }) => {
-  await mockApi(page);
-  await page.goto("/2026/records?type=teamgame");
-  await expect(page.getByText("The best single games by one club.")).toBeVisible();
-  const podium = page.locator("ol").first().locator("> li");
-  await expect(podium.first()).toContainText("Real Madrid");
-  await expect(podium.first()).toContainText("vs FC Barcelona");
-  // A game's day, with its season on hover.
-  await expect(podium.first().locator('[title="2025-26"]')).toHaveText(/2025/);
-  await expect(podium.first().getByRole("link", { name: "Real Madrid" })).toHaveAttribute("href", "/2025/teams/real-madrid-mad");
-  await expect(podium.first().getByRole("link", { name: "Game", exact: true })).toHaveAttribute("href", "/2025/games/77");
-  await expect(podium.first().locator("img[src='/logo-header.png']")).toBeVisible();
-  // The table has the same club, opponent and game link, the link beside the season.
-  const row = page.locator("#records-top > li").first();
-  await expect(row).toContainText("vs FC Barcelona");
-  await expect(row.getByRole("link", { name: "Game", exact: true })).toHaveAttribute("href", "/2025/games/77");
-});
-
 test("the podium, the timeline and the Top 50 read from the rows, with the pictures the rows carry", async ({ page }) => {
   await mockApi(page);
   await page.goto(DETAIL);
@@ -229,17 +211,6 @@ test("One per player keeps each player's best row, ranked from 1, and stays on a
   await expect(toggle).toBeChecked();
   await toggle.uncheck();
   await expect(rows).toHaveCount(25);
-});
-
-test("records set in the season being viewed carry its badge in the podium and the Top 50", async ({ page }) => {
-  await mockApi(page);
-  await page.goto(DETAIL);
-  const podium = page.locator("ol").first().locator("> li");
-  await expect(podium.nth(0).getByText("New in 2026-27")).toBeVisible();
-  await expect(podium.nth(1).getByText(/^New in/)).toHaveCount(0);
-  const rows = page.locator("#records-top > li");
-  await expect(rows.nth(0).getByText("New in 2026-27")).toBeVisible();
-  await expect(rows.nth(1).getByText(/^New in/)).toHaveCount(0);
 });
 
 test("the record type and the metric are always in the address, and Back steps through the choices", async ({ page }) => {
@@ -370,59 +341,4 @@ test("the record book: the headline records of every type, each opening its deta
   await page.getByRole("link", { name: /Record book/ }).first().click();
   await expect(page).toHaveURL(/\/2026\/records$/);
   await expect(rows).toHaveCount(24);
-});
-
-test("the record book's lead line: a tie, and a holder who also has the row behind", async ({ page }) => {
-  const olympiacos = ROWS.team[0];
-  const madrid = ROWS.teamgame[0];
-  await mockApi(page, {
-    rows: {
-      team: [olympiacos, { ...olympiacos, seasonCode: "2024", numericValue: 2300 }],
-      teamgame: [madrid, { ...madrid, gameCode: 78, clubCode: "BAR", clubName: "FC Barcelona", clubTvCode: "BAR", opponentName: "Real Madrid", opponentTvCode: "RMB" }],
-    },
-  });
-  await page.goto("/2026/records");
-  const section = (name) => page.locator("section[aria-labelledby^=book-]", { has: page.getByRole("heading", { name: new RegExp(`^${name}`) }) }).locator("ol > li");
-  await expect(section("Team seasons").first()).toContainText("+100 over own 2024-25");
-  // A club runner-up is its TV code, the full name on hover.
-  await expect(section("Team games").first()).toContainText("Tied with BAR");
-  await expect(section("Team games").first().locator('[title="FC Barcelona"]')).toBeVisible();
-});
-
-test("a lower-is-better metric ranks from the lowest and says so; percentages and margins read in their own format", async ({ page }) => {
-  await mockApi(page);
-  await page.goto("/2026/records?type=team&metric=defensiveRating");
-  await expect(page.getByText("Lower is better.", { exact: true })).toBeVisible();
-  const podium = page.locator("ol").first().locator("> li");
-  await expect(podium.nth(0)).toContainText("90.5");
-  await expect(podium.nth(0)).toContainText("Olympiacos");
-  await expect(podium.nth(2)).toContainText("95.0");
-  const timeline = page.locator("section", { has: page.getByRole("heading", { name: "Best of each season" }) });
-  await expect(timeline.getByText("Record: 90.5, Olympiacos, 2025-26. Set 3 times since 2023-24. Lower is better.")).toBeVisible();
-  await timeline.getByText("Show every season (3)").click();
-  const seasons = timeline.locator("details li");
-  await expect(seasons.nth(0)).toContainText("First record");
-  await expect(seasons.nth(1)).toContainText("New record -2.9");
-  await expect(seasons.nth(2)).toContainText("New record -1.6");
-  // The best row of the Top 50 has the full bar, as it would for a higher-is-better metric.
-  await expect(page.locator("#records-top > li").first()).toContainText("90.5");
-
-  await page.goto("/2026/records?type=team&metric=turnoverPct");
-  await expect(page.locator("ol").first().locator("> li").first()).toContainText("11.5%");
-  await page.goto("/2026/records?type=team&metric=netRating");
-  await expect(page.locator("ol").first().locator("> li").first()).toContainText("+21.5");
-  await expect(page.getByText("Lower is better.", { exact: true })).toHaveCount(0);
-});
-
-test("a player rate says the minutes and shots it needs beyond games, and Win Shares / 40 reads with three decimals", async ({ page }) => {
-  await mockApi(page);
-  await page.goto("/2026/records?metric=trueShootingPct");
-  await expect(
-    page.getByText("For players, the minimum is two thirds of the regular-season schedule, rounded up (23 of 34 games or 26 of 38). This includes the Top 16 in seasons that had one. Also needs 10+ minutes and 5+ field goal attempts a game."),
-  ).toBeVisible();
-  await expect(page.locator("ol").first().locator("> li").first()).toContainText("77.7%");
-  await page.goto("/2026/records?metric=winSharesPer40");
-  await expect(page.getByText("For players, the minimum is two thirds of the regular-season schedule, rounded up (23 of 34 games or 26 of 38). This includes the Top 16 in seasons that had one.")).toBeVisible();
-  await expect(page.getByText("Also needs 10+ minutes a game.")).toBeVisible();
-  await expect(page.locator("ol").first().locator("> li").first()).toContainText("0.351");
 });

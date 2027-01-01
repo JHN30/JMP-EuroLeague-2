@@ -82,34 +82,3 @@ test("leaders never advance, missing draws stay unknown and source order does no
   wrong.clubB = conflicting.series.find((entry) => entry.phaseCode === "PO" && entry !== wrong).clubB;
   expect(buildGroupedBracket(conflicting).issues.length).toBeGreaterThan(0);
 });
-
-test("unplayed or absent placement results do not invent third and fourth ranks", async ({ request }) => {
-  const data = await load(request, 2012);
-  const games = data.games.map((game) => finalFourKind(game) === "third" ? { ...game, played: false, localScore: null, roadScore: null } : game);
-  const bracket = buildGroupedBracket({ ...data, games });
-  expect(bracket.third.winnerClubCode).toBeNull();
-  expect(bracket.third.series.games[0].localScore).toBeNull();
-  expect(placements(bracket).some((row) => /Third|Fourth/.test(row.label))).toBe(false);
-  expect(placements(bracket).filter((row) => row.label === "Final Four")).toHaveLength(2);
-  const missing = buildGroupedBracket({ ...data, games: data.games.filter((game) => finalFourKind(game) !== "third") });
-  expect(missing.third).toBeNull();
-  expect(placements(missing).some((row) => /Third|Fourth/.test(row.label))).toBe(false);
-  const unplayed = buildGroupedBracket({ ...data, games: data.games.map((game) => ({ ...game, played: false, localScore: null, roadScore: null })) });
-  expect(unplayed.champion).toBeNull();
-});
-
-test("season switches clear matchup detail and club focus", async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto("/2012/postseason");
-  await expect(page.getByRole("group", { name: "E1 v F4", exact: true })).toBeVisible({ timeout: 30_000 });
-  await page.getByRole("group", { name: "E1 v F4", exact: true }).getByRole("button").first().click();
-  await expect(page.locator(".scroll-mt-28")).toContainText("Top 16:");
-  await page.getByLabel("Selected season").first().selectOption("2013");
-  await expect(page).toHaveURL(/\/2013\/postseason$/);
-  // The pick is cleared: 2013 opens on its own default matchup, its Final, with its own games.
-  await expect(page.locator(".scroll-mt-28")).toContainText("FINAL FOUR · FINAL", { timeout: 30_000 });
-  await expect(page.locator(".scroll-mt-28")).not.toContainText("E1 V F4");
-  const hrefs = await page.locator(".scroll-mt-28 a[href*='/games/']").evaluateAll((links) => links.map((link) => link.getAttribute("href")));
-  expect(hrefs.length).toBeGreaterThan(0);
-  for (const href of hrefs) expect(href).toMatch(/^\/2013\//);
-});

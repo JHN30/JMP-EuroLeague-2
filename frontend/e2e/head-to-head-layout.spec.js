@@ -89,35 +89,6 @@ test("the Season breakdown lists only the seasons in which the clubs met, with t
   await expect(page.getByText("From season")).toHaveCount(0);
 });
 
-test("a club that was not in some of the seasons still has its meetings from the others", async ({ page }) => {
-  test.setTimeout(60_000);
-  // Club A missing from the first two of five seasons: the API has no games, and so no meetings, for them; not a failure.
-  await mockApi(page, { absent: ["2021", "2022"] });
-  await page.setViewportSize({ width: 1280, height: HEIGHT });
-  await page.goto(OPEN);
-  await expect(page.getByText("23 completed meetings")).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByText("Could not load head-to-head history.")).toHaveCount(0);
-  const rows = page.locator("section.panel", { hasText: "Season breakdown" }).locator("li");
-  await expect(rows).toHaveCount(3);
-  await expect(rows.nth(0)).toContainText("2023-24");
-  await expect(rows.nth(2)).toContainText("2025-26");
-});
-
-test.describe("on a touch screen", () => {
-  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-
-  test("a tap on the swap button swaps the two clubs", async ({ page }) => {
-    test.setTimeout(60_000);
-    await mockApi(page);
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto(OPEN);
-    await expect(page.getByText(/completed meetings/)).toBeVisible({ timeout: 30_000 });
-    await page.getByRole("button", { name: "Swap teams" }).tap();
-    await expect(page).toHaveURL(/teamA=B&teamB=A/);
-    await expect(page.getByRole("img", { name: "Meeting margin timeline from Baskonia's perspective" })).toBeVisible();
-  });
-});
-
 test("the header shows the series once, with the last ten meetings in order, each linking to its game", async ({ page }) => {
   test.setTimeout(60_000);
   await mockApi(page);

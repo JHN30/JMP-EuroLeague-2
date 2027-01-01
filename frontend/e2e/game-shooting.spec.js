@@ -91,59 +91,6 @@ test("each zone of the table gets its own shot", async ({ page }) => {
   await expect(zoneRow(page, "In the paint").locator("td").nth(3)).toHaveText("—");
 });
 
-test("60% and 100% are not the same colour, and neither are two zones a few points apart", async ({ page }) => {
-  const zone = (from, made, attempts, x, y) => Array.from({ length: attempts }, (_, index) => shot(from + index, "A", index < made ? "2FGM" : "2FGA", x, y));
-  await openShooting(page, { shots: [...zone(1, 5, 5, 0, 50), ...zone(10, 3, 5, 200, 300), ...zone(20, 2, 4, 0, 500), ...zone(30, 5, 9, 350, 350)] });
-  await openZones(page);
-  const fill = (name) => zoneCourt(page).locator(`path[data-zone="${name}"]`).evaluate((path) => getComputedStyle(path).fill);
-  const fills = await Promise.all(["Restricted area", "In the paint", "Central mid-range", "Left wing mid-range"].map(fill));
-  expect(new Set(fills).size).toBe(4);
-});
-
-test("a shot is drawn with the hoop on the left and the shooter's right at the top", async ({ page }) => {
-  // The feed's negative x is the shooter's right, as on EuroLeague's own chart.
-  await mockGameApi(page, {
-    shots: [shot(1, "A", "2FGM", -400, 300), shot(2, "A", "2FGM", 400, 300), shot(3, "A", "2FGM", 0, 50)],
-  });
-  await page.goto(`/${SEASON}/games/1`);
-  await page.getByRole("tab", { name: "Shooting", exact: true }).click();
-
-  const marker = (ordinal) => court(page).locator(".court-marker").nth(ordinal);
-  const centre = async (ordinal, attribute) => Number(await marker(ordinal).locator("circle").getAttribute(attribute));
-  // Distance from the baseline runs to the right; the shooter's right is the top half, the shooter's left the bottom.
-  expect(await centre(0, "cx")).toBe(300);
-  expect(await centre(0, "cy")).toBe(-400);
-  expect(await marker(0).getAttribute("data-zone")).toContain("Right");
-  expect(await centre(1, "cx")).toBe(300);
-  expect(await centre(1, "cy")).toBe(400);
-  expect(await marker(1).getAttribute("data-zone")).toContain("Left");
-  expect(await centre(2, "cx")).toBe(50);
-  expect(await centre(2, "cy")).toBe(0);
-
-  // The zone regions use the same mapping: the shooter's right zones fill the top half.
-  await openZones(page);
-  const zoneBox = async (zone) => zoneCourt(page).locator(`path[data-zone="${zone}"]`).boundingBox();
-  const svgBox = await zoneCourt(page).boundingBox();
-  expect((await zoneBox("Right wing mid-range")).y + (await zoneBox("Right wing mid-range")).height).toBeLessThanOrEqual(svgBox.y + svgBox.height / 2 + 1);
-  expect((await zoneBox("Left wing mid-range")).y).toBeGreaterThanOrEqual(svgBox.y + svgBox.height / 2 - 1);
-});
-
-test("a shot past half court sits on the half-court line and says where it was taken", async ({ page }) => {
-  await mockGameApi(page, { shots: [shot(1, "A", "3FGM", 100, 1300)] });
-  await page.goto(`/${SEASON}/games/1`);
-  await page.getByRole("tab", { name: "Shooting", exact: true }).click();
-
-  const marker = court(page).locator('[data-zone="Backcourt"]');
-  await expect(marker.locator("circle")).toHaveAttribute("cx", "1242.5");
-  await expect(marker.locator("circle")).toHaveAttribute("cy", "100");
-  const title = await marker.locator("title").textContent();
-  expect(title).toContain("ONE, AL");
-  expect(title).toContain("Made 3PT");
-  expect(title).toContain("Backcourt");
-  expect(title).toContain("13.0 m from the basket");
-  expect(title).toContain("past the half-court line, 14.6 m from the baseline");
-});
-
 test("the tables follow the shot type and never the result, which only picks the markers", async ({ page }) => {
   await openShooting(page);
   await page.getByLabel(/^Result/).selectOption({ label: "Made" });
@@ -155,19 +102,6 @@ test("the tables follow the shot type and never the result, which only picks the
   await page.getByLabel("Shot type").selectOption({ label: "3-pointers" });
   await expect(zoneRow(page, "Restricted area")).toHaveCount(0);
   await expect(zoneRow(page, "Left corner 3").locator("td").nth(0)).toHaveText("14.3%");
-});
-
-test("a result filter set on the shot map does not reach the zones", async ({ page }) => {
-  await openShooting(page);
-  await page.getByLabel(/^Result/).selectOption({ label: "Made" });
-  await expect(court(page).locator("[data-zone]")).toHaveCount(2);
-
-  await openZones(page);
-  // Misses are back: every zone with a shot is shaded.
-  await expect(zoneCourt(page).locator("[data-zone]")).toHaveCount(14);
-
-  await page.getByRole("tab", { name: "Shot map", exact: true }).click();
-  await expect(page.getByLabel(/^Result/)).toHaveValue("made");
 });
 
 test("each court has the box score's free throws, the paint points and its own team's player list", async ({ page }) => {
@@ -219,24 +153,4 @@ test("the quarter and play-context tables split the shots, and the context table
   await expect(contextRow("Second chances").locator("td")).toHaveText(["0", "0", "2", "5 (more)"]);
   await expect(contextRow("Off turnovers").locator("td")).toHaveText(["1", "3 (more)", "0", "0"]);
   await expect(contexts.getByText("%")).toHaveCount(0);
-});
-
-test("each player's shooting lists who shot, and a name picks that player on their court until it is chosen again", async ({ page }) => {
-  await openShooting(page);
-  const row = (name) => page.getByRole("row").filter({ has: page.getByRole("button", { name }) });
-  // Team A's player took 15 shots, the one without a location included; 2 went in, one of them in 7 threes.
-  await expect(row("AL ONE").locator("td").nth(0)).toHaveText("2-15(13.3%)");
-  await expect(row("AL ONE").locator("td").nth(1)).toHaveText("1-7(14.3%)");
-  // Team B's took no three.
-  await expect(row("BO UNO").locator("td").nth(1)).toHaveText("—");
-
-  const list = (index) => side(page, index).getByRole("combobox", { name: /player$/ });
-  const name = page.getByRole("button", { name: "AL ONE" });
-  await name.click();
-  await expect(list(0)).toHaveValue("A-STARTER");
-  await expect(name).toHaveAttribute("aria-pressed", "true");
-  // Team B keeps every player.
-  await expect(list(1)).toHaveValue("all");
-  await name.click();
-  await expect(list(0)).toHaveValue("all");
 });

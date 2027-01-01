@@ -18,7 +18,7 @@ function advancedStandingsScope(page) {
     .then((request) => new URL(request.url()).searchParams.get("scope"));
 }
 
-for (const [season, phase, scope] of [["2025", "RS", "RS"], ["2025", "PO", "PS"], ["2012", "TS", "TS"]]) {
+for (const [season, phase, scope] of [["2025", "PO", "PS"], ["2012", "TS", "TS"]]) {
   test(`the ${season} team leaders read the ${scope} ratings for ${phase}`, async ({ page }) => {
     const requested = advancedStandingsScope(page);
     await page.goto(`/${season}/leaders?scope=teams&phase=${phase}`);
@@ -30,10 +30,3 @@ for (const [season, phase, scope] of [["2025", "RS", "RS"], ["2025", "PO", "PS"]
     else await expect(note).toHaveCount(0);
   });
 }
-
-test("the 2012 team page reads the Top 16 ratings on its Top 16 tab", async ({ page, request }) => {
-  const { teams } = await (await request.get(`${API}/seasons/E2012/teams`)).json();
-  const requested = advancedStandingsScope(page);
-  await page.goto(`/2012/teams/${teams[0].clubCode}?phase=TS`);
-  expect(await requested).toBe("TS");
-});

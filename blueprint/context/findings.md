@@ -13,7 +13,7 @@
 **Found:** 2026-11-19 by /audit independent (scope: current; lenses: quality, security, performance, tests)
 **Why it matters:** Each `toHaveURL` at lines 13 and 25 waits only the default 5 s for the canonical redirect. That redirect needs the page chunk and the entity's API answer first. In this review's first targeted run (4 specs, 4 workers, cold), `/2025/players/someone-else-003733` had not moved within 5000 ms and the test failed. It then passed 3 of 3 times with `--repeat-each=3`. A flaky new spec weakens the full-suite gate the spec relies on.
 **Suggested fix:** Pass `{ timeout: 30_000 }` to these redirect waits, as other cold-load waits already do (for example detail-back-links.spec.js:42).
-**Resolution:**
+**Resolution:** Still open at 0591b69. The second redirect test (former line 25) was removed, while line 13 (`an old bare-code address opens the page and moves to the readable one`) still waits with the default 5 s timeout.
 
 ### F-03 [P3] open - Box-score and game-overview fixtures keep hyphenated person keys, so the asserted player links don't lead back to the fixture player
 
@@ -21,7 +21,7 @@
 **Found:** 2026-11-19 by /audit independent (scope: current; lenses: quality, security, performance, tests)
 **Why it matters:** The fixture keys `A-STARTER`, `A-DNP` and `A-LONG` contain a hyphen, which real keys never do (`[A-Z0-9]+`). So the expected links `/players/sam-starter-a-starter` (game-box-score.spec.js:58, game-overview.spec.js:160), `/players/sid-sitter-a-dnp` (game-box-score.spec.js:59) and `...-a-long` (game-box-score-layout.spec.js:116) read back as `STARTER`, `DNP` and `LONG`. Opening any of them would show "Player not found". The assertions pass but lock in links that are broken for these fixtures. progressive-disclosure.spec.js was already moved to the hyphen-free `PLAYER1` for this reason.
 **Suggested fix:** Rename these fixture keys to hyphen-free forms (for example `ASTARTER`, `ADNP`, `ALONG`) and update the expected hrefs. Keep game-shooting specs that use the key consistent. No product change; no current requirement lost.
-**Resolution:** At 95ac90f and ea50f57 the shared fixture still uses A-STARTER and game-overview.spec.js:202 still checks the hyphenated suffix.
+**Resolution:** At 95ac90f and ea50f57 the shared fixture still uses A-STARTER and game-overview.spec.js:202 still checks the hyphenated suffix. Still open at 0591b69: support/game-fixtures.js:97 still defines A-STARTER and A-DNP and game-overview.spec.js:132 still asserts `/players/sam-starter-a-starter`.
 
 ### F-10 [P2] open - Record caching bypasses the requested season's existence check
 
@@ -71,10 +71,18 @@
 **Suggested fix:** Remove the unused functions and their private dependencies. The active views already use pbpRows, gameFlow, timeoutsTaken and Header foul totals. No current requirement would be lost.
 **Resolution:** Still open at 03818fb. Searching frontend/src for all five names returned their definitions only. At 95ac90f only eventRows and biggestLeads remain unused. Keep scoreGains, periodFouls and timeoutsLeft, which have callers in ScoreGain.jsx and LiveScoreboard.jsx. Confirmed the two unused definitions at 0deedaa and 8f926ba in events.js:119 and scoring.js:222. At ea50f57 only their definitions remain at events.js:119 and scoring.js:232.
 
-### F-42 [P3] open - The overtime test can check the selection before the rival finishes loading
+### F-43 [P3] open - Deleted specs leave stale references in comments and AGENTS.md
 
-**File:** frontend/e2e/player-shooting-games-layout.spec.js:487-490
-**Found:** 2026-12-30 by /audit (scope: current, lens: tests)
-**Why it matters:** After releasing P2, the test waits for the first empty court anywhere on the page. The player's own court already matches because he has no OT2 attempts. In a 390 px Chromium probe the first match was visible on the player's court while the rival response was still held. The test can clear OT2 before it checks the completed comparison. The actual selection survived loading in the separate probe.
-**Suggested fix:** Scope the empty-state assertion to the second court before checking OT2 and clearing it. That court only shows the empty state after the rival's shots arrive.
-**Resolution:** Rechecked during Batch 11. The shooting spec passes, but the OT2 assertion still uses the first empty court on the page after releasing P2. It can still match the player's own court before the other side has loaded.
+**File:** frontend/e2e/api-response-cache.spec.js:102, frontend/e2e/records-api.spec.js:9, and AGENTS.md:316
+**Found:** 2027-01-01 by /audit independent (scope: current; lens: quality)
+**Why it matters:** Commit 0591b69 deleted `response-cache-fill.spec.js` and `records-layout.spec.js`, but `api-response-cache.spec.js:102` still states that `response-cache-fill.spec.js` covers cold fills, `records-api.spec.js:9` still states that `records-layout.spec.js` covers the full metric catalogue, and `AGENTS.md:316` still names `records-layout.spec.js` in the example Playwright command. Maintainers following those pointers will look for or invoke deleted files.
+**Suggested fix:** Update the two spec comments to describe only the retained coverage and replace `records-layout.spec.js` in `AGENTS.md:316` with an existing layout spec.
+**Resolution:**
+
+### F-44 [P3] open - Deleting grouped-four-groups removes direct format and bracket coverage for E2008-E2011
+
+**File:** frontend/e2e/grouped-three-groups.spec.js:9 and frontend/e2e/grouped-postseason.spec.js:23
+**Found:** 2027-01-01 by /audit independent (scope: current; lens: tests)
+**Why it matters:** Deleting `grouped-four-groups.spec.js` (approved in the fix spec) leaves the `E2008`-`E2011` (`top16Bo5Playoffs`) era without a test covering its season-format registry entry, `E1 v F2` quarterfinal bracket assembly, or four-group Top 16 UI on Standings, Home, and Games (only `qualifying-note.spec.js` and `records-api.spec.js` still touch `E2010` or `E2011`). Although `buildGroupedBracket` shares its code paths with `E2004` (two qualifiers per four-team group) and `E2012` (best-of-five playoffs), a registry regression specific to `E2008`-`E2011` would not be caught directly by the browser suite.
+**Suggested fix:** Add a lightweight `E2008` `buildGroupedBracket` API check in `grouped-postseason.spec.js` or `grouped-three-groups.spec.js` if per-era registry coverage is desired; no application code change is needed.
+**Resolution:**

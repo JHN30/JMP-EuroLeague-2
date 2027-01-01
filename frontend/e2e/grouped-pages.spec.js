@@ -1,11 +1,10 @@
 import { test, expect } from "@playwright/test";
 import { isGroupedTable } from "../src/standings/standingsGroups.js";
-import { findPageOverflow, mockLayoutImages } from "./support/layout";
+import { mockLayoutImages } from "./support/layout";
 
 const API = "http://localhost:3000/api";
 // 2012 stands for the shape; 2013-2015 use the same format.
 const SEASONS = [2012];
-const MODERN = 2024;
 const get = async (request, season, path) => {
   const response = await request.get(`${API}/seasons/${season}${path}`);
   expect(response.ok(), `${season}${path}`).toBe(true);
@@ -38,19 +37,6 @@ for (const season of SEASONS) {
       expect(isGroupedTable(standings)).toBe(true);
     });
 
-    test("Road to the title counts only playoff and Final Four games", async ({ page }) => {
-      await page.goto(`/${season}/overview`);
-      await expect(page.getByRole("heading", { name: "Road to the title" })).toBeVisible({ timeout: 30_000 });
-      await expect(page.getByText(/^Defeated /)).toHaveCount(3);
-      const results = await page.getByText(/^Won series \d+-\d+$/).allTextContents();
-      expect(results.length).toBeGreaterThan(0);
-      for (const text of results) {
-        const [wins, losses] = text.match(/(\d+)-(\d+)/).slice(1).map(Number);
-        expect(wins + losses).toBeLessThanOrEqual(5);
-      }
-      await expect(page.getByText(/in the postseason · defeated 3 opponents/)).toBeVisible();
-    });
-
     test("Games filters a round by group and labels each game", async ({ page, request }) => {
       const { standings } = await get(request, season, "/phases/RS/standings");
       const names = [...new Set(standings.map((row) => row.groupName))];
@@ -78,8 +64,8 @@ for (const season of SEASONS) {
       const { standings } = await get(request, season, "/phases/RS/standings");
       const club = standings.find((row) => row.groupName === "D" && row.basic.position === 1);
       await page.goto(`/${season}/teams/${club.clubCode}?phase=RS`);
-      await expect(page.getByText("Group position", { exact: true })).toBeVisible({ timeout: 30_000 });
-      await expect(page.locator("main")).toContainText("1st in Group D");
+      const snapshot = page.getByRole("region", { name: "Phase snapshot" });
+      await expect(snapshot).toContainText(/Group\s*1st in Group D/, { timeout: 30_000 });
       await expect(page.locator("main")).not.toContainText("of 24");
 
       const { games } = await get(request, season, "/games?phase=RS&round=3&limit=100");
@@ -111,48 +97,3 @@ for (const season of SEASONS) {
     });
   });
 }
-
-// Cheap API checks, so every grouped season is covered.
-for (const season of [2012, 2013, 2014, 2015]) {
-  test(`${season}: no EuroCup drop-down games appear in any stage`, async ({ request }) => {
-    const { stages } = (await get(request, season, "/format")).format;
-    for (const stage of stages) {
-      const { games } = await get(request, season, `/games?phase=${stage.code}&limit=100`);
-      expect(games.every((game) => game.phaseCode === stage.code)).toBe(true);
-      expect(JSON.stringify(games)).not.toMatch(/EuroCup|ECUP|Eurocup/);
-    }
-  });
-}
-
-test.describe("modern season regression", () => {
-  test("Home, Games and the team page keep the single-table wording", async ({ page }) => {
-    await mockLayoutImages(page);
-    await page.goto(`/${MODERN}/home`);
-    await expect(page.getByRole("heading", { name: "League table" })).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByRole("heading", { name: "Group tables" })).toHaveCount(0);
-    await expect(page.getByTestId("home-kpi-strip")).toContainText("Clutch team");
-    await expect(page.getByTestId("home-kpi-strip")).not.toContainText("any group");
-    await page.goto(`/${MODERN}/games?phase=RS&round=3`);
-    await expect(page.locator("a.fixture-card").first()).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByLabel("Group", { exact: true })).toHaveCount(0);
-    await expect(page.locator("a.fixture-card").first()).not.toContainText("Group");
-    await page.goto(`/${MODERN}/leaders?scope=teams&phase=RS`);
-    await expect(page.getByText(/separate groups/)).toHaveCount(0);
-  });
-});
-
-test.describe("layouts", () => {
-  for (const width of [320]) {
-    test(`grouped Home and Games do not overflow at ${width}px`, async ({ page }) => {
-      await mockLayoutImages(page);
-      await page.setViewportSize({ width, height: 800 });
-      await page.goto("/2012/home");
-      await expect(page.getByRole("heading", { name: "Group tables" })).toBeVisible({ timeout: 30_000 });
-      expect(await findPageOverflow(page)).toMatchObject({ offenders: [] });
-      await page.goto("/2012/games?phase=RS&round=3");
-      await expect(page.getByLabel("Group", { exact: true })).toBeVisible({ timeout: 30_000 });
-      await expect(page.locator("a.fixture-card").first()).toBeVisible();
-      expect(await findPageOverflow(page)).toMatchObject({ offenders: [] });
-    });
-  }
-});

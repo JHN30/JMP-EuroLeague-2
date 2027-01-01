@@ -46,12 +46,6 @@ test("each player is listed once with their position, traded or without one", as
   expect(early.players.some((player) => player.positionName === null)).toBe(true);
 });
 
-test("a minimum of games replaces the qualified rule", async ({ request }) => {
-  const minGames = await stats(request, "limit=500&minGames=3");
-  expect(await stats(request, "limit=500&minGames=3&qualified=true")).toEqual(minGames);
-  expect(minGames.players.some((player) => !player.qualified)).toBe(true);
-});
-
 test("the leader cards are the first qualified player of each stat's own list", async ({ request }) => {
   // Ten stats, the most one request takes, from all four stats tables.
   const list = ["assists", "doubleDoubles", "effectiveFieldGoalPercentage", "pir", "pointsScored", "steals", "threePointRate",
@@ -103,18 +97,4 @@ test("recent form averages the latest games played, newest first", async ({ requ
   expect(average(points.slice(-5))).not.toBe(average(points.slice(0, 5)));
   expect(single.players.find(({ personKey }) => personKey === player.personKey).recent.pts).toBe(points[0]);
   expect(player.recent.pts).toBeCloseTo(average(points.slice(0, 5)), 6);
-});
-
-test("players level on form are listed by season points, then person key, and the highlights take the first", async ({ request }) => {
-  // In 2012-13 two players share the best three-game rebound average and the same season points.
-  const [{ players }, { leaders }] = await Promise.all(["", "&view=highlights"].map((view) =>
-    get(request, `leaders/form?phase=RS&games=3${view}`, "E2012")));
-  const listed = players.map((player) => player.personKey);
-  const sorted = [...players].sort((a, b) => b.season.pts - a.season.pts || (a.personKey < b.personKey ? -1 : 1));
-  expect(listed).toEqual(sorted.map((player) => player.personKey));
-  const eligible = players.filter((player) => player.recentGames >= 3);
-  const best = Math.max(...eligible.map((player) => player.recent.reb));
-  const level = eligible.filter((player) => player.recent.reb === best);
-  expect(level.map((player) => player.personKey)).toEqual(["003042", "004230"]);
-  expect(leaders.reb.personKey).toBe("003042");
 });

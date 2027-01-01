@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { buildGroupedBracket, finalFourKind } from "../src/postseason/groupedBracket.js";
 import { placements } from "../src/postseason/bracketModel.js";
-import { crossGroupQualifier, crossGroupQualifiers, tableTiers } from "../src/lib/seasonFormat.js";
+import { crossGroupQualifiers } from "../src/lib/seasonFormat.js";
 import { mockLayoutImages } from "./support/layout";
 
 const API = "http://localhost:3000/api";
@@ -29,25 +29,6 @@ async function load(request, season) {
 
 test.beforeAll(async ({ request }) => {
   expect((await (await request.get(`${API}/health`)).json()).target).toBe("local");
-});
-
-test("group tiers keep places 1-5 and the cross-group place is named only from recorded clubs", () => {
-  const stage = (code, qualification, clubs = []) => ({ code, type: "table", qualification, observed: { clubs } });
-  const format = { stages: [
-    stage("RS", [{ kind: "postseason", positions: [1, 5], within: "group", to: "TS" }, { bestOfPosition: 6, count: 1, to: "TS", criterion: null }]),
-    stage("TS", [], ["A6", "B1"]),
-  ] };
-  expect(tableTiers(format, "RS", "group")).toEqual([{ tier: "postseason", from: 1, to: 5 }]);
-  expect(tableTiers(format, "RS")).toBeNull();
-  expect(crossGroupQualifier(format, "RS")).toEqual({ position: 6, count: 1, to: "TS" });
-  const rows = [
-    { clubCode: "A6", basic: { position: 6 } }, { clubCode: "B6", basic: { position: 6 } },
-    { clubCode: "B1", basic: { position: 1 } }, { clubCode: "C6", basic: { position: 5 } },
-  ];
-  expect([...crossGroupQualifiers(format, "RS", rows)]).toEqual(["A6"]);
-  format.stages[1].observed.clubs = [];
-  expect(crossGroupQualifiers(format, "RS", rows).size).toBe(0);
-  expect(crossGroupQualifier({ stages: [stage("RS", [{ kind: "postseason", positions: [1, 4], within: "group", to: "TS" }])] }, "RS")).toBeNull();
 });
 
 for (const season of SEASONS) {

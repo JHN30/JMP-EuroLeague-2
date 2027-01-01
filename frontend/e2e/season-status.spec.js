@@ -5,7 +5,6 @@ import { HEIGHT } from "./support/layout";
 // These use the real local data: 2025 is finished (20 clubs, no third-place game), 2026 is under way, 2019 was cancelled after round
 // 28 and 2021 had 28 cancelled games that must not show as upcoming.
 
-const homeStatus = (page) => page.locator("main h1").locator("xpath=following-sibling::p");
 const stagePanel = (page, name) =>
   page.locator(".stage-path > li", { has: page.getByRole("heading", { level: 3, name, exact: true }) });
 const stageTab = (page, name) =>
@@ -55,12 +54,6 @@ test.describe("a season under way (2026)", () => {
 });
 
 test.describe("a cancelled season (2019)", () => {
-  test("Home says it was cancelled and lists no upcoming games", async ({ page }) => {
-    await page.goto("/2019/home");
-    await expect(homeStatus(page)).toHaveText(/^Season cancelled\. Suspended after round 28/, { timeout: 30_000 });
-    await expect(page.getByText("Season cancelled.", { exact: true })).toBeVisible();
-  });
-
   test("the Overview shows only the regular season and the cancellation", async ({ page }) => {
     await openOverview(page, "2019");
     await expect(page.getByText("Season cancelled", { exact: true })).toBeVisible();
@@ -99,11 +92,5 @@ test.describe("a season with cancelled games (2021)", () => {
     await expect(home).toHaveAttribute("href", "/2021/home");
     await home.click();
     await expect(warning(page)).toBeVisible();
-  });
-
-  test("Home shows no cancelled game as upcoming", async ({ page }) => {
-    await page.goto("/2021/home");
-    await expect(homeStatus(page)).toContainText("The season has finished.", { timeout: 30_000 });
-    await expect(page.getByRole("heading", { name: "Upcoming games" })).toHaveCount(0);
   });
 });

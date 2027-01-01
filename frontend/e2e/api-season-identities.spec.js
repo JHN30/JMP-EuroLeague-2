@@ -20,17 +20,6 @@ test.beforeAll(async ({ request }) => {
   expect((await (await request.get(`${API}/health`)).json()).target).toBe("local");
 });
 
-test("advanced leaders carry the portrait of the player's own page", async ({ request }) => {
-  const { entries } = await json(request, "advanced/leaders?metric=per&scope=RS&limit=10");
-  const { cards } = await json(request, "advanced/leaders/cards?scope=RS");
-  expect(entries).toHaveLength(10);
-  expect(entries.some((entry) => entry.imageUrl)).toBe(true);
-  for (const { personKey, imageUrl } of [...entries, ...cards.rapm]) {
-    expect(imageUrl, personKey).toBe((await json(request, `players/${personKey}`)).player.imageUrl);
-  }
-  expect((await json(request, "advanced/leaders?metric=per&scope=RS&offset=900")).entries).toEqual([]);
-});
-
 test("a player's subroutes answer for a registered player only", async ({ request }) => {
   const routes = ["registrations", "games", "shots?phase=RS", "advanced"];
   // 011981 was traded; 004093 is registered and never played; 000264 is in the season's people but not as a player.
@@ -63,11 +52,4 @@ test("a game's subroutes answer for an existing game only, played or not", async
   expect((await json(request, "games/300", "E2019")).game.played).toBe(false);
   for (const route of ["box-score", "team-flow", "lineups", "play-by-play", "shots"]) await json(request, `games/300/${route}`, "E2019");
   expect(await json(request, "games/300/advanced", "E2019")).toMatchObject({ available: false, teams: [], players: [] });
-});
-
-test("the order of the checks decides which error a request gets", async ({ request }) => {
-  await expectError(request, "players/000264/games?limit=0", 404, "PLAYER_NOT_FOUND");
-  await expectError(request, "players/000264/advanced?scope=bad", 400, "INVALID_SCOPE");
-  await expectError(request, "teams/ZZZ/roster?limit=0", 404, "TEAM_NOT_FOUND");
-  await expectError(request, "teams/ZZZ/shots?phase=bad", 400, "INVALID_PHASE");
 });

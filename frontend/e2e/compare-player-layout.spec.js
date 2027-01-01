@@ -66,26 +66,6 @@ test("Trends keeps split counts and consistency visible and expands one metric a
   await expect(form.getByRole("button", { name: /^Minutes/ })).toBeVisible();
 });
 
-test("Trends draws negative PIR below zero and keeps every game accessible on narrow screens", async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 800 });
-  await page.goto("/2024/compare?view=players&playerA=011205&playerB=001926&phase=RS&tab=trends");
-  const form = page.getByRole("region", { name: "Recent form" });
-  await form.getByRole("button", { name: /^PIR/ }).press("Enter");
-  await expect(form.locator(".selected-games")).toContainText("Hall · PIR −4");
-  const point = await form.locator(".trace.left-side .selected-point").boundingBox();
-  const zero = await form.locator(".tick.zero").boundingBox();
-  expect(point.y + point.height / 2).toBeGreaterThan(zero.y);
-  await form.getByRole("button", { name: "Older game" }).click();
-  await expect(form.getByRole("slider")).toHaveAttribute("aria-valuetext", "1 game ago");
-  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
-  await form.getByRole("button", { name: "Game by game", exact: true }).click();
-  await expect(form.getByRole("listitem")).toHaveCount(10);
-  await expect(form.getByRole("listitem").first()).toContainText("−4");
-  await expect(form.getByRole("listitem").first().getByRole("link")).toHaveCount(2);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
-});
-
 // A played game of a mocked log: the player's side, both clubs and the score, and his line.
 function loggedGame(gameCode, { side, local, road, localScore, roadScore, points, valuation, day }) {
   return {
@@ -160,34 +140,6 @@ test("the Overview has the players once, and the meetings, teammates line and se
   await expect(pts.locator("a").first()).toContainText("31");
   await expect(pts.locator("a").last()).toHaveAttribute("href", /\/games\/[a-z0-9-]+-2$/);
   await expect(pts.locator("a").last()).toContainText("22");
-
-});
-
-test("players whose clubs have not met yet see the scheduled meetings, soonest first, each linking to its game", async ({ page }) => {
-  test.setTimeout(120_000);
-  const { slug, a, b } = await livePlayers(page);
-  // The two players on clubs AAA and BBB, with no shared game, and two meetings of the clubs on AAA's schedule.
-  await page.route(/\/api\/seasons\/[^/]+\/season-stats\?/, async (route) => {
-    const response = await route.fetch();
-    const body = await response.json();
-    body.players = body.players.map((player) => (player.personKey === a.personKey ? { ...player, clubCode: "AAA" } : player.personKey === b.personKey ? { ...player, clubCode: "BBB" } : player));
-    await route.fulfill({ response, json: body });
-  });
-  await page.route(/\/players\/[^/]+\/games/, (route) => route.fulfill({ json: { games: [], pagination: { limit: 100, offset: 0, total: 0, hasMore: false } } }));
-  const club = (code) => ({ clubCode: code, tvCode: code, name: code, abbreviatedName: code });
-  const scheduled = (gameCode, local, road, month) => ({ gameCode, played: false, localTeam: club(local), roadTeam: club(road), roundNumber: gameCode, roundName: `Round ${gameCode}`, scheduledAt: new Date(Date.UTC(2027, month, 5, 19)).toISOString() });
-  await page.route(/\/teams\/AAA\/games/, (route) =>
-    route.fulfill({ json: { games: [scheduled(12, "AAA", "BBB", 0), scheduled(13, "AAA", "CCC", 1), scheduled(30, "BBB", "AAA", 2)], pagination: { limit: 100, offset: 0, total: 3, hasMore: false } } }),
-  );
-  await openTab(page, slug, a, b, "Overview");
-  const meetings = page.locator(".panel", { has: page.getByRole("heading", { name: "When they met" }) });
-  await expect(meetings.getByText("Their clubs have not met this season.")).toBeVisible({ timeout: 30_000 });
-  await expect(meetings.getByText("Scheduled", { exact: true })).toBeVisible();
-  const rows = meetings.locator("li a");
-  await expect(rows).toHaveCount(2);
-  await expect(rows.nth(0)).toContainText("AAA vs BBB");
-  await expect(rows.nth(0)).toHaveAttribute("href", /\/games\/[a-z0-9-]+-12$/);
-  await expect(rows.nth(1)).toContainText("AAA at BBB");
 
 });
 

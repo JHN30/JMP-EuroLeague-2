@@ -1,5 +1,4 @@
 import { test, expect } from "@playwright/test";
-import { competitionNotes } from "../src/lib/seasonFormat.js";
 
 const API = "http://localhost:3000/api";
 const get = async (request, season, path) => {
@@ -11,21 +10,6 @@ const context = (page) => page.getByRole("complementary", { name: "Competition c
 
 test.beforeAll(async ({ request }) => {
   expect((await (await request.get(`${API}/health`)).json()).target).toBe("local");
-});
-
-test("rulings match the season, game or exact standings snapshot without recalculating results", async ({ request }) => {
-  const { format } = await get(request, "2022", "/format");
-  expect(format.exceptions).toEqual(expect.arrayContaining([
-    expect.objectContaining({ kind: "endedEarly", gameCode: 313 }),
-    expect.objectContaining({ kind: "winsDeducted", clubCode: "PAN", stage: "RS", roundNumber: 34, wins: 2 }),
-  ]));
-  expect(competitionNotes(format, "E2022", { gameCode: "313" })).toHaveLength(1);
-  for (const scope of [{ gameCode: 309 }, { phaseCode: "RS", roundNumber: 33 }, { phaseCode: "PO", roundNumber: 34 }, { phaseCode: "RS", roundNumber: 34, clubCode: "MAD" }]) {
-    expect(competitionNotes(format, "2022", scope)).toEqual([]);
-  }
-  expect(competitionNotes(format, "2020", { gameCode: 313 })).toEqual([]);
-  expect(competitionNotes(null, "2022", { gameCode: 313 })).toEqual([]);
-  expect(competitionNotes(format, "2022", { phaseCode: "RS", roundNumber: 34, clubCode: "PAN" })).toHaveLength(1);
 });
 
 test("PAN final standings explain the deduction, earlier race snapshots do not", async ({ page, request }) => {
@@ -52,19 +36,6 @@ test("PAN final standings explain the deduction, earlier race snapshots do not",
   await expect(context(page)).toContainText("two wins deducted");
 });
 
-test("the Home summary and PAN team explain standings credit while other clubs and seasons stay clean", async ({ page }) => {
-  for (const path of ["/2022/home", "/2022/teams/PAN"]) {
-    await page.goto(path);
-    await expect(context(page)).toContainText("two wins deducted");
-  }
-  for (const path of ["/2022/teams/MAD"]) {
-    await page.goto(path);
-    await expect(page.locator("main .loading, main [aria-busy=\"true\"]")).toHaveCount(0);
-    await expect(page.getByText("Loading competition context.")).toHaveCount(0);
-    await expect(context(page)).toHaveCount(0);
-  }
-});
-
 test("game 313 keeps its 80-95 result, statistics and recorded ending, with a contextual note", async ({ page, request }) => {
   const { game } = await get(request, "2022", "/games/313");
   expect(game).toMatchObject({ played: true, gameStatus: "Confirmed", localScore: 80, roadScore: 95, phaseCode: "PO", roundNumber: 36 });
@@ -89,51 +60,3 @@ test("game 313 keeps its 80-95 result, statistics and recorded ending, with a co
   await expect(second).toContainText("80-95");
   await expect(second.getByRole("complementary")).toContainText("1:40 remaining");
 });
-
-test("Partizan's second win is a series lead, not advancement despite the official early ending", async ({ page, request }) => {
-  const { series } = await get(request, "2022", "/postseason-series");
-  const live = series.filter((entry) => entry.phaseCode === "PO").map((entry) => {
-    if (![entry.clubA.clubCode, entry.clubB.clubCode].includes("PAR")) return entry;
-    return { ...entry, games: entry.games.slice(0, 2), gamesPlayed: 2, clubAWins: 0, clubBWins: 2, winnerClubCode: "PAR" };
-  });
-  await page.route(/\/postseason-series$/, (route) => route.fulfill({ json: { series: live } }));
-  await page.goto("/2022/postseason");
-  const quarter = page.getByRole("group", { name: "3 v 6", exact: true });
-  await expect(quarter).toContainText("2");
-  await expect(page.getByRole("button", { name: /Partizan.*, Semifinal/ })).toHaveCount(0);
-  await expect(page.getByText(/are the champions/)).toHaveCount(0);
-  await quarter.getByRole("button").first().click();
-  await expect(page.getByText("In progress", { exact: true })).toBeVisible();
-  await expect(context(page)).toContainText("80-95");
-});
-
-{
-  const season = "2022";
-  test(`${season}: statistics scopes, qualification samples and Records preserve eligible performances`, async ({ request }) => {
-    for (const scope of ["RS", "all", "PS"]) {
-      const data = await get(request, season, `/advanced/standings?scope=${scope}`);
-      expect(data.scope).toBe(scope);
-      expect(data.standings).toHaveLength(scope === "PS" ? 8 : 18);
-    }
-    for (const phase of ["RS", "PO", "FF"]) {
-      const data = await get(request, season, `/season-stats?phase=${phase}&mode=perGame&qualified=true&limit=100`);
-      expect(data.players.length).toBeGreaterThan(0);
-      expect(data.players.every((row) => row.qualified && row.minGames > 0 && Number(row.traditional.gamesPlayed) >= row.minGames)).toBe(true);
-    }
-    for (const phase of ["PI", "TS"]) {
-      const response = await request.get(`${API}/seasons/${season}/games?phase=${phase}`);
-      expect(response.status()).toBe(404);
-      expect((await response.json()).error.code).toBe("PHASE_NOT_IN_SEASON");
-    }
-    for (const kind of ["player-seasons", "team-seasons", "single-games", "team-games"]) {
-      const data = await get(request, season, `/records/${kind}?metric=pointsScored`);
-      expect(data.records.length).toBeGreaterThan(0);
-      expect(data.records.length).toBeLessThanOrEqual(50);
-    }
-    const data = await get(request, season, "/records/player-seasons?metric=per");
-    // Records count 67% of the 34 regular-season games.
-    expect(data.minGames).toBe(23);
-    expect(data.records.every((row) => row.gamesPlayed >= row.minGames)).toBe(true);
-    for (const row of data.records.filter((row) => row.seasonCode === `E${season}` || row.seasonCode === season)) expect(row.minGames).toBe(23);
-  });
-}

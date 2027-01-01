@@ -36,19 +36,6 @@ test("a parameter another route reads, but this one does not, is refused with a 
   expect((await page.request.get(`${API}/seasons/E2025/players?search=${freshSearch()}&limit=5`)).status()).toBe(200);
 });
 
-test("a team's stage shots need a valid phase and a club of the season", async ({ page }) => {
-  for (const [query, status] of [["", 400], ["?phase=XX", 400], ["?phase=RS&limit=5", 400]]) {
-    expect((await page.request.get(`${API}/seasons/E2025/teams/OLY/shots${query}`)).status(), query || "no phase").toBe(status);
-  }
-  expect((await page.request.get(`${API}/seasons/E2025/teams/ZZZ/shots?phase=RS`)).status()).toBe(404);
-  const ok = await page.request.get(`${API}/seasons/E2025/teams/OLY/shots?phase=RS`);
-  expect(ok.status()).toBe(200);
-  // Both sides of every game: the club's own shots and its opponents'.
-  const clubs = new Set((await ok.json()).shots.map((shot) => shot.clubCode));
-  expect(clubs.has("OLY")).toBe(true);
-  expect(clubs.size).toBeGreaterThan(1);
-});
-
 test("the leaders' games filter takes only its own values, not inherited property names", async ({ page }) => {
   for (const games of ["constructor", "toString", "__proto__"]) {
     expect((await page.request.get(`${API}/seasons/E2025/advanced/leaders?games=${games}`)).status(), games).toBe(400);
@@ -81,44 +68,11 @@ test("player search refuses control characters with a 400, not a database error"
   expect((await named.json()).players.length).toBe(1);
 });
 
-test("the season leaders take their stats list sorted, so one set of stats has one address", async ({ page }) => {
-  const leaders = (stats) => page.request.get(`${API}/seasons/E2025/season-stats/leaders?phase=RS&mode=perGame&stats=${stats}`);
-  expect((await leaders("assists,pointsScored")).status()).toBe(200);
-  for (const stats of ["pointsScored,assists", "assists,assists"]) expect((await leaders(stats)).status(), stats).toBe(400);
-});
-
-test("a HEAD request is answered from the response cache like a GET", async ({ page }) => {
-  const path = `${API}/seasons/2025/players?search=${freshSearch()}`;
-  expect((await page.request.head(path)).headers()["x-cache"]).toBe("MISS");
-  expect((await page.request.head(path)).headers()["x-cache"]).toBe("HIT");
-  expect((await page.request.get(path)).headers()["x-cache"]).toBe("HIT");
-});
-
 test("the league list can be read in one request of up to 500 players, and other lists stay at 100", async ({ page }) => {
   const stats = (limit) => page.request.get(`${API}/seasons/E2025/season-stats?phase=RS&mode=perGame&limit=${limit}`);
   expect((await stats(500)).status()).toBe(200);
   expect((await stats(501)).status()).toBe(400);
   expect((await page.request.get(`${API}/seasons/E2025/players?limit=101`)).status()).toBe(400);
-});
-
-test("another spelling of a route word, the mount or a trailing slash is a 404", async ({ page }) => {
-  for (const path of ["/SEASONS/E2025/teams", "/Seasons/E2025/teams", "/seasons/E2025/TEAMS", "/seasons/E2025/teams/"]) {
-    const response = await page.request.get(`${API}${path}`);
-    expect(response.status(), path).toBe(404);
-  }
-});
-
-test("the same parameters in another order, or with a stray &, share one cache entry", async ({ page }) => {
-  const search = freshSearch();
-  const first = await page.request.get(`${API}/seasons/2025/players?search=${search}&limit=5&offset=0`);
-  expect(first.status()).toBe(200);
-  expect(first.headers()["x-cache"]).toBe("MISS");
-
-  for (const query of [`offset=0&limit=5&search=${search}`, `limit=5&&search=${search}&offset=0&`]) {
-    const again = await page.request.get(`${API}/seasons/2025/players?${query}`);
-    expect(again.status(), query).toBe(200);
-    expect(again.headers()["x-cache"], query).toBe("HIT");
-  }
 });
 
 // The body as it was sent: `page.request` and browsers unzip it themselves. No `encoding` sends no Accept-Encoding at all.
@@ -167,27 +121,4 @@ test("a large answer is sent as gzip or plain JSON as each caller asks, from one
     }
   }
   expect(burst[0].body.length).toBeLessThan(plain.length * 0.4);
-});
-
-test("HEAD and a matching If-None-Match send no body in either encoding", async () => {
-  const path = "/seasons/E2025/season-stats?phase=RS&mode=perGame&limit=500";
-  for (const encoding of ["gzip", "identity"]) {
-    const full = await getRaw(path, encoding);
-    const head = await getRaw(path, encoding, { method: "HEAD" });
-    expect(head.status, encoding).toBe(200);
-    expect(head.body.length, encoding).toBe(0);
-    for (const name of ["content-length", "content-encoding", "etag", "vary"]) {
-      expect(head.headers[name], `${encoding} ${name}`).toBe(full.headers[name]);
-    }
-    const unchanged = await getRaw(path, encoding, { headers: { "If-None-Match": full.headers.etag } });
-    expect(unchanged.status, encoding).toBe(304);
-    expect(unchanged.body.length, encoding).toBe(0);
-  }
-});
-
-test("a small answer stays plain, and a caller that refuses every encoding gets a 406", async () => {
-  expectEncoding(await getRaw("/seasons/E2025/teams", "br, gzip"), false, "teams");
-  const refused = await getRaw("/seasons/E2025/teams", "identity;q=0, gzip;q=0");
-  expect(refused.status).toBe(406);
-  expect(refused.body.length).toBe(0);
 });

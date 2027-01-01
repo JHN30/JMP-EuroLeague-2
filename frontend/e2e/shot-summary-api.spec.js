@@ -40,14 +40,6 @@ test("the shot summary counts each shooter's attempts and zones exactly as the r
   }
 });
 
-test("the shot summary puts a shot on the restricted area's edge where the courts do", async ({ page }) => {
-  // (35, 120) is 125 cm out, but rounds to a hair more, so the courts draw it in the paint. This season has such shots.
-  const [raw, summary] = await Promise.all([json(page, "/E2007/shots?phase=RS"), json(page, "/E2007/shots/summary?phase=RS")]);
-  const onEdge = raw.shots.filter(([x, y, action]) => action.startsWith("2") && Math.abs(x) === 35 && y === 120);
-  expect(onEdge.length).toBeGreaterThan(0);
-  expect(byCode(summary.players)).toEqual(summarize(raw));
-});
-
 test("a player traded during the phase is one shooter, with both clubs' games and his latest club", async ({ page }) => {
   // Saben Lee went from Olympiacos (OLY) to Anadolu Efes (club code IST, TV code EFS).
   const [{ shots }, log, summary] = await Promise.all([

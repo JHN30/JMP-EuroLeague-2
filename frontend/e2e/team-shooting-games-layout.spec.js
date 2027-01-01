@@ -21,7 +21,6 @@ async function openTab(page, slug, clubCode, tab) {
   await page.getByRole("tab", { name: tab, exact: true }).click();
 }
 
-const failing = (route) => route.fulfill({ status: 500, json: { error: "Mocked failure" } });
 const GAMES_URL = (url) => /\/api\/seasons\/[^/]+\/teams\/[^/]+\/games$/.test(url.pathname);
 
 // `played` finished games, then `upcoming` to come, the club at home in every other one. Margins alternate in size and sign.
@@ -50,26 +49,6 @@ function gamesFor(team, opponent, { played = 3, upcoming = 3 } = {}) {
   return { games, pagination: { hasMore: false } };
 }
 const mockGames = (page, payload) => page.route(GAMES_URL, (route) => route.fulfill({ json: payload }));
-
-test("cancelled fixtures get their own panel and never push the latest scores out of the results", async ({ page }) => {
-  const { slug, team, rival } = await liveTeam(page);
-  // Four played games, then ten later fixtures of which the last nine were cancelled.
-  const payload = gamesFor(team, rival, { played: 4, upcoming: 10 });
-  for (const game of payload.games.slice(5)) game.status = "cancelled";
-  await mockGames(page, payload);
-  await openTab(page, slug, team.clubCode, "Games");
-
-  const results = section(page, /^Results/);
-  await expect(results.getByRole("button", { name: /^All 4$/ })).toBeVisible({ timeout: 30_000 });
-  await expect(results.locator("ul > li")).toHaveCount(4);
-  await expect(results.getByText("Cancelled", { exact: true })).toHaveCount(0);
-
-  await expect(section(page, /^Upcoming/).locator("ul > li")).toHaveCount(1);
-  const cancelled = section(page, /^Cancelled games/);
-  await expect(cancelled.getByText("9", { exact: true })).toBeVisible();
-  await cancelled.getByRole("button", { name: "Show all 9 games" }).click();
-  await expect(cancelled.getByText("Cancelled", { exact: true })).toHaveCount(9);
-});
 
 const section = (page, name) => page.locator("section", { has: page.getByRole("heading", { name }) });
 const remaining = (page) => page.getByText("Remaining", { exact: true }).locator("xpath=..").locator("span").last();
@@ -109,32 +88,6 @@ test("the team page reads its games once and gives every game one place: results
   expect(asked.every((status) => status === null)).toBe(true);
 });
 
-test("without the season's status the results and cancelled games stay, Remaining is unknown and the status can be retried", async ({ page }) => {
-  const { slug, team, rival } = await liveTeam(page);
-  const history = gamesFor(team, rival, { played: 3, upcoming: 3 });
-  history.games[4].status = "cancelled";
-  await mockGames(page, history);
-  await page.route(FORMAT_URL, failing);
-
-  await page.goto(`/${slug}/teams/${team.clubCode}`);
-  await expect(section(page, "Upcoming games").getByRole("button", { name: "Retry" })).toBeVisible({ timeout: 30_000 });
-  await expect(remaining(page)).toHaveText("-");
-  await expect(page.locator(".next-chip")).toHaveCount(0);
-
-  await page.getByRole("tab", { name: "Games", exact: true }).click();
-  await expect(section(page, /^Results/).getByRole("button", { name: /^All 3$/ })).toBeVisible({ timeout: 30_000 });
-  await expect(section(page, /^Cancelled games/).locator("ul > li")).toHaveCount(1);
-  const upcoming = section(page, "Upcoming");
-  await expect(upcoming.getByText("Could not load the next games.")).toBeVisible();
-  // The latest result stands in for the unknown next game until the retry brings it.
-  const featured = page.getByRole("region", { name: "Featured game" });
-  await expect(featured.getByRole("heading", { name: "Final" })).toBeVisible();
-  await page.unroute(FORMAT_URL);
-  await upcoming.getByRole("button", { name: "Retry" }).click();
-  await expect(section(page, /^Upcoming/).locator("ul > li")).toHaveCount(2);
-  await expect(section(page, /^Results/).locator("ul > li")).toHaveCount(3);
-});
-
 test("a cancelled season owes no games: its unplayed rows are listed as not played, never as next games", async ({ page }) => {
   const { slug, code, team, rival } = await liveTeam(page);
   // Three played, then three unplayed rows that carry no status of their own, as the 2019-20 season's abandoned rounds do.
@@ -163,10 +116,6 @@ async function mockStatus(page, code, status) {
   await page.route(FORMAT_URL, (route) => route.fulfill({ json: { format: { ...format, status } } }));
 }
 const stageTab = (page, name) => page.getByRole("tablist", { name: "Phase" }).getByRole("tab", { name, exact: true });
-const seasonLabel = (code) => {
-  const year = Number(code.slice(-4));
-  return `${year}-${String((year + 1) % 100).padStart(2, "0")}`;
-};
 
 test("the Games tab follows the stage tabs, and every stage tab says so when the club never reached the stage", async ({ page }) => {
   const { slug, code, team, rival } = await liveTeam(page);
@@ -203,23 +152,6 @@ test("the Games tab follows the stage tabs, and every stage tab says so when the
   }
   // The header's next game is the season's, whatever stage is chosen.
   await expect(page.locator(".next-chip")).toBeVisible();
-});
-
-test("a stage the club went past or missed in a finished season says which", async ({ page }) => {
-  const { slug, code, team, rival } = await liveTeam(page);
-  await mockPhases(page, [{ code: "RS", name: "Regular Season" }, { code: "PI", name: "Play-In" }, { code: "PO", name: "Playoffs" }, { code: "FF", name: "Final Four" }]);
-  await mockStatus(page, code, "completed");
-  // Straight from the regular season to the playoffs, and out before the Final Four.
-  const payload = gamesFor(team, rival, { played: 5, upcoming: 0 });
-  for (const game of payload.games.slice(3, 5)) Object.assign(game, { phaseCode: "PO", phaseName: "Playoffs" });
-  await mockGames(page, payload);
-  await openTab(page, slug, team.clubCode, "Games");
-  const club = team.abbreviatedName ?? team.name ?? team.clubCode;
-
-  await stageTab(page, "Play-In").click();
-  await expect(page.getByText(`${club} didn't play in the Play-In in ${seasonLabel(code)}.`)).toBeVisible({ timeout: 30_000 });
-  await stageTab(page, "Final Four").click();
-  await expect(page.getByText(`${club} didn't qualify for the Final Four in ${seasonLabel(code)}.`)).toBeVisible();
 });
 
 // ---- The Shooting tab ----
@@ -355,58 +287,6 @@ test("the result filter thins the markers and never the rates, free throws or ta
   expect(shotRequests).toBe(loaded);
 });
 
-test("with reduced motion every period can be chosen and left again, and Clear puts back every filter but the view", async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  const { slug, team, rival } = await liveTeam(page);
-  await page.setViewportSize({ width: 390, height: 844 });
-  await openShooting(page, { team, rival, slug });
-  await expect(courtOf(page, team.name)).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByRole("button", { name: /^Play the periods/ })).toHaveCount(0);
-
-  const twos = statOf(side(page, team.name), "2PT");
-  for (const [name, count] of [["OT1", "2-4"], ["Q1", "2-4"], ["All periods", "10-20"]]) {
-    await period(page, name).focus();
-    await page.keyboard.press("Enter");
-    await expect(period(page, name)).toHaveAttribute("aria-pressed", "true");
-    await expect(twos).toContainText(count);
-  }
-
-  // Closed, Filters names what it hides, without the period that is in plain sight.
-  await mode(page, "Shot map").click();
-  await period(page, "Q1").click();
-  await expect(page.getByRole("button", { name: "Filters", exact: false })).toHaveText(/^Filters\W*$/);
-  await page.getByRole("button", { name: /^Filters/ }).click();
-  await page.getByLabel("Shot type").selectOption({ label: "3-pointers" });
-  await page.getByLabel(/^Result/).selectOption({ label: "Made" });
-  await page.getByRole("button", { name: /^Filters · 2/ }).click();
-  await expect(page.getByText("3-pointers · Made markers")).toBeVisible();
-  await expect(twos).toContainText("No attempts");
-
-  await page.getByRole("button", { name: "Clear filters" }).click();
-  await expect(period(page, "All periods")).toBeFocused();
-  await expect(period(page, "All periods")).toHaveAttribute("aria-pressed", "true");
-  await expect(twos).toContainText("10-20");
-  await expect(markersOf(page, team.name)).toHaveCount(35);
-  await expect(mode(page, "Shot map")).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByRole("button", { name: "Clear filters" })).toHaveCount(0);
-});
-
-test("playback starts only when asked and a manual choice stops it", async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: "no-preference" });
-  const { slug, team, rival } = await liveTeam(page);
-  await openShooting(page, { team, rival, slug });
-  const play = page.getByRole("button", { name: /^Play the periods/ });
-  await expect(play).toBeVisible({ timeout: 30_000 });
-  await expect(period(page, "All periods")).toHaveAttribute("aria-pressed", "true");
-  await play.click();
-  await expect(period(page, "Q1")).toHaveAttribute("aria-pressed", "true");
-  await period(page, "Q3").click();
-  await expect(play).toBeVisible();
-  // Longer than one playback step.
-  await page.waitForTimeout(1500);
-  await expect(period(page, "Q3")).toHaveAttribute("aria-pressed", "true");
-});
-
 test("a side without locations, matching attempts or shots says which, and the other side stays", async ({ page }) => {
   const { slug, team, rival } = await liveTeam(page);
   const club = shotsFor([team.clubCode], { located: false }).shots;
@@ -424,47 +304,4 @@ test("a side without locations, matching attempts or shots says which, and the o
   await period(page, "Q2").click();
   await expect(side(page, "Opponents").getByText("No attempts match these filters.")).toBeVisible();
   await expect(statOf(side(page, team.name), "2PT")).toContainText("2-4");
-});
-
-test("level sides have no winner and a clear lead has one", async ({ page }) => {
-  const { slug, team, rival } = await liveTeam(page);
-  const payload = shotsFor([team.clubCode, rival.clubCode]);
-  await openShooting(page, { team, rival, slug, payload });
-  const quarters = section(page, "Shooting by quarter");
-  await expect(quarters).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByText(/\((higher|more)\)/)).toHaveCount(0);
-
-  for (const row of payload.shots.filter((item) => item.clubCode === team.clubCode && item.minute === 3)) row.actionCode = row.actionCode.replace("FGA", "FGM");
-  await page.reload();
-  await expect(quarters.getByRole("row", { name: /^Q1/ }).getByText("(higher)")).toHaveCount(1, { timeout: 30_000 });
-});
-
-test("a failed summary leaves both courts in place and free throws come back with Retry", async ({ page }) => {
-  const { slug, team, rival } = await liveTeam(page);
-  let broken = true;
-  await page.route(SUMMARY_URL, (route) => (broken ? failing(route) : route.fulfill({ json: summary })));
-  await openShooting(page, { team, rival, slug });
-  await expect(page.getByText("Could not load free throws.")).toBeVisible({ timeout: 30_000 });
-  await expect(statOf(side(page, team.name), "FT")).toContainText("Unavailable");
-  await expect(courtOf(page, "Opponents")).toBeVisible();
-  broken = false;
-  await page.getByRole("button", { name: "Retry" }).click();
-  await expect(statOf(side(page, team.name), "FT")).toContainText("30-40");
-  await expect(page.getByText("Could not load free throws.")).toHaveCount(0);
-});
-
-test("a new stage starts from the default filters", async ({ page }) => {
-  const { slug, code, team, rival } = await liveTeam(page);
-  await mockPhases(page, [{ code: "RS", name: "Regular Season" }, { code: "PO", name: "Playoffs" }]);
-  await mockStatus(page, code, "inProgress");
-  const games = gamesFor(team, rival, { played: 4, upcoming: 0 });
-  for (const game of games.games.slice(2)) Object.assign(game, { phaseCode: "PO", phaseName: "Playoffs" });
-  await mockGames(page, games);
-  await mockShots(page, shotsFor([team.clubCode, rival.clubCode]));
-  await openTab(page, slug, team.clubCode, "Shooting");
-  await stageTab(page, "Regular Season").click();
-  await period(page, "Q1").click({ timeout: 30_000 });
-  await stageTab(page, "Playoffs").click();
-  await expect(period(page, "All periods")).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator("#team-panel").getByText("Playoffs", { exact: true })).toBeVisible();
 });

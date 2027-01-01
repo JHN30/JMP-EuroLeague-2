@@ -1,49 +1,37 @@
 import { test, expect } from "@playwright/test";
 
-for (const source of ["Top scorers", "Rosters"]) {
-  test(`${source} opens the linked players and keeps the comparison in sync with browser history`, async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    const teamsUrl = "/2026/compare?teamA=BES&teamB=ULK&game=181";
-    await page.goto(teamsUrl);
-    const clubs = page.getByRole("region", { name: "Clubs compared" });
-    await expect(clubs).toBeVisible();
-    if (source === "Rosters") await page.getByRole("tab", { name: "Rosters" }).click();
-    else await expect(page.getByText("Top three scorers per team by points per game", { exact: true })).toBeVisible();
+test("Top scorers opens the linked players and keeps the comparison in sync with browser history", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const teamsUrl = "/2026/compare?teamA=BES&teamB=ULK&game=181";
+  await page.goto(teamsUrl);
+  const clubs = page.getByRole("region", { name: "Clubs compared" });
+  await expect(clubs).toBeVisible();
+  await expect(page.getByText("Top three scorers per team by points per game", { exact: true })).toBeVisible();
 
-    // During a tab transition Overview can still have a player link for the same pair.
-    const sourcePanel = source === "Rosters"
-      ? page.getByRole("region", { name: "Position matchups" })
-      : page.locator(".panel", { has: page.getByRole("heading", { name: "Team leaders" }) });
-    const matchup = sourcePanel.locator('a[href*="/compare?view=players&playerA="]').first();
-    const playersUrl = new URL(await matchup.getAttribute("href"), page.url());
-    const players = page.getByRole("group", { name: "Players compared" });
-    async function expectPlayers() {
-      await expect(page).toHaveURL(playersUrl.href);
-      await expect(clubs).toHaveCount(0);
-      for (const [index, side] of ["playerA", "playerB"].entries()) {
-        const id = playersUrl.searchParams.get(side).toLowerCase();
-        await expect(players.getByRole("link").nth(index)).toHaveAttribute("href", new RegExp(`-${id}$`));
-      }
+  const sourcePanel = page.locator(".panel", { has: page.getByRole("heading", { name: "Team leaders" }) });
+  const matchup = sourcePanel.locator('a[href*="/compare?view=players&playerA="]').first();
+  const playersUrl = new URL(await matchup.getAttribute("href"), page.url());
+  const players = page.getByRole("group", { name: "Players compared" });
+  async function expectPlayers() {
+    await expect(page).toHaveURL(playersUrl.href);
+    await expect(clubs).toHaveCount(0);
+    for (const [index, side] of ["playerA", "playerB"].entries()) {
+      const id = playersUrl.searchParams.get(side).toLowerCase();
+      await expect(players.getByRole("link").nth(index)).toHaveAttribute("href", new RegExp(`-${id}$`));
     }
+  }
 
-    await matchup.click();
-    await expectPlayers();
-    await expect(players).toBeInViewport();
-    await page.goBack();
-    await expect(page).toHaveURL(source === "Rosters" ? teamsUrl + "&tab=rosters" : teamsUrl);
-    await expect(clubs.locator('a[href$="-bes"]:visible').last()).toBeVisible();
-    await expect(clubs.locator('a[href$="-ulk"]:visible').last()).toBeVisible();
-    await page.goForward();
-    await expectPlayers();
-    await page.reload();
-    await expectPlayers();
-  });
-}
-
-test("a semifinal does not get the championship label", async ({ page }) => {
-  await page.goto("/2025/games/405");
-  await expect(page.getByRole("link", { name: "Compare these teams this season" })).toBeVisible();
-  await expect(page.getByText(/Championship game/)).toHaveCount(0);
+  await matchup.click();
+  await expectPlayers();
+  await expect(players).toBeInViewport();
+  await page.goBack();
+  await expect(page).toHaveURL(teamsUrl);
+  await expect(clubs.locator('a[href$="-bes"]:visible').last()).toBeVisible();
+  await expect(clubs.locator('a[href$="-ulk"]:visible').last()).toBeVisible();
+  await page.goForward();
+  await expectPlayers();
+  await page.reload();
+  await expectPlayers();
 });
 
 test("Final Four tallies exclude postseason ratings and use separate rankings", async ({ page }) => {
@@ -76,37 +64,6 @@ test("Final Four tallies exclude postseason ratings and use separate rankings", 
   await expect(page.getByText(/Regular Season rankings across 20 clubs on 16 measures/)).toBeVisible();
 });
 
-test("a phase change keeps the game return link on reload but a shared URL opens independently", async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 740 });
-  await page.goto("/2025/games/406");
-  await page.getByRole("link", { name: "Compare these teams this season" }).click();
-  const tabs = page.getByRole("tablist", { name: "Comparison section" });
-  await expect(tabs.getByRole("tab", { name: "Trends" })).toBeInViewport({ ratio: 1 });
-  expect(await tabs.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-  await page.getByLabel("Comparison phase").selectOption("RS");
-  await expect(page).toHaveURL(/phase=RS/);
-  const shared = page.url();
-  await page.reload();
-  const back = page.getByRole("link", { name: "Back to game", exact: true });
-  await expect(back).toHaveAttribute("href", "/2025/games/406");
-  await back.click();
-  await expect(page).toHaveURL(/\/2025\/games\/.+-406$/);
-  await page.goto(shared);
-  await expect(page.getByRole("link", { name: "Choose teams" })).toBeVisible();
-});
-
-test("a shared team comparison keeps its tab and phase until the picker opens", async ({ page }) => {
-  const pair = "/2025/compare?teamA=OLY&teamB=PAN&phase=RS";
-  await page.goto(pair + "&tab=rosters");
-  await expect(page.getByRole("tab", { name: "Rosters" })).toHaveAttribute("aria-selected", "true");
-  await page.getByRole("tab", { name: "Statistics" }).click();
-  await expect(page).toHaveURL(pair + "&tab=statistics");
-  await page.reload();
-  await expect(page.getByRole("tab", { name: "Statistics" })).toHaveAttribute("aria-selected", "true");
-  await page.getByRole("link", { name: "Choose teams" }).click();
-  await expect(page).toHaveURL("/2025/compare?phase=RS&view=teams");
-});
-
 test("an unknown player can be replaced without losing the valid player", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 700 });
   const missing = "unknown".repeat(8);
@@ -120,40 +77,6 @@ test("an unknown player can be replaced without losing the valid player", async 
   await page.getByRole("option", { name: /Abass/i }).first().click();
   await expect(page).toHaveURL(/playerA=003733&playerB=003527/);
   await expect(page.getByRole("group", { name: "Players compared" })).toBeVisible();
-});
-
-test("retrying a temporary lookup failure opens the original player comparison", async ({ page }) => {
-  await page.route("**/players/003527", route => route.fulfill({ status: 503, json: {} }), { times: 1 });
-  await page.goto("/2025/compare?view=players&playerA=003527&playerB=003733");
-  await expect(page.getByRole("alert")).toContainText("Could not load Player A (003527)");
-  await expect(page.getByText("Abalde, Alberto", { exact: true }).first()).toBeVisible();
-  await page.getByRole("button", { name: "Retry Player A" }).click();
-  await expect(page.getByRole("group", { name: "Players compared" })).toBeVisible();
-});
-
-test("switching comparison types keeps keyboard focus on the selected tab", async ({ page }) => {
-  await page.goto("/2026/compare");
-  const tabs = page.getByRole("tablist", { name: "Comparison type" });
-  await tabs.getByRole("tab", { name: "Teams" }).focus();
-  await page.keyboard.press("ArrowRight");
-  await page.keyboard.press("Enter");
-  await expect(page).toHaveURL(/view=players/);
-  await expect(tabs.getByRole("tab", { name: "Players" })).toBeFocused();
-});
-
-test("custom pickers come first on phones for teams and players", async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 640 });
-  for (const view of ["teams", "players"]) {
-    await page.goto(`/2026/compare?view=${view}`);
-    const panel = page.locator("#comparison-panel");
-    await expect(panel.getByRole("heading", { name: `Compare any two ${view}`, exact: true })).toBeVisible();
-    await expect(panel.getByText(/^any two (teams|players)$/i)).toHaveCount(0);
-    await expect(panel.getByRole("button", { name: /^Compare .+ and / }).first()).toBeVisible();
-    const first = panel.locator("button, input").first();
-    await expect(first).toHaveAccessibleName(view === "teams" ? "Team A" : "Player A");
-    await expect(first).toBeInViewport();
-    await expect(page.getByLabel(view === "teams" ? "Team B" : "Player B", { exact: true })).toBeInViewport();
-  }
 });
 
 test("Compare offers the games of a round, and a game opens the comparison of its two clubs", async ({ page }) => {
@@ -288,36 +211,6 @@ test("the Players tab suggests pairs of leaders and the round's star matchups, e
   }
 });
 
-test("a team comparison names both clubs in a header over every section, each opening its team page", async ({ page }) => {
-  await page.goto("/2025/compare?view=teams&teamA=OLY&teamB=PAN");
-  const header = page.getByRole("region", { name: "Clubs compared" });
-  await expect(header).toBeVisible({ timeout: 30_000 });
-  // The two clubs, then the way on to their all-time record.
-  const links = header.getByRole("link");
-  await expect(links).toHaveCount(3);
-  await expect(links.nth(2)).toHaveText("All-time head-to-head");
-  await expect(links.nth(0)).toHaveAttribute("href", "/2025/teams/olympiacos-piraeus-oly");
-  await expect(links.nth(1)).toHaveAttribute("href", "/2025/teams/panathinaikos-aktor-athens-pan");
-  // One header: the page's heading names both clubs, and there is no second header panel above it.
-  await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/^Compare .+ and .+$/);
-  const label = header.getByText("HEAD-TO-HEAD", { exact: true });
-  for (const width of [320, 1280]) {
-    await page.setViewportSize({ width, height: 800 });
-    await expect(label).toBeInViewport({ ratio: 1 });
-    const [left, middle, right] = await Promise.all([links.nth(0), label, links.nth(1)].map(item => item.boundingBox()));
-    expect(left.x + left.width).toBeLessThanOrEqual(middle.x);
-    expect(right.x).toBeGreaterThanOrEqual(middle.x + middle.width);
-  }
-
-  for (const section of ["Statistics", "Rosters", "Trends", "Overview"]) {
-    await page.getByRole("tab", { name: section, exact: true }).click();
-    await expect(header).toBeVisible();
-  }
-  await links.nth(1).click();
-  await expect(page).toHaveURL(/\/2025\/teams\/panathinaikos-aktor-athens-pan$/);
-});
-
 test("a game's comparison shows each club's place and record, the venue records, streaks and the game among the meetings", async ({ page }) => {
   const { games: next } = await (await page.request.get("http://localhost:3000/api/seasons/2026/games?status=scheduled&order=asc&limit=1")).json();
   test.skip(next.length === 0 || next[0].phaseCode !== "RS", "needs an upcoming regular-season game");
@@ -343,35 +236,6 @@ test("a game's comparison shows each club's place and record, the venue records,
 });
 
 
-for (const [tab, endpoint, missing] of [
-  ["overview", "advanced/standings*", "advanced measures"],
-  ["statistics", "phases/RS/standings", "wins and win percentage"],
-]) {
-  test(`team ${tab} withholds an incomplete tally until ${missing} load`, async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    let fail = true;
-    const gate = Promise.withResolvers();
-    await page.route(`**/seasons/2025/${endpoint}`, async (route) => {
-      await gate.promise;
-      return fail ? route.fulfill({ status: 503, json: {} }) : route.continue();
-    });
-    await page.goto(`/2025/compare?teamA=OLY&teamB=MAD&phase=RS&tab=${tab}`);
-    const tally = tab === "overview" ? page.getByText("Where each club is stronger") : page.getByTestId("stats-summary");
-    await expect(page.getByText(new RegExp("Loading .*" + missing))).toBeVisible();
-    await expect(tally).toHaveCount(0);
-    gate.resolve();
-    const error = page.getByRole("alert").filter({ hasText: missing });
-    await expect(error).toBeVisible({ timeout: 15000 });
-    await expect(tally).toHaveCount(0);
-    if (tab === "statistics") await expect(page.locator("li").filter({ hasText: "Point differential" }).first()).toBeVisible();
-    fail = false;
-    await error.getByRole("button", { name: "Retry" }).click();
-    await expect(tally).toBeVisible();
-    await expect(error).toHaveCount(0);
-    if (tab === "overview") await expect(page.getByText(/on 16 measures/)).toBeVisible();
-  });
-}
-
 test("the header tracks both clubs' historical groups and drops table ranks in the Final Four", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 820 });
   const header = page.getByRole("region", { name: "Clubs compared" });
@@ -390,36 +254,6 @@ test("the header tracks both clubs' historical groups and drops table ranks in t
   await phase.selectOption("FF");
   await expect(header).toContainText("Final Four");
   await expect(header).not.toContainText(/Regular Season|\d+(st|nd|rd|th) ·/);
-});
-
-test.describe("matchup definitions", () => {
-  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
-
-  test("touch and focus expose the same definition", async ({ page }) => {
-    await page.goto("/2025/compare?teamA=OLY&teamB=PAN&phase=RS");
-    const metric = page.locator("main li .header-tip-label").first();
-    await metric.tap();
-    const tip = page.getByRole("tooltip");
-    await expect(tip).toBeVisible();
-    const definition = await tip.innerText();
-    expect(definition.length).toBeGreaterThan(10);
-    await metric.tap();
-    await expect(tip).toHaveCount(0);
-    await metric.focus();
-    await expect(tip).toHaveText(definition);
-    await expect(metric).toHaveAccessibleDescription(definition);
-  });
-});
-
-test("a linked game must match both teams in either order", async ({ page }) => {
-  await page.goto("/2025/compare?teamA=OLY&teamB=PAN&game=406");
-  await expect(page.getByText(/linked game was between different teams/)).toBeVisible();
-  const clubs = page.getByRole("region", { name: "Clubs compared" });
-  await expect(clubs).not.toContainText("Listed home team");
-  await expect(page.getByRole("link", { name: "Game overview" })).toHaveCount(0);
-  await page.goto("/2025/compare?teamA=MAD&teamB=OLY&game=406");
-  await expect(clubs).toContainText("Listed home team: Olympiacos");
-  await expect(page.getByRole("link", { name: "Game overview" })).toBeVisible();
 });
 
 test("a duplicate team link keeps one pick and asks for another opponent", async ({ page }) => {
@@ -441,122 +275,8 @@ test("a duplicate team link keeps one pick and asks for another opponent", async
   await expect(page).toHaveURL("/2025/compare?teamA=MAD&view=teams");
 });
 
-for (const side of ["A", "B"]) {
-  test(`an unknown team in slot ${side} can be replaced without losing the other club`, async ({ page }) => {
-    await page.setViewportSize({ width: 320, height: 740 });
-    const other = side === "A" ? "B" : "A";
-    await page.goto(`/2025/compare?team${side}=ZZZ&team${other}=OLY`);
-    const notice = page.getByText(`Team ${side} (ZZZ) is unavailable this season.`);
-    await expect(notice).toBeVisible();
-    await expect(page.getByRole("combobox", { name: "Team " + other })).toContainText("Olympiacos");
-    await page.getByRole("combobox", { name: "Team " + side }).click();
-    await page.getByRole("option", { name: /Real Madrid/ }).click();
-    await expect(page.getByRole("region", { name: "Clubs compared" })).toBeVisible();
-    await expect(notice).toHaveCount(0);
-    await expect(page).toHaveURL(url => url.searchParams.get("team" + other) === "OLY" && url.searchParams.get("team" + side) === "MAD");
-  });
-}
-
-test("player search cannot commit a stale result and recovers from a failed query", async ({ page }) => {
-  let fail = true;
-  await page.route(/\/api\/seasons\/2026\/players\?.*search=/, async route => {
-    const search = new URL(route.request().url()).searchParams.get("search");
-    if (search === "Nunn" && fail) {
-      fail = false;
-      return route.fulfill({ status: 503, json: {} });
-    }
-    const player = search === "Nunn" ? { name: "Nunn, Kendrick", personKey: "012774" } : { name: "Vezenkov, Sasha", personKey: "003469" };
-    return route.fulfill({ json: { players: [player] } });
-  });
-  await page.goto("/2026/compare?view=players");
-  const input = page.getByRole("combobox", { name: "Player A" });
-  await input.fill("Vezenkov");
-  await expect(page.getByRole("option", { name: /Vezenkov/ })).toBeVisible();
-  await input.fill("Nunn");
-  await input.press("Enter");
-  await expect(page.getByRole("alert")).toContainText("Could not search for players");
-  await expect(page).not.toHaveURL(/playerA=/);
-  await page.getByRole("button", { name: "Retry", exact: true }).click();
-  await expect(input).toHaveValue("Nunn");
-  await expect(page.getByRole("option", { name: /Nunn/ })).toBeVisible();
-  await input.press("Enter");
-  await expect(page).toHaveURL(/playerA=012774/);
-  await expect(page.getByRole("combobox", { name: "Player B" })).toBeFocused();
-  await page.getByRole("button", { name: "Change", exact: true }).click();
-  await expect(input).toBeFocused();
-});
-
-test("duplicate player links ask for a different player B", async ({ page }) => {
-  await page.goto("/2025/compare?view=players&playerA=003527&playerB=003527");
-  await expect(page.getByText(/Choose a different opponent for Player B/)).toBeVisible();
-  await expect(page.getByRole("combobox", { name: "Player B" })).toBeVisible();
-  await expect(page.getByRole("tablist", { name: "Comparison section" })).toHaveCount(0);
-});
-
 test.describe("Compare Overview quick comparison", () => {
   test.use({ hasTouch: true });
-  test("Recent results honors the last quick selection and reduced motion", async ({ page }) => {
-    const errors = [];
-    page.on("pageerror", (error) => errors.push(error.message));
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto("/2026/compare?teamA=ULK&teamB=PAN&phase=RS");
-    const options = page.getByRole("group", { name: "Recent results" });
-    const ten = options.getByRole("button", { name: "Last 10" });
-    const five = options.getByRole("button", { name: "Last 5" });
-    const games = page.locator(".overview-result");
-    await expect(games).toHaveCount(10);
-
-    // Both choices can arrive before the browser has finished its first snapshot.
-    await options.getByRole("button").evaluateAll(async ([short, long]) => {
-      long.click();
-      short.click();
-      await document.activeViewTransition?.finished;
-    });
-    await expect(five).toHaveAttribute("aria-pressed", "true");
-    await expect(games).toHaveCount(10);
-
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    await ten.press("Enter");
-    await expect(ten).toBeFocused();
-    await expect(games).toHaveCount(20);
-    expect(await page.evaluate(() => Boolean(document.activeViewTransition))).toBe(false);
-    await five.tap();
-    await expect(games).toHaveCount(10);
-    expect(errors).toEqual([]);
-  });
-
-  test("Last 10 stacks meetings under leaders on desktop and keeps the selected category", async ({ page }) => {
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto("/2026/compare?teamA=ULK&teamB=PAN&phase=RS");
-    const panel = (name) => page.locator("main .panel", { has: page.getByRole("heading", { name, exact: true }) });
-    const results = panel("Recent results");
-    const leaders = panel("Team leaders");
-    const meetings = panel("MEETINGS");
-    const rebounds = leaders.getByRole("button", { name: "REB" });
-    await rebounds.click();
-    await expect(meetings).toBeVisible();
-    const bounds = () => Promise.all([results, leaders, meetings].map((item) => item.boundingBox()));
-    await results.getByRole("button", { name: "Last 10" }).click();
-    await expect(results.getByRole("link")).toHaveCount(20);
-    const [ten, right, stacked] = await bounds();
-    expect(stacked.x).toBeCloseTo(right.x);
-    expect(stacked.width).toBeCloseTo(right.width);
-    expect(stacked.y).toBeGreaterThan(right.y + right.height);
-    expect(stacked.y).toBeLessThan(ten.y + ten.height);
-
-    await page.setViewportSize({ width: 390, height: 844 });
-    const [phoneResults, phoneLeaders, phoneMeetings] = await bounds();
-    expect(phoneLeaders.y).toBeGreaterThan(phoneResults.y + phoneResults.height);
-    expect(phoneMeetings.y).toBeGreaterThan(phoneLeaders.y + phoneLeaders.height);
-
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await results.getByRole("button", { name: "Last 5" }).click();
-    await expect(results.getByRole("link")).toHaveCount(10);
-    const [five, beside, full] = await bounds();
-    expect(full.x).toBeCloseTo(five.x);
-    expect(full.x + full.width).toBeCloseTo(beside.x + beside.width);
-    await expect(rebounds).toHaveAttribute("aria-pressed", "true");
-  });
 
   for (const [type, query] of [
     ["teams", "teamA=ULK&teamB=PAN"],

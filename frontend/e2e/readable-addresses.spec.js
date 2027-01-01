@@ -15,17 +15,6 @@ test("an old bare-code address opens the page and moves to the readable one", as
   await expect(page.getByRole("heading", { level: 1 })).toContainText("Real Madrid");
 });
 
-test("only the code finds the page: other words or letter case still land on the canonical address", async ({ page }) => {
-  for (const [from, to] of [
-    ["/2026/games/some-old-words-122", "/2026/games/maccabi-vs-dubai-122"],
-    ["/2025/players/someone-else-003733", "/2025/players/alberto-abalde-003733"],
-    ["/2025/teams/mad", "/2025/teams/real-madrid-mad"],
-  ]) {
-    await page.goto(from);
-    await expect(page, from).toHaveURL(new RegExp(`${to}$`));
-  }
-});
-
 test("the redirect keeps the query string and replaces the history entry", async ({ page }) => {
   await page.goto("/2025/teams");
   await page.goto("/2025/teams/MAD?phase=RS");

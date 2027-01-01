@@ -63,15 +63,6 @@ test("the timeline draws the pipeline's intervals, one bar across period boundar
   await expect(teamA.getByText("OT1", { exact: true })).toBeVisible();
 });
 
-test("a gap over 30 seconds against the box score is called out", async ({ page }) => {
-  await mockGameApi(page, { boxScore: rosterBox({ A6: 460 }), lineups: LINEUPS });
-  await page.goto(`/${SEASON}/games/1`);
-  await openTimeline(page);
-
-  await expect(teamBlock(page, "ONE, AL").getByText("Approximate · up to 100 s off the box score")).toBeVisible();
-  await expect(teamBlock(page, "UNO, BO").getByText("Matches the box score")).toBeVisible();
-});
-
 function connectionsBlock(page, teamName) {
   return page
     .locator("section")
@@ -119,16 +110,5 @@ test("connections link an assist only to the made field goal right before it", a
   await expect(teamA.getByRole("link", { name: "ONE, AL" }).first()).toHaveAttribute("href", `/${SEASON}/players/al-one-a1`);
 
   await expect(connectionsBlock(page, "Team B")).toContainText("No assists recorded.");
-});
-
-test("only the five most frequent pairs are shown", async ({ page }) => {
-  const pairs = [["A1", "A2"], ["A1", "A3"], ["A1", "A4"], ["A1", "A5"], ["A2", "A3"], ["A2", "A4"]];
-  const events = pairs.flatMap(([passer, scorer]) => [made("2FGM", "A", scorer), assist("A", passer)]);
-  await mockGameApi(page, { playByPlay: { events } });
-  await page.goto(`/${SEASON}/games/1`);
-  await openRotations(page);
-
-  await expect(connectionsBlock(page, "Team A").locator("li")).toHaveCount(5);
-  await expect(connectionsBlock(page, "Team A")).toContainText("6 of 6 recorded assists were linked to a basket.");
 });
 

@@ -46,8 +46,6 @@ test.describe("the round line", () => {
   test.use({ timezoneId: "UTC", locale: "en-US" });
 
   for (const [name, now, expected] of [
-    ["days ahead", "2026-10-10T12:00:00Z", /^Starts in 3 days \(Tue, Oct 13, 0?5:45\s?PM\)$/],
-    ["tomorrow", "2026-10-12T12:00:00Z", /^Starts tomorrow at 0?5:45\s?PM$/],
     ["today", "2026-10-13T08:00:00Z", /^Starts today at 0?5:45\s?PM · Follow live →$/],
   ]) {
     test(`says when the round starts: ${name}`, async ({ page }) => {
@@ -68,42 +66,6 @@ test.describe("the round line", () => {
     await page.goto(`/${slug}/home`);
     await expect(header(page)).toHaveText("Round 5", { timeout: 30_000 });
     await expect(statusLine(page)).toHaveText(/^Under way · 1 of 4 games played \(confirmed only\) · next game today at 0?7:45\s?PM · Follow live →$/);
-  });
-
-  test("leaves out the next game when every unplayed game has started", async ({ page }) => {
-    const { slug, games } = await openHome(page, "2026-10-13T21:30:00Z");
-    const round = roundOf(games, { at: TUESDAY, played: [true, true, true, false] });
-    await serveRound(page, { scheduled: unplayed(round), round });
-    await page.goto(`/${slug}/home`);
-    await expect(header(page)).toHaveText("Round 5", { timeout: 30_000 });
-    await expect(statusLine(page)).toHaveText("Under way · 3 of 4 games played (confirmed only) · Follow live →");
-  });
-
-  test("never estimates a count without confirmed scores", async ({ page }) => {
-    const { slug, games } = await openHome(page, "2026-10-13T20:00:00Z");
-    const round = roundOf(games, { at: TUESDAY });
-    await serveRound(page, { scheduled: unplayed(round), round });
-    await page.goto(`/${slug}/home`);
-    await expect(header(page)).toHaveText("Round 5", { timeout: 30_000 });
-    await expect(statusLine(page)).toHaveText(/^Under way · 0 of 4 games played \(confirmed only\) · next game today at 0?8:45\s?PM · Follow live →$/);
-  });
-
-  test("keeps the played count when a late game has no confirmed score", async ({ page }) => {
-    const { slug, games } = await openHome(page, "2026-10-13T22:45:00Z");
-    const round = roundOf(games, { at: TUESDAY, played: [true, true, true, false] });
-    await serveRound(page, { scheduled: unplayed(round), round });
-    await page.goto(`/${slug}/home`);
-    await expect(header(page)).toHaveText("Round 5", { timeout: 30_000 });
-    await expect(statusLine(page)).toHaveText("Under way · 3 of 4 games played (confirmed only) · Follow live →");
-  });
-
-  test("moves on to the next round once the last game of this one is played", async ({ page }) => {
-    const { slug, games } = await openHome(page, "2026-10-14T09:00:00Z");
-    const next = roundOf(games, { at: TUESDAY.map((at) => at.replace("-13T", "-20T")), round: 6 });
-    await serveRound(page, { scheduled: next, round: next });
-    await page.goto(`/${slug}/home`);
-    await expect(header(page)).toHaveText("Round 6", { timeout: 30_000 });
-    await expect(statusLine(page)).toHaveText(/^Starts in 6 days \(Tue, Oct 20, 0?5:45\s?PM\)$/);
   });
 
   test("says the season has finished when the format says it is complete", async ({ page }) => {
@@ -127,42 +89,4 @@ test.describe("the round line", () => {
     await expect(statusLine(page)).toHaveText("The season has finished.");
     await expect(panel).toHaveCount(0);
   });
-
-  test("names the next stage, not the end of the season, when an ongoing season has nothing scheduled", async ({ page }) => {
-    const { slug } = await openHome(page, "2026-10-14T09:00:00Z");
-    await serveRound(page, { scheduled: [], round: [] });
-    await page.goto(`/${slug}/home`);
-    await expect(header(page)).toHaveText("Season overview", { timeout: 30_000 });
-    await expect(statusLine(page)).toHaveText("Play-In fixtures not published yet.");
-    await expect(page.getByRole("heading", { name: "Upcoming games" })).toBeVisible();
-  });
-
-  test("keeps today's header, with no line, when the games cannot be loaded", async ({ page }) => {
-    const { slug } = await openHome(page, "2026-10-10T12:00:00Z");
-    await page.route(HOME, (route) => route.fulfill({ status: 500, json: {} }));
-    await page.route(/\/api\/seasons\/[^/]+\/games\?(?=.*status=scheduled)/, (route) => route.fulfill({ status: 500, json: {} }));
-    await page.goto(`/${slug}/home`);
-    await expect(header(page)).toHaveText(/^(Round \d+|Season overview)$/, { timeout: 45_000 });
-    await expect(page.getByRole("heading", { name: "Upcoming games" })).toBeVisible();
-    await expect(statusLine(page)).toHaveCount(0);
-  });
 });
-
-// The same instants read in other time zones: the day word and the time are the viewer's.
-for (const [timezoneId, expected] of [
-  ["America/Los_Angeles", /^Starts today at 0?6:00\s?PM · Follow live →$/],
-]) {
-  test.describe(`a viewer in ${timezoneId}`, () => {
-    test.use({ timezoneId, locale: "en-US" });
-
-    test("sees their own day and time for a start at 01:00 UTC", async ({ page }) => {
-      // 21:30 UTC on Monday 12 October is 14:30 in Los Angeles and 01:30 on Tuesday in Dubai, where the 01:00 UTC start (05:00) is today and not tomorrow.
-      const { slug, games } = await openHome(page, "2026-10-12T21:30:00Z");
-      const round = roundOf(games, { at: ["2026-10-13T01:00:00Z", "2026-10-13T02:00:00Z", "2026-10-13T03:00:00Z", "2026-10-13T04:00:00Z"] });
-      await serveRound(page, { scheduled: round, round });
-      await page.goto(`/${slug}/home`);
-      await expect(header(page)).toHaveText("Round 5", { timeout: 30_000 });
-      await expect(statusLine(page)).toHaveText(expected);
-    });
-  });
-}

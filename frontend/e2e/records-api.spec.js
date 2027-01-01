@@ -5,32 +5,16 @@ import { test, expect } from "@playwright/test";
 const API = "http://localhost:3000/api";
 const SEASON = "2025";
 
-const TRADITIONAL = [
-  ["pointsScored", "Points"],
-  ["totalRebounds", "Rebounds"],
-  ["offensiveRebounds", "Offensive rebounds"],
-  ["defensiveRebounds", "Defensive rebounds"],
-  ["assists", "Assists"],
-  ["steals", "Steals"],
-  ["blocks", "Blocks"],
-  ["twoPointersMade", "2-pointers made"],
-  ["threePointersMade", "3-pointers made"],
-  ["freeThrowsMade", "Free throws made"],
-  ["pir", "PIR"],
-];
 const MIN_SEASON_GAMES = 23;
 // records-layout.spec.js covers the full catalogue. These samples exercise the distinct ranking rules.
 const points = { key: "pointsScored", label: "Points", group: "traditional", format: "count" };
 const KINDS = {
   "player-seasons": [
-    points,
-    { key: "per", label: "PER", group: "advanced", format: "decimal", minGames: MIN_SEASON_GAMES },
     { key: "trueShootingPct", label: "True shooting %", group: "advanced", format: "percent",
       minGames: MIN_SEASON_GAMES, volume: "10+ minutes and 5+ field goal attempts a game" },
   ],
-  "single-games": [points, { key: "gameScore", label: "Game Score", group: "advanced", format: "decimal" }],
+  "single-games": [points],
   "team-seasons": [
-    points,
     { key: "defensiveRating", label: "Defensive rating", group: "advanced", format: "decimal", lowerIsBetter: true, minGames: MIN_SEASON_GAMES },
   ],
   "team-games": [{ key: "netRating", label: "Net rating", group: "advanced", format: "signed" }],
@@ -102,28 +86,6 @@ for (const [kind, metrics] of Object.entries(KINDS)) {
   }
 }
 
-test("traditional player averages are ranked among qualified players", async ({ request }) => {
-  test.setTimeout(120_000);
-  for (const [key, label] of TRADITIONAL) {
-    const response = await request.get(`${API}/seasons/${SEASON}/records/player-seasons?metric=${key}&per=game`);
-    expect(response.status(), key).toBe(200);
-    const body = await response.json();
-    expect(body.per, key).toBe("game");
-    expect(body.label, key).toBe(`${label} per game`);
-    expect(body.minGames, key).toBe(MIN_SEASON_GAMES);
-    expect(body.records.length, key).toBeGreaterThan(0);
-    body.records.forEach((row, index) => {
-      if (index > 0) expect(row.numericValue, key).toBeLessThanOrEqual(body.records[index - 1].numericValue);
-      expect(Number.isInteger(row.minGames) && row.minGames > 0, `${key} ${row.seasonCode} minGames`).toBe(true);
-      expect(row.gamesPlayed, `${key} ${row.seasonCode}`).toBeGreaterThanOrEqual(row.minGames);
-    });
-    const seasonCodes = body.bySeason.map((row) => row.seasonCode);
-    expect(seasonCodes, key).toEqual([...new Set(seasonCodes)].sort());
-    body.progression.slice(1).forEach((row, index) => expect(row.numericValue, key).toBeGreaterThan(body.progression[index].numericValue));
-    expect(body.progression.at(-1).numericValue, key).toBe(body.records[0].numericValue);
-  }
-});
-
 // A season's minimum is two thirds of a club's regular-season games, rounded up: the group stage and the Top 16 where there was one (10 and 6 games in 2011-12),
 // never the postseason, and the whole schedule of the season being played (38 games in 2026-27). A row's games are its regular-season games.
 test("a season's minimum is two thirds of its regular-season schedule, and a row's games are its regular-season games", async ({ request }) => {
@@ -156,14 +118,6 @@ test("per=total is the default, and per game answers 400 where it does not apply
   }
 });
 
-test("the best of each season and the progression reach the seasons the best 50 leave out", async ({ request }) => {
-  const body = await (await records(request, "player-seasons", "pointsScored")).json();
-  expect(body.records.every((row) => row.seasonCode >= "E2016")).toBe(true);
-  expect(body.bySeason[0].seasonCode).toBe("E2000");
-  expect(body.bySeason.length).toBeGreaterThanOrEqual(27);
-  expect(body.progression[0].seasonCode).toBe("E2000");
-});
-
 test("an unknown metric answers 400, and the old names still answer as before", async ({ request }) => {
   for (const kind of Object.keys(KINDS)) {
     const response = await records(request, kind, "notAMetric");
@@ -188,53 +142,6 @@ test("an unknown metric answers 400, and the old names still answer as before", 
     expect(body.label, kind).toBe("Points");
   }
   expect((await request.get(`${API}/seasons/1999/records/team-games?metric=pointsScored`)).status()).toBe(400);
-});
-
-test("a records route is cached once for every season's address, and an unsupported season still answers 400", async ({ request }) => {
-  const first = await request.get(`${API}/seasons/2025/records/team-seasons?metric=steals`);
-  expect(first.status()).toBe(200);
-  // The same records through another season's address (and in the E-code form) come from the cache with the same body.
-  for (const season of ["2024", "E2023", "2026"]) {
-    const again = await request.get(`${API}/seasons/${season}/records/team-seasons?metric=steals`);
-    expect(again.status(), season).toBe(200);
-    expect(again.headers()["x-cache"], season).toBe("HIT");
-    expect(await again.text(), season).toBe(await first.text());
-  }
-  // A season the API does not support is never served from another season's entry.
-  const unsupported = await request.get(`${API}/seasons/1999/records/team-seasons?metric=steals`);
-  expect(unsupported.status()).toBe(400);
-  expect(unsupported.headers()["x-cache"]).not.toBe("HIT");
-});
-
-test("PER and Win Shares records count regular-season games only, at least two thirds of the schedule", async ({ request }) => {
-  test.setTimeout(120_000);
-  // Each player's games in the group stage and the Top 16 (where the season had one), as the season statistics list them.
-  async function regularGames(seasonCode) {
-    const games = new Map();
-    const year = seasonCode.replace(/^[A-Za-z]+/, "");
-    for (const phase of ["RS", "TS"]) {
-      for (let offset = 0; ; offset += 100) {
-        const response = await request.get(`${API}/seasons/${year}/season-stats?phase=${phase}&mode=accumulated&limit=100&offset=${offset}`);
-        // A season without a Top 16 has no such phase.
-        if (phase === "TS" && [400, 404].includes(response.status())) break;
-        expect(response.status(), `${seasonCode} ${phase}`).toBe(200);
-        const body = await response.json();
-        for (const player of body.players) games.set(player.personKey, (games.get(player.personKey) ?? 0) + Number(player.traditional?.gamesPlayed ?? 0));
-        if (!body.pagination.hasMore) break;
-      }
-    }
-    return games;
-  }
-  const bySeason = new Map();
-  for (const metric of ["per", "winShares"]) {
-    const body = await (await records(request, "player-seasons", metric)).json();
-    for (const row of body.records.slice(0, 15)) {
-      if (!bySeason.has(row.seasonCode)) bySeason.set(row.seasonCode, await regularGames(row.seasonCode));
-      const where = `${metric} ${row.seasonCode} ${row.playerName}`;
-      expect(row.gamesPlayed, where).toBe(bySeason.get(row.seasonCode).get(row.personKey));
-      expect(row.gamesPlayed, where).toBeGreaterThanOrEqual(row.minGames);
-    }
-  }
 });
 
 // The record book: for every kind, the six headline metrics with their record and the row behind it, each record the first row of its

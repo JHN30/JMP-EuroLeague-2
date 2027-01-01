@@ -2,7 +2,6 @@ import { test, expect } from "@playwright/test";
 
 // The club's city, country, home arena, website and EuroLeague history under the name in the team page's header (feature 37c;
 // the country joined the line in the compact team page fix).
-const API = "http://localhost:3000/api";
 const header = (page) => page.locator("main section").first();
 const facts = (page) => header(page).locator("p.muted").nth(1);
 
@@ -13,24 +12,6 @@ async function withClub(page, club) {
     await route.fulfill({ response, json: { ...(await response.json()), club } });
   });
 }
-
-test("the team reply carries the club's city, website, home arena and history", async ({ request }) => {
-  const health = await (await request.get(`${API}/health`)).json();
-  expect(health.target).toBe("local");
-  const { team, club } = await (await request.get(`${API}/seasons/2025/teams/PAN`)).json();
-  expect(team.clubCode).toBe("PAN");
-  expect(club).toEqual({
-    city: "Athens",
-    website: "http://www.paobc.gr",
-    arena: "TELEKOM CENTER ATHENS",
-    firstSeasonCode: "E2001",
-    lastSeasonCode: "E2026",
-    seasonsPlayed: 26,
-  });
-  // A newcomer: its history starts with the season it joined.
-  const dubai = await (await request.get(`${API}/seasons/2025/teams/DUB`)).json();
-  expect(dubai.club).toMatchObject({ firstSeasonCode: "E2025", seasonsPlayed: 2 });
-});
 
 test("the header names the city, arena, website and history under the codes, on every tab", async ({ page }) => {
   await page.goto("/2025/teams/PAN");

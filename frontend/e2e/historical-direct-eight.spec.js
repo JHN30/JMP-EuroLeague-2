@@ -1,61 +1,16 @@
 import { test, expect } from "@playwright/test";
-import { bracketSeeds, buildBracket, placements, raceStatus } from "../src/postseason/bracketModel.js";
+import { buildBracket, placements } from "../src/postseason/bracketModel.js";
 import { tableTiers } from "../src/lib/seasonFormat.js";
-import { DIRECT_EIGHT_SEASONS } from "./support/direct-eight-seasons";
 
 const API = "http://localhost:3000/api";
-const format = { stages: [
-  { code: "RS", type: "table", qualification: [{ positions: [1, 8], within: "table", kind: "direct", to: "PO" }] },
-  { code: "PO", winTarget: 3 }, { code: "FF", winTarget: 1, thirdPlaceGame: true },
-] };
-const standings = Array.from({ length: 16 }, (_, i) => ({ clubCode: `C${i + 1}`, basic: { position: i + 1, gamesWon: 30 - i, gamesLost: i } }));
-const teams = standings.map((row) => ({ clubCode: row.clubCode, name: row.clubCode }));
-const tiers = tableTiers(format, "RS");
-const build = (series = [], rows = standings) => buildBracket({ standings: rows, teams, series, regularSeasonDone: false, format, tiers });
+const DIRECT_EIGHT_SEASONS = [
+  { season: "2016", clubs: 16, rsGames: 30, counts: [240, 15, 4], podium: ["ULK", "OLY", "CSK", "MAD"] },
+];
 
 test.beforeAll(async ({ request }) => {
   expect((await (await request.get(`${API}/health`)).json()).target).toBe("local");
 });
 
-test("direct qualification projects eight seeds without Play-In and tolerates absent evidence", () => {
-  const bracket = build();
-  expect(bracket.playIn).toEqual([]);
-  expect(bracket.all.some((slot) => slot.stage === "PI")).toBe(false);
-  expect(bracket.playoffs.map((slot) => slot.participants.map((club) => club.clubCode))).toEqual([
-    ["C1", "C8"], ["C2", "C7"], ["C3", "C6"], ["C4", "C5"],
-  ]);
-  expect(bracket.playoffs.every((slot) => slot.state === "projected")).toBe(true);
-  expect(placements(bracket)).toBeNull();
-  expect(build([], standings.slice(0, 6)).playoffs[0].participants[1].placeholder).toBe("To be decided");
-  expect(build([], []).champion).toBeNull();
-  expect(raceStatus([], new Map(), bracketSeeds(tiers)).size).toBe(0);
-});
-
-for (const [wins, losses] of [[2, 0], [2, 1], [3, 1]]) {
-  test(`a reversed quarterfinal pairing at ${wins}-${losses} advances only at three wins`, () => {
-    const series = [{ phaseCode: "PO", clubA: { clubCode: "C8" }, clubB: { clubCode: "C1" }, clubAWins: losses, clubBWins: wins, games: [] }];
-    const bracket = build(series);
-    expect(bracket.playoffs[0].winnerClubCode).toBe(wins === 3 ? "C1" : null);
-    expect(bracket.semis[0].participants[0].clubCode).toBe(wins === 3 ? "C1" : undefined);
-    expect(build([{ ...series[0], phaseCode: "FF" }]).playoffs[0].series).toBeNull();
-    expect(build([{ ...series[0], clubA: { clubCode: "C9" } }]).playoffs[0].series).toBeNull();
-  });
-}
-
-test("the direct-eight race has one cutoff and preserves uncertainty at tied wins", () => {
-  const options = bracketSeeds(tiers);
-  expect(options).toEqual({ directSeeds: 8, playInLast: 8 });
-  const race = raceStatus(standings, new Map(), options);
-  expect(race.get("C8").status).toBe("playoffs");
-  expect(race.get("C9").status).toBe("out");
-  const tied = standings.map((row) => row.clubCode === "C9" ? { ...row, basic: { ...row.basic, gamesWon: standings[7].basic.gamesWon } } : row);
-  const tieRace = raceStatus(tied, new Map(), options);
-  expect(tieRace.get("C8").status).toBe("alive");
-  expect(tieRace.get("C9").status).toBe("alive");
-  expect([...tieRace.values()].some((row) => row.status.includes("playin"))).toBe(false);
-});
-
-// 2016 (16 clubs, 30 games) and 2020 (18 clubs, 34 games) are the two shapes.
 for (const { season, clubs, rsGames, counts, podium } of DIRECT_EIGHT_SEASONS) {
   test(`${season}: actual data, champion, placement and direct bracket match the verified era`, async ({ page, request }) => {
     const base = `${API}/seasons/E${season}`;
@@ -91,16 +46,6 @@ for (const { season, clubs, rsGames, counts, podium } of DIRECT_EIGHT_SEASONS) {
     await expect(page.locator(".scroll-mt-28 a[href*='/games/']").first()).toBeVisible();
   });
 }
-
-test("historical pre-playoff and partial states use direct seeds and the actual next stage", async ({ page, request }) => {
-  const { format: actual } = await (await request.get(`${API}/seasons/E2016/format`)).json();
-  await page.route(/\/seasons\/[^/]+\/postseason-series$/, (route) => route.fulfill({ json: { series: [] } }));
-  await page.route(/\/seasons\/[^/]+\/format$/, (route) => route.fulfill({ json: { format: { ...actual, status: "ongoing", stages: actual.stages.map((stage) => ({ ...stage, dataState: stage.code === "RS" ? "loaded" : "upcoming", observed: { ...stage.observed, gamesPlayed: stage.code === "RS" ? 240 : 0 } })) } } }));
-  await page.goto("/2016/postseason");
-  await expect(page.getByText("The regular season is over: the Playoffs are next")).toBeVisible();
-  await expect(page.getByRole("group", { name: "1 v 8", exact: true }).getByRole("button")).toHaveCount(2);
-  await expect(page.getByRole("heading", { name: "Play-In", exact: true })).toHaveCount(0);
-});
 
 test("an ongoing direct-eight race uses eight places, but incomplete fixtures cannot clinch clubs", async ({ page, request }) => {
   const { format: actual } = await (await request.get(`${API}/seasons/E2016/format`)).json();

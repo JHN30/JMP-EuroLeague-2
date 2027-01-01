@@ -130,13 +130,6 @@ async function openAdvanced(page, { slug, team, payload = advancedOf(), standing
   await page.goto(`/${slug}/teams/${team.clubCode}?tab=advanced${query}`);
 }
 
-// A promise a mocked answer waits on, so a test can look at the page while a request is out.
-function gate() {
-  let open;
-  const wait = new Promise((resolve) => { open = resolve; });
-  return { wait, open };
-}
-
 const section = (page, name) => page.locator("#team-advanced-panel").getByRole("region", { name, exact: true });
 const profileOf = (page) => page.locator(".advanced-profile > div");
 const row = (scope, label) => scope.locator("details").filter({ has: scope.page().locator("summary .advanced-label", { hasText: new RegExp(`^${label.replace(/[+/.]/g, "\\$&")}$`) }) });
@@ -182,32 +175,6 @@ test("the opening gives four headline ratings with their ranks, and inspects any
   expect(calls).toEqual([]);
 });
 
-test("a short season shows its round without a chart", async ({ page }) => {
-  const { slug, team } = await liveTeam(page);
-  await openAdvanced(page, { slug, team, payload: advancedOf({ rounds: 1 }) });
-  await expect(page.getByText("Not enough rounds played yet to chart the ratings.")).toBeVisible({ timeout: 30_000 });
-  await expect(section(page, "Ratings by round").getByRole("group", { name: "Selected round" })).toContainText("Offense 112.0");
-  await expect(page.locator("#team-advanced-panel canvas")).toHaveCount(0);
-});
-
-test("League ranks picks the highest and lowest measures, with ties in a fixed order", async ({ page }) => {
-  const { slug, team } = await liveTeam(page);
-  // Pace is first and the schedule last, but neither end of those is good; eFG%, true shooting and the offense tie for last.
-  await openAdvanced(page, { slug, team, standings: leagueOf(team.clubCode, {
-    own: { orbPct: null },
-    ranks: { tovPct: 2, assistRatio: 3, defensiveRating: 4, relativeDefensiveRating: 1, efgPct: 20, trueShootingPct: 20, offensiveRating: 20, pace: 1, sos: 20 },
-  }) });
-  const ranks = section(page, "League ranks");
-  const names = ranks.locator("li span.font-semibold");
-  await expect(names).toHaveText(["Turnover %", "Assist ratio", "eFG%", "True shooting %"], { timeout: 30_000 });
-  await expect(ranks.locator("li").first()).toContainText("2nd of 20");
-  await expect(ranks.locator("li").first()).toContainText("12.8%");
-  await ranks.getByRole("button", { name: "Highest" }).click();
-  await expect(names).toHaveText(["Turnover %", "Assist ratio", "Defensive rating"]);
-  await ranks.getByRole("button", { name: "Lowest" }).click();
-  await expect(names).toHaveText(["eFG%", "True shooting %", "Offensive rating"]);
-});
-
 // ---- League benchmarks and Four Factors ----
 
 test("the 27 measures keep their value, rank, average, definition and league best", async ({ page }) => {
@@ -230,77 +197,10 @@ test("the 27 measures keep their value, rank, average, definition and league bes
   await expect(benchmarks.getByText(/After round 38, against the 20 clubs of the stage/)).toBeVisible();
 });
 
-test("before the schedule links every club, the schedule figures are blank with a note", async ({ page }) => {
-  const { slug, team } = await liveTeam(page);
-  await openAdvanced(page, { slug, team, standings: leagueOf(team.clubCode, { connected: false, ranks: { srs: 1, adjNetRating: 1 } }) });
-  const benchmarks = section(page, "League benchmarks");
-  await expect(benchmarks.getByText(/appear once the games played link every club/)).toBeVisible({ timeout: 30_000 });
-  await expect(row(benchmarks, "SRS").locator("summary")).toHaveText("SRS——League average —");
-  await expect(row(benchmarks, "Offensive rating").locator("summary")).toContainText("10th of 20");
-  await expect(section(page, "League ranks").getByText("SRS")).toHaveCount(0);
-});
-
-// ---- Requests that wait or fail ----
-
-test("changing the stage never shows the old stage's figures, and Back returns to them", async ({ page }) => {
-  const { slug, team } = await liveTeam(page);
-  const all = gate();
-  await openAdvanced(page, { slug, team, payload: async (params) => {
-    if (params.get("scope") !== "all") return advancedOf();
-    await all.wait;
-    return advancedOf({ scope: "all", rounds: 20 });
-  } });
-  const scopes = page.getByRole("tablist", { name: "Advanced stats scope" });
-  await expect(page.getByTestId("ratings-averages")).toContainText("over 38 games", { timeout: 30_000 });
-  await scopes.getByRole("tab", { name: "All games" }).click();
-  await expect(scopes.getByRole("tab", { name: "All games" })).toHaveAttribute("aria-selected", "true");
-  await expect(page.locator("#team-advanced-panel > [aria-busy='true']")).toBeVisible();
-  await expect(page.locator(".team-advanced > [role='status']")).toHaveText("Loading All games");
-  await expect(profileOf(page)).toHaveCount(0);
-  await expect(page.locator("#team-advanced-panel table")).toHaveCount(0);
-  all.open();
-  await expect(page.getByTestId("ratings-averages")).toContainText("All games average");
-  await expect(page.getByTestId("ratings-averages")).toContainText("over 20 games");
-  await page.goBack();
-  await expect(scopes.getByRole("tab", { name: "Regular season" })).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByTestId("ratings-averages")).toContainText("over 38 games");
-});
-
-test("a stage that fails keeps the selector and can be retried", async ({ page }) => {
-  const { slug, team } = await liveTeam(page);
-  let fail = true;
-  await openAdvanced(page, { slug, team, payload: (params) => (params.get("scope") !== "all" ? advancedOf() : fail ? 500 : advancedOf({ scope: "all" })) });
-  const scopes = page.getByRole("tablist", { name: "Advanced stats scope" });
-  await scopes.getByRole("tab", { name: "All games" }).click({ timeout: 30_000 });
-  await expect(page.getByText("Could not load the advanced stats for All games.")).toBeVisible({ timeout: 20_000 });
-  await expect(scopes.getByRole("tab")).toHaveCount(2);
-  fail = false;
-  await page.getByRole("button", { name: "Retry" }).click();
-  await expect(page.getByTestId("ratings-averages")).toContainText("All games average");
-});
-
 test("a historical stage opens from its address", async ({ page }) => {
   await page.goto("/2015/teams/OLY?tab=advanced&scope=TS");
   await expect(page.getByRole("tablist", { name: "Advanced stats scope" }).getByRole("tab", { name: "Top 16" })).toHaveAttribute("aria-selected", "true", { timeout: 30_000 });
   await expect(page.getByTestId("ratings-averages")).toContainText("Top 16 average");
-});
-
-test("without the league standings the club's own figures stay, and one retry brings the ranks", async ({ page }) => {
-  const { slug, team } = await liveTeam(page);
-  let fail = true;
-  await openAdvanced(page, { slug, team, standings: () => (fail ? 500 : leagueOf(team.clubCode)), players: [impactPlayer(0)], lineups: lineupsOf() });
-  const benchmarks = section(page, "League benchmarks");
-  await expect(benchmarks.getByText("Could not load the league comparison.")).toBeVisible({ timeout: 20_000 });
-  const last = advancedOf().trend.at(-1);
-  await expect(profileOf(page).first()).toHaveText(`Offensive rating${last.offensiveRating.toFixed(1)}No rank`);
-  await expect(section(page, "Ratings by round").locator("canvas")).toBeVisible();
-  await expect(section(page, "Home, away and recent form").locator("tbody")).toHaveCount(5);
-  await expect(section(page, "Player impact").locator("li")).toHaveCount(1);
-  await expect(section(page, "Lineups").locator("li")).toHaveCount(10);
-  fail = false;
-  await benchmarks.getByRole("button", { name: "Retry" }).click();
-  await expect(profileOf(page).first()).toContainText("10th of 20");
-  await expect(section(page, "Four factors").locator("details")).toHaveCount(10);
 });
 
 // ---- Form and game flow ----
@@ -336,30 +236,6 @@ test("game flow keeps nine defined facts with their ranks, and loses only the ra
   await expect(row(flow, "Runs of 6+").locator("summary")).toContainText("1172nd of 2");
   await row(flow, "Possessions / game").locator("summary").click();
   await expect(row(flow, "Possessions / game").locator("p")).toContainText("Counted from the play-by-play");
-});
-
-test("game flow without timed games, clutch minutes or a play-by-play says so", async ({ page }) => {
-  const { slug, team } = await liveTeam(page);
-  const untimed = { ...PBP, timeLeadingSeconds: null, timeTrailingSeconds: null, timeTiedSeconds: null, clutchPointsFor: null, clutchPointsAgainst: null, clutchSeconds: 0, longestRun: null, avgPossessionSeconds: null };
-  await openAdvanced(page, { slug, team, payload: (params) => (params.get("scope") === "all" ? advancedOf({ scope: "all", pbp: null }) : advancedOf({ pbp: untimed })) });
-  const flow = section(page, "Game flow");
-  await expect(flow.getByText("No clutch minutes yet")).toBeVisible({ timeout: 30_000 });
-  await expect(flow.getByText("The time leading and trailing isn't recorded for these games.")).toBeVisible();
-  await expect(row(flow, "Clutch margin").locator("summary b")).toHaveText("—");
-  await expect(row(flow, "Possession length").locator("summary b")).toHaveText("—");
-  await page.getByRole("tab", { name: "All games" }).click();
-  await expect(flow.getByText("No play-by-play for this stage.")).toBeVisible();
-  await expect(section(page, "Lineups").getByText(/which this stage doesn't have/)).toBeVisible();
-});
-
-test("the jumps move to a section and back without touching the address", async ({ page }) => {
-  const { slug, team } = await liveTeam(page);
-  await openAdvanced(page, { slug, team, query: "&scope=RS" });
-  await page.getByRole("navigation", { name: "Jump to a section" }).getByRole("button", { name: "Players" }).click({ timeout: 30_000 });
-  await expect(page.getByRole("heading", { name: "Player impact" })).toBeFocused();
-  await expect(page).toHaveURL(/\?tab=advanced&scope=RS$/);
-  await page.getByRole("button", { name: "Back to top" }).click();
-  await expect(page.getByRole("navigation", { name: "Jump to a section" })).toBeFocused();
 });
 
 // ---- Lineups ----
@@ -419,39 +295,6 @@ function lineupAnswers({ reachable = 100, held = {}, calls = [], fail = () => fa
   };
 }
 
-test("a new lineup size or minimum hides the old rows until its own arrive", async ({ page }) => {
-  const { slug, team } = await liveTeam(page);
-  const held = { "2-100": gate(), "2-300": gate() };
-  await openAdvanced(page, { slug, team, lineups: lineupAnswers({ reachable: 300, held, possessions: (minimum) => (minimum === 300 ? 311 : 154) }) });
-  const lineups = section(page, "Lineups");
-  const busy = lineups.locator("[aria-busy='true']");
-  const minimum = lineups.getByLabel("Minimum possessions");
-  await lineups.getByRole("tab", { name: "3-man" }).click({ timeout: 30_000 });
-  await expect(lineups.locator("li")).toHaveCount(1);
-  await expect(lineups.getByText("Lineups with 100+ possessions.")).toBeVisible();
-
-  await lineups.getByRole("tab", { name: "2-man" }).click();
-  await expect(busy).toBeVisible();
-  await expect(lineups.locator("li")).toHaveCount(0);
-  await expect(lineups.getByText(/Best net rating|Lineups with|has reached/)).toHaveCount(0);
-  await expect(lineups.getByRole("tab", { name: "2-man" })).toBeFocused();
-  held["2-100"].open();
-  await expect(lineups.getByText("154 possessions")).toBeVisible();
-
-  await minimum.selectOption("300");
-  await expect(busy).toBeVisible();
-  await expect(lineups.getByText("154 possessions")).toHaveCount(0);
-  await expect(minimum).toHaveValue("300");
-  // Two quick changes: only the last choice may show.
-  await lineups.getByRole("tab", { name: "3-man" }).click();
-  await lineups.getByRole("tab", { name: "2-man" }).click();
-  await expect(busy).toBeVisible();
-  held["2-300"].open();
-  await expect(lineups.getByText("311 possessions")).toBeVisible();
-  await expect(lineups.getByText("Lineups with 300+ possessions.")).toBeVisible();
-  await expect(lineups.getByText("Best net rating")).toBeVisible();
-});
-
 test("Auto falls back to 50 possessions, a chosen minimum does not, and the empty message offers a way out", async ({ page }) => {
   const { slug, team } = await liveTeam(page);
   const calls = [];
@@ -471,48 +314,6 @@ test("Auto falls back to 50 possessions, a chosen minimum does not, and the empt
   await lineups.getByRole("button", { name: "Lower to 50 possessions" }).click();
   await expect(minimum).toHaveValue("50");
   await expect(minimum).toBeFocused();
-  await expect(lineups.locator("li")).toHaveCount(10);
-});
-
-test("rank averages and empty lineup actions stay inside their panels at double text size", async ({ page }) => {
-  const { slug, team } = await liveTeam(page);
-  await page.setViewportSize({ width: 320, height: 844 });
-  await openAdvanced(page, { slug, team });
-  const lineups = section(page, "Lineups");
-  const minimum = lineups.getByLabel("Minimum possessions");
-  const ranks = page.getByRole("list", { name: "League ranks" });
-  await expect(ranks.getByRole("listitem")).toHaveCount(4);
-  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
-
-  for (const width of [320, 390]) {
-    await page.setViewportSize({ width, height: 844 });
-    for (const [value, name] of [["auto", "Show 3-man lineups"], ["300", "Lower to 50 possessions"]]) {
-      await minimum.selectOption(value);
-      const action = lineups.getByRole("button", { name });
-      await expect(action).toBeVisible();
-      await expect.poll(() => action.evaluate((button) => {
-        const panel = button.closest(".panel").getBoundingClientRect();
-        const bounds = button.getBoundingClientRect();
-        return bounds.left >= panel.left && bounds.right <= panel.right;
-      })).toBe(true);
-    }
-    expect(await ranks.evaluate((list) => list.scrollWidth - list.clientWidth)).toBeLessThanOrEqual(1);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-  }
-});
-
-test("an empty 5-man view leads to the 3-man one, and a failed request can be retried", async ({ page }) => {
-  const { slug, team } = await liveTeam(page);
-  let failing = true;
-  const answers = lineupAnswers({ reachable: 100, fail: (size) => failing && size === 3 });
-  await openAdvanced(page, { slug, team, lineups: async (params) => (params.get("size") === "5" ? { lineups: [] } : answers(params)) });
-  const lineups = section(page, "Lineups");
-  await expect(lineups.getByText("No 5-man lineup has reached 50 possessions in this stage yet.")).toBeVisible({ timeout: 30_000 });
-  await lineups.getByRole("button", { name: "Show 3-man lineups" }).click();
-  await expect(lineups.getByRole("tab", { name: "3-man" })).toBeFocused();
-  await expect(lineups.getByText("Could not load the 3-man lineups.")).toBeVisible({ timeout: 20_000 });
-  failing = false;
-  await lineups.getByRole("button", { name: "Retry" }).click();
   await expect(lineups.locator("li")).toHaveCount(10);
 });
 

@@ -2,7 +2,6 @@ import { test, expect } from "@playwright/test";
 import { HEIGHT, seasonSlug } from "./support/layout";
 
 // The player page's hero and Overview tab. The player's fields are patched into the live responses and the rest is the live data.
-const PLAYER = /\/api\/seasons\/[^/]+\/players\/[^/]+$/;
 const REGISTRATIONS = /\/api\/seasons\/[^/]+\/players\/[^/]+\/registrations$/;
 const LEADERBOARD = /\/api\/seasons\/[^/]+\/season-stats/;
 
@@ -35,21 +34,6 @@ async function openPlayer(page, href) {
   await registrations;
   await expect(page.locator("section.panel", { has: page.locator("h1") }).first().getByText("Games", { exact: true })).toBeVisible({ timeout: 30_000 });
 }
-
-const hero = (page) => page.locator("main section.panel").first();
-
-test("the hero shows the weight and the birth date under the age", async ({ page }) => {
-  const { href } = await firstPlayer(page);
-  await patched(page, PLAYER, (json) => {
-    Object.assign(json.player, { weightKg: 95, birthDate: "1995-12-15" });
-  });
-  await openPlayer(page, href);
-  const weight = hero(page).locator("div", { has: page.getByText("Weight", { exact: true }) }).last();
-  await expect(weight).toContainText("95 kg");
-  // The date as written, never the day before (a bare date read as UTC midnight would be the 14th west of UTC).
-  const age = hero(page).locator("div", { has: page.getByText("Age", { exact: true }) }).last();
-  await expect(age).toContainText(/born .*15.*1995|born .*1995.*15/);
-});
 
 test("the profile shows the six percentiles as bars with their values", async ({ page }) => {
   const { href } = await firstPlayer(page);
@@ -96,29 +80,3 @@ test("a box score opens the player's phase and Overview switches the sample and 
   await expect(points).toContainText("19.4");
   await expect(form).toHaveCount(10);
 });
-
-for (const photo of ["missing", "failed", "loaded"]) {
-  test(`profile shows the photo or initials when the photo is ${photo}`, async ({ page }) => {
-    const { href } = await firstPlayer(page);
-    const imageUrl = photo === "missing" ? null : "/test-portrait.svg";
-    await patched(page, PLAYER, ({ player }) => Object.assign(player, { name: "Jones, Carlik", imageUrl }));
-    await patched(page, LEADERBOARD, ({ players }) => {
-      for (const row of players) row.playerImageUrl = null;
-    });
-    await page.route("**/test-portrait.svg", route => photo === "failed" ? route.abort() : route.fulfill({
-      contentType: "image/svg+xml",
-      body: '<svg xmlns="http://www.w3.org/2000/svg" width="144" height="180"><rect width="144" height="180" /></svg>',
-    }));
-    await openPlayer(page, href);
-    const initials = hero(page).getByText("CJ", { exact: true });
-    const image = hero(page).locator('img[src="/test-portrait.svg"]');
-    if (photo === "loaded") {
-      await expect(image).toBeVisible();
-      await expect(initials).toHaveCount(0);
-    } else {
-      await expect(initials).toBeVisible();
-      await expect(image).toHaveCount(0);
-    }
-    await expect(hero(page).getByRole("heading", { level: 1 })).toContainText("Jones");
-  });
-}

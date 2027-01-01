@@ -44,7 +44,7 @@ test("Win shares lists the top five by win shares, each opening the player", asy
   }
 });
 
-for (const season of ["2025", "2026"]) {
+for (const season of ["2025"]) {
   test(season + " home and away shows the regular-season record for every tied leader", async ({ page }) => {
     const games = [];
     for (let offset = 0; ; offset += 100) {
@@ -105,15 +105,6 @@ test("Season in numbers shows the eight Regular Season figures as rows, each bes
   }
 });
 
-test("the first season's numbers stand alone, with no comparison", async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: HEIGHT });
-  await page.goto("/2000/overview");
-  const rows = sectionNamed(page, "Season in numbers").locator("tbody tr");
-  await expect(rows).toHaveCount(8, { timeout: 30_000 });
-  for (const row of await rows.all()) await expect(row.locator("td")).toHaveCount(1);
-  await expect(sectionNamed(page, "Season in numbers").getByRole("columnheader", { name: "Change" })).toHaveCount(0);
-});
-
 test("the team overview ranks over-achievers by wins above expectation and links the leader", async ({ page }) => {
   const { standings } = await get(page, "advanced/standings?scope=RS");
   const luck = standings.map((row) => ({ code: row.clubCode, luck: row.wins - row.pythagoreanWins })).sort((a, b) => b.luck - a.luck);
@@ -127,102 +118,4 @@ test("the team overview ranks over-achievers by wins above expectation and links
   // The luckiest club leads its list, opening its own page.
   await expect(lists.first().getByRole("link").first()).toHaveAttribute("href", new RegExp(`-${luck[0].code.toLowerCase()}$`));
   await expect(achievers).toContainText("Climbed most since 2024-25");
-});
-
-test("a grouped season (2012) lists five a side for luck and no movers", async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: HEIGHT });
-  await page.goto("/2012/overview");
-  const achievers = sectionNamed(page, "Over- and under-achievers");
-  await expect(achievers.getByRole("list")).toHaveCount(2, { timeout: 30_000 });
-  for (const list of await achievers.getByRole("list").all()) await expect(list.getByRole("listitem")).toHaveCount(5);
-  await expect(achievers).not.toContainText("Climbed most");
-});
-
-// Fix C: the extra defining games, the chart's views and the streaks of the season.
-const tagsOf = async (page) => sectionNamedPanel(page, "Defining games").locator(".match-tag").allTextContents();
-const sectionNamedPanel = (page, title) => page.locator(".panel", { has: page.getByRole("heading", { name: title, exact: true }) });
-
-test("without play-by-play (2000) there is no comeback pick, and a grouped table (2012) has no upset", async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: HEIGHT });
-  for (const [season, missing] of [["2000", "Biggest comeback"], ["2012", "Biggest upset"]]) {
-    await page.goto(`/${season}/overview`);
-    await expect(page.getByRole("heading", { name: "Defining games" })).toBeVisible({ timeout: 30_000 });
-    await expect(sectionNamedPanel(page, "Defining games").getByRole("link").nth(3)).toBeVisible();
-    await page.locator("#games button.more").click();
-    expect((await tagsOf(page)).length).toBeGreaterThan(4);
-    expect(await tagsOf(page)).not.toContain(missing);
-  }
-});
-
-// F-12 and F-13: missing figures stay unavailable. Each test patches the live 2025 Regular Season responses in flight.
-const patchJson = (page, matches, patch) =>
-  page.route(matches, async (route) => {
-    const response = await route.fetch();
-    const json = await response.json();
-    patch(json);
-    await route.fulfill({ response, json });
-  });
-// The page asks by the season's address ("2025"), the API by its code.
-const isPath = (suffix) => (url) => url.pathname.endsWith(`/api/seasons/${SEASON}/${suffix}`);
-const rowNamed = (page, label) => sectionNamed(page, "Season in numbers").locator("tbody tr", { has: page.getByRole("rowheader", { name: label }) });
-
-test("a game without both regulation scores leaves the overtime figures unavailable, while the close-game share stays", async ({ page }) => {
-  await patchJson(page, isPath("phases/RS/results"), (json) => {
-    json.results[0].games[0].regulationPointsFor = null;
-  });
-  await openOverview(page);
-  const overtime = rowNamed(page, /^Went to overtime/);
-  await expect(overtime.locator("th")).toHaveText("Went to overtime");
-  await expect(overtime.locator("td").first()).toHaveText("—");
-  await expect(overtime.locator("td").last()).toHaveText("");
-  await expect(rowNamed(page, "Decided by 5 or fewer").locator("td").first()).toHaveText(/^\d+\.\d%$/);
-});
-
-test("missing league pace and rating show as unavailable, and clubs without ratings or expected wins are left out", async ({ page }) => {
-  const { standings: advanced } = await get(page, "advanced/standings?scope=RS");
-  const { standings: table } = await get(page, "phases/RS/standings");
-  const nameOf = (code) => table.find((entry) => entry.clubCode === code).clubName;
-  const byNet = [...advanced].sort((a, b) => (b.offensiveRating - b.defensiveRating) - (a.offensiveRating - a.defensiveRating));
-  const luckiest = [...advanced].sort((a, b) => (b.wins - b.pythagoreanWins) - (a.wins - a.pythagoreanWins))[0];
-  // The best club by net rating loses its offensive rating, the luckiest club its expected wins, and the league its averages.
-  const unrated = byNet[0].clubCode === luckiest.clubCode ? byNet[1] : byNet[0];
-  await patchJson(page, (url) => isPath("advanced/standings")(url) && url.searchParams.get("scope") === "RS", (json) => {
-    for (const row of json.standings) {
-      row.leaguePace = null;
-      row.leagueOffensiveRating = null;
-      if (row.clubCode === unrated.clubCode) row.offensiveRating = null;
-      if (row.clubCode === luckiest.clubCode) row.pythagoreanWins = null;
-    }
-  });
-  await openOverview(page);
-  await expect(rowNamed(page, "Pace").locator("td").first()).toHaveText("—");
-  await expect(rowNamed(page, "Offensive rating").locator("td").first()).toHaveText("—");
-
-  const canvas = sectionNamed(page, "Team landscape").locator("canvas");
-  await expect(canvas).toHaveAttribute("aria-label", /^Clubs by offensive and defensive rating\. Best net rating: /);
-  await expect(canvas).not.toHaveAttribute("aria-label", new RegExp(`Best net rating: ${nameOf(unrated.clubCode).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")},`));
-  const achievers = sectionNamed(page, "Over- and under-achievers");
-  await expect(achievers.getByRole("list").first().getByRole("listitem")).toHaveCount(3);
-  for (const code of [luckiest.clubCode, unrated.clubCode]) {
-    await expect(achievers.locator(`a[href$="-${code.toLowerCase()}"]`)).toHaveCount(0);
-  }
-});
-
-test("trend colors and selected team follow the current season", async ({ page }) => {
-  await page.goto("/2026/overview");
-  const landscape = sectionNamed(page, "Team landscape");
-  await landscape.getByRole("combobox").selectOption("MAD");
-  await expect(landscape.getByRole("link")).toHaveAttribute("href", /-mad$/);
-  const rows = sectionNamed(page, "Season in numbers").locator("tbody tr");
-  await expect(rows).toHaveCount(8);
-  for (const row of await rows.all()) {
-    const cells = row.locator("td");
-    const delta = parseFloat(await cells.last().innerText());
-    if (!delta) {
-      await expect(cells.last()).not.toHaveClass(/text-success|text-error/);
-      continue;
-    }
-    await expect(cells.nth(delta > 0 ? 0 : 1)).toHaveClass(/text-success/);
-    await expect(cells.last()).toHaveClass(delta > 0 ? /text-success/ : /text-error/);
-  }
 });

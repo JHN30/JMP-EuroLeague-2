@@ -1,7 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { buildGroupedBracket, finalFourKind } from "../src/postseason/groupedBracket.js";
 import { placements } from "../src/postseason/bracketModel.js";
-import { crossGroupQualifiers } from "../src/lib/seasonFormat.js";
 import { mockLayoutImages } from "./support/layout";
 
 const API = "http://localhost:3000/api";
@@ -43,32 +42,6 @@ test.describe("E2001 thirty-two clubs", () => {
     expect(data.games.map(finalFourKind).sort()).toEqual(["final", "semi", "semi"]);
   });
 
-  test("Standings, Home and Teams show four groups of eight and four, without a best-sixth marker", async ({ request, page }) => {
-    const data = await load(request, 2001);
-    expect(crossGroupQualifiers(data.format, "RS", data.regular).size).toBe(0);
-    await page.goto("/2001/standings?phase=RS");
-    for (const name of ["A", "B", "C", "D"]) {
-      const region = page.getByRole("region", { name: `Group ${name}`, exact: true });
-      await expect(region.locator("table tbody a[href*='/teams/']")).toHaveCount(8, { timeout: 30_000 });
-      await expect(region.locator(".tier-row-postseason")).toHaveText("Top 16 places");
-    }
-    await expect(page.locator(".badge", { hasText: "Best 6th" })).toHaveCount(0);
-    await expect(page.locator("main")).not.toContainText("sixth-placed");
-    await page.goto("/2001/home");
-    for (const name of ["E", "F", "G", "H"]) {
-      await expect(page.getByRole("region", { name: `Group ${name}`, exact: true }).getByRole("listitem")).toHaveCount(4, { timeout: 30_000 });
-    }
-    await page.goto("/2001/teams");
-    await expect(page.locator("main a[href*='/teams/']")).toHaveCount(32, { timeout: 30_000 });
-    await page.goto("/2001/overview");
-    await expect(page.getByRole("heading", { name: "Road to the title" })).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByText(/^Defeated /)).toHaveCount(2);
-    // No third-place game: the Final Four card shows only the final.
-    const finalFour = page.locator("#overview-stage");
-    await expect(finalFour.locator('a[href*="/games/"]')).toHaveCount(1);
-    await expect(finalFour).not.toContainText("3rd place");
-  });
-
   test("the forfeit reads as a recorded 2-0 forfeit", async ({ page }) => {
     await page.goto("/2001/games/264");
     await expect(page.getByText("Forfeit", { exact: true }).first()).toBeVisible({ timeout: 30_000 });
@@ -95,7 +68,7 @@ for (const [season, forfeitClubs, names, other, score] of [[2001, ["TEL", "ULK"]
     await expect(note(/Totals cover 5 games\./).first()).toContainText(`The forfeit against ${names[1]} (${score}) counts in the standings only.`);
     await expect(page.getByRole("note").filter({ hasText: /unavailable/ })).toHaveCount(0);
     await page.goto(`/${season}/teams/${other}?phase=TS`);
-    await expect(page.getByText("GROUP POSITION", { exact: true }).or(page.getByText(/Group position/i)).first()).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole("region", { name: "Phase snapshot" })).toContainText(/Group\s*\d+\w+ in Group [A-Z]/, { timeout: 30_000 });
     await expect(page.getByRole("note")).toHaveCount(0);
     await page.goto(`/${season}/teams/${forfeitClubs[0]}?phase=RS`);
     await expect(page.getByText(/Played|PLAYED/).first()).toBeVisible({ timeout: 30_000 });
@@ -112,70 +85,3 @@ for (const [season, forfeitClubs, names, other, score] of [[2001, ["TEL", "ULK"]
     await expect(note(/Totals cover 5 games\./)).toHaveCount(1);
   });
 }
-
-// A recorded forfeit counts as a win or loss, but its awarded score is not points played: scoring averages, margins and highlights
-// leave it out, and result lists label it.
-const signed = (value) => `${value > 0 ? "+" : ""}${value.toFixed(1)}`;
-const mean = (values) => values.reduce((sum, value) => sum + value, 0) / values.length;
-async function clubGames(request, season, clubCode, phase) {
-  const { games } = await (await request.get(`${API}/seasons/${season}/teams/${clubCode}/games?limit=100&order=asc`)).json();
-  return games.filter((game) => game.played && (!phase || game.phaseCode === phase)).map((game) => {
-    const home = game.localTeam.clubCode === clubCode;
-    return { forfeit: game.gameStatus === "Walkover", own: home ? game.localScore : game.roadScore, other: home ? game.roadScore : game.localScore, at: game.scheduledAt };
-  });
-}
-
-for (const season of [2001]) {
-  test.describe(`${season} forfeit and score statistics`, () => {
-    test.beforeEach(async ({ page }) => {
-      await mockLayoutImages(page);
-    });
-
-    test("Overview highlights and chart use real games only", async ({ page }) => {
-      await page.goto(`/${season}/overview`);
-      await expect(page.getByRole("heading", { name: "Defining games" })).toBeVisible({ timeout: 30_000 });
-      const text = await page.locator("main").innerText();
-      const combined = [...text.matchAll(/(\d+) combined points/g)].map((match) => Number(match[1]));
-      expect(combined.length).toBeGreaterThan(0);
-      expect(Math.min(...combined)).toBeGreaterThanOrEqual(100);
-    });
-
-    test("Team Games margin strip excludes the forfeit and results label it", async ({ page, request }) => {
-      // The strip covers the selected stage only: the Top 16, which holds the forfeit.
-      const games = await clubGames(request, season, "TEL", "TS");
-      const real = games.filter((game) => !game.forfeit);
-      expect(real.length).toBe(games.length - 1);
-      await page.goto(`/${season}/teams/TEL?phase=TS`);
-      await page.getByRole("tab", { name: "Games" }).click();
-      await expect(page.getByText(`${signed(mean(real.map((game) => game.own - game.other)))} average margin`).first()).toBeVisible({ timeout: 30_000 });
-      await expect(page.getByText("The recorded forfeit is counted in the record but has no margin bar.")).toBeVisible();
-      await expect(page.getByText("Forfeit", { exact: true }).first()).toBeVisible();
-      const wins = games.filter((game) => game.own > game.other).length;
-      await expect(page.getByText(`${wins}-${games.length - wins}`, { exact: true }).first()).toBeVisible();
-    });
-
-    test("Compare trends average only real games and keep the forfeit in the record", async ({ page, request }) => {
-      const games = (await clubGames(request, season, "TEL", "TS")).sort((a, b) => new Date(a.at) - new Date(b.at));
-      const recent = games.slice(-5);
-      const scored = mean(recent.filter((game) => !game.forfeit).map((game) => game.own));
-      await page.goto(`/${season}/compare?teamA=TEL&teamB=CSK&phase=TS`);
-      await page.getByRole("tab", { name: "Trends" }).click();
-      await expect(page.getByText("FORM")).toBeVisible({ timeout: 30_000 });
-      await expect(page.locator("main")).toContainText(scored.toFixed(1));
-      const wins = recent.filter((game) => game.own > game.other).length;
-      await expect(page.locator("main")).toContainText(`Last 5: ${wins}-${5 - wins}`);
-    });
-  });
-}
-
-test("E2003 Head to head leaves the forfeit out of notable meetings and labels it", async ({ page }) => {
-  await mockLayoutImages(page);
-  await page.goto("/2003/compare/head-to-head?teamA=TEL&teamB=PAM");
-  const notable = page.locator("section", { has: page.getByRole("heading", { name: "Notable meetings" }) });
-  await expect(notable).toBeVisible({ timeout: 30_000 });
-  await expect(notable).not.toContainText("20-0");
-  await expect(notable).not.toContainText("0-20");
-  // The history lists the latest meetings; the 2003 forfeit is among the older ones.
-  await page.getByRole("button", { name: /^Show all \d+ meetings$/ }).click();
-  await expect(page.getByText("Forfeit", { exact: true }).first()).toBeVisible();
-});

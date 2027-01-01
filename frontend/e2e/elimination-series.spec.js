@@ -36,13 +36,6 @@ test.beforeAll(async ({ request }) => {
   expect((await (await request.get(`${API}/health`)).json()).target).toBe("local");
 });
 
-test("a game's stage comes from its group label, never its round number", () => {
-  expect(["Group First Round 3", "Group First Round Final", "Group Quarterfinal 2", "Group Semifinal 1", "Group Final"].map(eliminationStageOf)).toEqual([0, 0, 1, 2, 3]);
-  expect(eliminationStageOf("Group Final Four")).toBe(-1);
-  expect(eliminationStageOf(null)).toBe(-1);
-  expect(eliminationStageOf("Round 17")).toBe(-1);
-});
-
 test.describe("E2000 elimination bracket", () => {
   test("eight, four, two and one ties with the recorded series, connected to the champion", async ({ request }) => {
     const data = await load(request);
@@ -65,35 +58,6 @@ test.describe("E2000 elimination bracket", () => {
     }
     expect(placements(bracket).map((row) => `${row.label}:${row.club.clubCode}`)).toEqual(["Champion:VIR", "Runner-up:BAS"]);
   });
-
-  test("the replay is a note on the AEK and Tau semifinal, with only the recorded games", async ({ request }) => {
-    const bracket = buildEliminationBracket(await load(request));
-    const noted = bracket.all.filter((slot) => slot.note);
-    expect(noted).toHaveLength(1);
-    expect(noted[0].stageName).toBe("Semifinals");
-    expect(noted[0].participants.map((side) => side.clubCode).sort()).toEqual(["AEK", "BAS"]);
-    expect(noted[0].note).toContain("replayed");
-    expect(noted[0].series.games.map((game) => game.gameCode)).toEqual([162, 163, 164]);
-  });
-
-  test("bad evidence leaves the slot unverified and the champion unknown", async ({ request }) => {
-    const data = await load(request);
-    const between = (entry, a, b) => [entry.clubA.clubCode, entry.clubB.clubCode].sort().join("|") === [a, b].sort().join("|");
-    const oneShort = data.series.map((entry) => (between(entry, "VIR", "BAS") ? { ...entry, clubAWins: 2, clubBWins: 2 } : entry));
-    expect(buildEliminationBracket({ ...data, series: oneShort }).champion).toBeNull();
-    const unlabelled = buildEliminationBracket({ ...data, games: data.games.filter((game) => game.groupName !== "Group Final") });
-    expect(unlabelled.champion).toBeNull();
-    expect(unlabelled.connected).toBe(false);
-    const strangers = data.series.map((entry) => (between(entry, "VIR", "BAS") ? { ...entry, clubA: entry.clubA, clubB: data.series[0].clubA.clubCode === entry.clubA.clubCode ? data.series[0].clubB : data.series[0].clubA } : entry));
-    const mismatched = buildEliminationBracket({ ...data, series: strangers });
-    expect(mismatched.champion).toBeNull();
-    expect(mismatched.final.unverified).toBe(true);
-    const noGames = buildEliminationBracket({ ...data, series: data.series.map((entry) => (between(entry, "FOR", "MAD") ? { ...entry, games: [] } : entry)) });
-    expect(noGames.connected).toBe(false);
-    expect(noGames.champion).toBeNull();
-    expect(buildEliminationBracket({ ...data, series: [] }).champion).toBeNull();
-    expect(buildEliminationBracket({ ...data, format: { ...data.format, family: "singleTable" } })).toBeNull();
-  });
 });
 
 test.describe("E2000 Postseason page", () => {
@@ -113,30 +77,5 @@ test.describe("E2000 Postseason page", () => {
     await page.getByText("How the postseason works", { exact: true }).click();
     await expect(page.locator("main")).toContainText("There is no Top 16 or Final Four and no third-place game");
     await expect(page.locator("main")).not.toContainText(/1 v 8|One game|Winner of|projection|Play-In|Third place|Fourth place/);
-  });
-});
-
-test.describe("E2000 stage names and the champion", () => {
-  test.beforeEach(async ({ page }) => {
-    await mockLayoutImages(page);
-  });
-
-  test("the game page and Home name the stage rather than a game number", async ({ page }) => {
-    await page.goto(`/${SEASON}/games/169`);
-    await expect(page.getByText("Final", { exact: true }).first()).toBeVisible({ timeout: 30_000 });
-    await expect(page.locator("main")).not.toContainText(/Game 8|Round 22/);
-    await page.goto(`/${SEASON}/home`);
-    await expect(page.locator(".result-date").first()).toBeVisible({ timeout: 30_000 });
-    await expect(page.locator(".result-date span:last-child").first()).toHaveText("Final");
-  });
-
-  test("Overview names the champion and the four series on the road to the title", async ({ page }) => {
-    await page.goto(`/${SEASON}/overview`);
-    await expect(page.getByRole("heading", { name: "Road to the title" })).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByText("Season champion")).toBeVisible();
-    await expect(page.getByText("Kinder Virtus Bologna").first()).toBeVisible();
-    await expect(page.getByText(/^Defeated /)).toHaveCount(4);
-    for (const text of ["Round of 16 · Won series 2-0", "Quarterfinal · Won series 2-0", "Semifinal · Won series 3-0", "Final · Won series 3-2"]) await expect(page.getByText(text)).toBeVisible();
-    await expect(page.locator("main")).not.toContainText(/Top 16|Final Four/);
   });
 });

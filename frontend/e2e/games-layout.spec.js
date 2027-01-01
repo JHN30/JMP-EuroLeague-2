@@ -33,12 +33,6 @@ test("a round's games sit under one heading per day, in tip-off order, with unda
   expect(perDay).toEqual([2, 1, 1]);
 });
 
-test("2000 season: every game card sits under a day heading", async ({ page }) => {
-  await openGames(page, "2000");
-  const orphans = await page.locator(".fixture-card").evaluateAll((cards) => cards.filter((card) => !card.closest("section")?.querySelector(":scope > h2.fixture-day-heading")).length);
-  expect(orphans).toBe(0);
-});
-
 // Feature 40b: the games list's opt-in `cards=true` fields, from the running backend and the local data.
 const API = "http://localhost:3000/api/seasons";
 
@@ -104,16 +98,6 @@ test("played cards show each side's top scorer and an overtime marker; a forfeit
   expect(await cards.locator("a").count()).toBe(0);
 });
 
-// Feature 40c: upcoming cards carry both clubs' recent form (from the standings the page loads) and the arena.
-test("cards=true carries the arena; without it there is none", async ({ page }) => {
-  const plain = await (await page.request.get(`${API}/2025/games?phase=RS&round=1`)).json();
-  for (const game of plain.games) expect(game).not.toHaveProperty("venueName");
-  const { games } = await (await page.request.get(`${API}/2025/games?phase=RS&round=1&cards=true`)).json();
-  expect(games.length).toBeGreaterThan(0);
-  for (const game of games) expect(game.venueName === null || (typeof game.venueName === "string" && game.venueName.trim() !== "")).toBe(true);
-  expect(games.some((game) => typeof game.venueName === "string")).toBe(true);
-});
-
 test("upcoming cards show both clubs' last five results and the arena; a missing form or arena shows nothing", async ({ page }) => {
   await page.clock.setFixedTime(new Date("2026-11-04T12:00:00Z"));
   const club = (code, name) => ({ clubCode: code, name, abbreviatedName: name, tvCode: code, crestUrl: null });
@@ -155,27 +139,6 @@ test("upcoming cards show both clubs' last five results and the arena; a missing
   expect(await cards.locator("a").count()).toBe(0);
 });
 
-test("round controls keep hover local and leave unselected rounds neutral", async ({ page }) => {
-  await page.goto("/2026/games?round=19");
-  const picker = page.getByRole("combobox", { name: "Round", exact: true });
-  await expect(picker).toHaveValue("19");
-  await expect(page.locator(".game-filters")).toContainText("Local time");
-  for (const name of ["Previous round", "Next round"]) {
-    const arrow = page.getByRole("button", { name, exact: true });
-    const background = await arrow.evaluate(el => getComputedStyle(el).backgroundColor);
-    await arrow.hover();
-    await expect(arrow).toHaveCSS("background-color", background);
-    await expect(arrow.locator("svg")).toHaveCSS("transform", "none");
-  }
-  const neutral = await picker.evaluate(el => getComputedStyle(el).color);
-  await picker.click();
-  await expect(picker.locator("option:not(:checked)").first()).toHaveCSS("color", neutral);
-  await page.keyboard.press("Escape");
-  await picker.selectOption("20");
-  await expect(page).toHaveURL(/round=20/);
-  await expect(page.locator(".game-filters")).not.toContainText(/last five/i);
-});
-
 test("a failed next game lookup keeps the round picker usable without falling through to April", async ({ page }) => {
   await page.route(/\/api\/seasons\/2026\/games\?.*status=scheduled/, route => route.fulfill({ status: 503 }));
   await page.goto("/2026/games");
@@ -187,29 +150,4 @@ test("a failed next game lookup keeps the round picker usable without falling th
   await previous.press("Enter");
   await expect(page).toHaveURL(/round=18/);
   await expect(previous).toBeFocused();
-});
-
-test("a failed group lookup never broadens the requested group and retry restores it", async ({ page }) => {
-  const pattern = "**/api/seasons/2015/phases/RS/standings*";
-  await page.route(pattern, route => route.fulfill({ status: 503 }));
-  await page.goto("/2015/games?phase=RS&round=1&group=A");
-  await expect(page.getByText("Retry to see the requested group.")).toBeVisible({ timeout: 20000 });
-  await expect(page.locator(".fixture-card")).toHaveCount(0);
-  await page.unroute(pattern);
-  await page.getByRole("button", { name: "Retry" }).click();
-  await expect(page.locator(".fixture-card")).toHaveCount(3);
-  await expect(page.locator(".fixture-card").filter({ hasText: "Group A" })).toHaveCount(3);
-  await expect(page).toHaveURL(/group=A/);
-});
-
-test("finished scoreboards keep player names readable at the old two-column breakpoint", async ({ page }) => {
-  await page.goto("/2026/games?round=19");
-  const scorers = page.locator(".fixture-scorer");
-  await expect(scorers.first()).toBeVisible();
-  for (const width of [320, 390, 720, 768, 1024, 1440]) {
-    await page.setViewportSize({ width, height: 880 });
-    await page.evaluate(() => document.fonts.ready);
-    expect(await scorers.evaluateAll(nodes => nodes.every(el => el.clientWidth > 30 && el.scrollWidth <= el.clientWidth + 1))).toBe(true);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  }
 });

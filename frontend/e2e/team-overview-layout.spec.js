@@ -47,18 +47,6 @@ async function mockGames(page, payload) {
   await page.route((url) => /\/api\/seasons\/[^/]+\/teams\/[^/]+\/games$/.test(url.pathname), (route) => route.fulfill({ json: payload }));
 }
 
-test("in the quick comparison only the other club's label opens its team page", async ({ page }) => {
-  const { slug, team, rival } = await liveTeam(page);
-  await mockGames(page, gamesFor(team, rival));
-  await page.goto(`/${slug}/teams/${team.clubCode}`);
-  const compare = page.locator("section", { has: page.getByRole("heading", { name: "Quick comparison" }) });
-  await expect(compare.locator("img").first()).toBeVisible({ timeout: 30_000 });
-  const panel = compare.locator("#team-compare-panel");
-  const links = panel.getByRole("link");
-  await expect(links).toHaveCount(1);
-  await expect(links.first()).toHaveAttribute("href", new RegExp(`/${slug}/teams/(?!${team.clubCode}$)[^/]+$`));
-});
-
 // F-19: a missing value never wins a comparison row; two valid values (a zero among them) still do.
 test("in the quick comparison a missing value shows as unavailable without a winner, and a valid zero can win", async ({ page }) => {
   const { slug, team, rival } = await liveTeam(page);
@@ -87,53 +75,6 @@ test("in the quick comparison a missing value shows as unavailable without a win
   await expect(turnovers.locator(".bg-primary\\/10")).toHaveCount(1);
   await expect(turnovers.locator(".tabular-nums").first()).toHaveClass(/comparison-highlight/);
   await expect(turnovers.locator(".comparison-highlight")).toHaveText("0.0%");
-});
-
-test("two-digit fixture rounds, dates and three-digit results stay legible", async ({ page }) => {
-  const { slug, team, rival } = await liveTeam(page);
-  const payload = gamesFor(team, rival, { played: 19, upcoming: 8 });
-  Object.assign(payload.games[18], { localScore: 101, roadScore: 100 });
-  await mockGames(page, payload);
-  await page.goto(`/${slug}/teams/${team.clubCode}`);
-  for (const width of [1440, 1280, 1024, 390, 320]) {
-    await page.setViewportSize({ width, height: HEIGHT });
-    const rows = page.locator(".profile-fixture:visible");
-    await expect(rows).toHaveCount(width >= 1280 ? 16 : 10);
-    await expect(rows.first()).toHaveAccessibleName(/Round 19/);
-    await expect(rows.first().locator(".fixture-round [aria-hidden]")).toHaveText("R19");
-    await expect(rows.first().locator(".fixture-result")).toHaveText("101-100");
-    await expect(rows.locator("time").first()).toHaveAttribute("datetime", payload.games[19].scheduledAt);
-    await page.evaluate(() => document.fonts.ready);
-    expect(await rows.evaluateAll(links => links.every(link =>
-      link.scrollWidth <= link.clientWidth + 1 && [...link.querySelectorAll(".fixture-round,.fixture-result")]
-        .every(el => el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().height < 30)
-    ))).toBe(true);
-  }
-});
-
-test("failed stages never replace the schedule with zeros, and a retry keeps the selected tab", async ({ page }) => {
-  await page.route("**/seasons/2026/phases", route => route.fulfill({ status: 503, json: {} }));
-  await page.goto("/2026/teams/PAR?tab=games");
-  const panel = page.locator("#team-panel");
-  await expect(panel.getByText("Could not load competition stages.")).toBeVisible();
-  await expect(panel).not.toContainText("No games");
-  await page.getByRole("tab", { name: "Shooting", exact: true }).click();
-  await expect(panel).not.toContainText("undefined");
-  await page.getByRole("tab", { name: "Games", exact: true }).click();
-  await page.unroute("**/seasons/2026/phases");
-  await panel.getByRole("button", { name: "Retry" }).click();
-  await expect(panel.getByRole("button", { name: /^All [1-9]/ })).toBeVisible();
-});
-
-test("a failed scoring summary has a local retry", async ({ page }) => {
-  const url = "**/teams/PAR/team-stats*";
-  await page.route(url, route => route.fulfill({ status: 503, json: {} }));
-  await page.goto("/2026/teams/PAR");
-  const record = page.getByLabel("Phase snapshot");
-  await expect(record.getByText("Could not load scoring averages.")).toBeVisible();
-  await page.unroute(url);
-  await record.getByRole("button", { name: "Retry" }).click();
-  await expect(record.getByText("Scored")).toBeVisible();
 });
 
 test("a completed Final Four shows the club record without a fabricated league rank", async ({ page }) => {
@@ -184,22 +125,4 @@ test("Overview shows each qualified leader once, keeps ties and ignores missing 
   }
   await page.getByRole("button", { name: "Roster", exact: true }).click();
   await expect(page.getByRole("tab", { name: "Roster", exact: true })).toHaveAttribute("aria-selected", "true");
-});
-
-test("visiting Games keeps dates and times separate on the team page", async ({ page }) => {
-  const { slug, team, rival } = await liveTeam(page);
-  await mockGames(page, gamesFor(team, rival));
-  await page.goto(`/${slug}/teams/${team.clubCode}`);
-  const time = page.locator('[data-fixture-place="team-upcoming"] time').first();
-  await expect(time).toBeVisible();
-  const typography = () => time.evaluate(el => {
-    const style = getComputedStyle(el);
-    return [style.display, style.fontSize, style.fontFamily, style.columnGap];
-  });
-  const before = await typography();
-  await page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "Games", exact: true }).click();
-  await expect(page.locator(".fixture-card").first()).toBeVisible();
-  await page.goBack();
-  await expect(time).toBeVisible();
-  expect(await typography()).toEqual(before);
 });

@@ -1,4 +1,5 @@
 import { normalize } from "./adapters";
+import { regressesFinal } from "./final";
 import { endpoints, emptySource, RECENT_CHECKS, type GameState, type RecordingEvent } from "./model";
 
 export function newGame(key: string, now: number): GameState {
@@ -54,6 +55,7 @@ export function observe(game: GameState, event: RecordingEvent) {
     try {
       const previous = game.data[endpoint];
       const value = normalize(endpoint, event.data, previous);
+      if (regressesFinal(game, endpoint, value)) throw Error("Detail contradicts confirmed result");
       if (JSON.stringify(previous) !== JSON.stringify(value)) {
         Object.assign(game.data, { [endpoint]: value });
         source.changedAt = at;

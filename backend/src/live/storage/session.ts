@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { Collector, type Fixture } from "../collector";
+import { nextAttempt, takeStoredDetails } from "../final";
 import { endpoints, type GameState } from "../model";
 import { liveCoverage, type ViewerDemand } from "../coverage";
 import { restore, save, prune, RETENTION, type LivePool } from "./postgres";
@@ -30,6 +31,9 @@ export class LiveSession {
   // A lease change must not erase a known score, a final deadline or a source's backoff.
   private recent = new Map<string, { state: GameState; finalAt: number | null; start: number }>();
   private handedOff = new Set<string>();
+  // Per confirmed final: null once its complete stats are stored, otherwise when to try again.
+  readonly results = new Map<string, number | null>();
+  skippedHeaders = new Set<string>();
   private lastTick = 0;
   status: "idle" | "active" | "standby" | "unavailable" | "halted" = "idle";
 
@@ -129,19 +133,45 @@ export class LiveSession {
 
   async close() {
     this.closed = true;
+    // Do not hold a shutdown for slow feeds. Whatever already arrived is still saved below.
+    void this.engine.close();
     await this.active;
     await this.release().catch(() => { this.status = "unavailable"; });
   }
 
-  tick(fixtures: readonly Fixture[], demand: Demand) {
+  // Due games are checked once without a viewer, from storage first. The caller can publish
+  // the polled scores before the details of finished games are read.
+  tick(fixtures: readonly Fixture[], demand: Demand, due: readonly Fixture[] = [], polled = () => {}) {
     this.lastTick = performance.now();
-    return this.active ??= this.run(fixtures, demand).catch(async () => {
+    return this.active ??= this.run(fixtures, demand, due, polled).catch(async () => {
       this.status = this.engine.halted ? "halted" : "unavailable";
       await this.release().catch(() => {});
     }).finally(() => { this.active = undefined; });
   }
 
-  private async run(fixtures: readonly Fixture[], demand: Demand) {
+  // Returns the stored answer to a due check, or false when it needs the lease and the feeds.
+  private async storedResult(f: Fixture) {
+    const saved = await restore(this.pool, f.key, true, this.now());
+    const next = saved ? nextAttempt(saved.state) : undefined;
+    if (!saved || next === undefined || (next !== null && next <= this.now())) return false;
+    const cached = this.recent.get(f.key);
+    const newer = cached && preferRecent(cached.state, saved.state);
+    // A correction that failed to save still has to replace the stored result.
+    if (newer && (cached.state.phase !== "final" ||
+        String(cached.state.data.header?.score) !== String(saved.state.data.header?.score))) return false;
+    if (newer) takeStoredDetails(cached.state, saved.state);
+    else {
+      const finalAt = saved.lifecycle.finalSince;
+      this.recent.set(f.key, { state: saved.state, finalAt, start: f.startAt! });
+      if (this.games.has(f.key)) this.games.set(f.key, { state: saved.state, fixture: { ...f, finalAt } });
+      this.baseline.delete(f.key);
+    }
+    this.results.set(f.key, next);
+    return true;
+  }
+
+  private async run(fixtures: readonly Fixture[], demand: Demand, due: readonly Fixture[], polled: () => void) {
+    this.skippedHeaders.clear();
     if (this.closed || this.engine.halted) return;
     for (const [key, item] of this.recent) if (this.now() - item.start >= RETENTION) this.recent.delete(key);
     // A former owner cannot rule out overtime using its own cached final. Read once
@@ -163,8 +193,14 @@ export class LiveSession {
         this.handedOff.delete(f.key);
       }
     }
-    const eligible = fixtures.map(f => ({ ...f, finalAt: this.recent.get(f.key)?.finalAt ?? f.finalAt }))
-      .filter(f => this.engine.needsWork(f, demand));
+    const unresolved = new Set<string>();
+    for (const f of due) {
+      if (this.effective(f).eligible && !await this.storedResult(f)) unresolved.add(f.key);
+    }
+    const watched = new Set(fixtures.map(f => f.key));
+    const eligible = [...fixtures, ...due.filter(f => !watched.has(f.key))]
+      .map(f => ({ ...f, finalAt: this.recent.get(f.key)?.finalAt ?? f.finalAt }))
+      .filter(f => unresolved.has(f.key) || this.engine.needsWork(f, demand));
     if (!eligible.length) {
       await this.release();
       this.status = "idle";
@@ -172,6 +208,7 @@ export class LiveSession {
     }
     const owner = await this.acquire();
     if (!owner) { this.status = "standby"; return; }
+    if (this.closed) return;
     this.status = "active";
     if (this.now() - this.lastCleanup >= 86400_000) {
       await prune(this.pool, owner.id, this.now());
@@ -187,7 +224,7 @@ export class LiveSession {
     }
     for (const fixture of eligible) {
       const key = fixture.key;
-      const detail = demand().some(v => v.key === key && v.level === "full");
+      const detail = unresolved.has(key) || demand().some(v => v.key === key && v.level === "full");
       const old = this.baseline.get(key);
       if (!old || (detail && !old.detailed)) {
         const saved = await restore(this.pool, key, detail, this.now());
@@ -204,12 +241,9 @@ export class LiveSession {
           }
         }
         // Another owner may have corrected or removed plays without changing the Header.
-        // Keep our current Header and source deadlines, never our previously cached details.
-        if ((old || reuse) && saved) {
-          const { header } = entry.state.data;
-          entry.state.data = header ? { ...saved.state.data, header } : saved.state.data;
-          entry.state.revision++;
-        }
+        // Keep our current Header and source deadlines, and of our cached details only what
+        // was read for this final and never reached storage.
+        if ((old || reuse) && saved) takeStoredDetails(entry.state, saved.state);
         this.handedOff.delete(key);
         this.baseline.set(key, { stored: !!saved, detailed: detail, rows, openedAt: saved?.lifecycle.openedAt ?? this.now() });
       } else this.engine.track(fixture);
@@ -217,6 +251,9 @@ export class LiveSession {
     if (this.owner !== owner) return;
     // Demand can grow during an await. Never request or write details before restoring their baseline.
     const ready = () => demand().filter(v => v.level === "score" || this.baseline.get(v.key)?.detailed);
+    // Forget the stored answers until this pass has saved. A failure must not leave an old one standing.
+    const earlier = new Map(this.results);
+    for (const key of this.games.keys()) this.results.delete(key);
     // Remember which detailed requests this pass admitted, even if grace ends during I/O.
     const admitted = new Set<string>();
     await this.engine.tick(() => {
@@ -224,17 +261,17 @@ export class LiveSession {
       for (const viewer of viewers) if (viewer.level === "full") admitted.add(viewer.key);
       return viewers;
     });
-    for (const [key, entry] of this.games) {
-      this.recent.set(key, { state: entry.state, finalAt: entry.fixture.finalAt, start: entry.fixture.startAt! });
-    }
+    const remember = () => {
+      for (const [key, entry] of this.games) {
+        this.recent.set(key, { state: entry.state, finalAt: entry.fixture.finalAt, start: entry.fixture.startAt! });
+      }
+    };
+    remember();
     if (this.owner !== owner) return;
-    if (this.engine.halted) this.status = "halted";
+    polled();
+    const loaded = new Set<string>();
     for (const [key, entry] of this.games) {
       const previous = this.baseline.get(key)!;
-      if (!Object.keys(entry.state.data).length) continue;
-      // Without a detail viewer, only a confirmed final can create the first row.
-      const confirmedFinal = entry.state.phase === "final" && entry.fixture.finalAt !== null && !!entry.state.data.header;
-      if (!previous.stored && !admitted.has(key) && !confirmedFinal) continue;
       // A Header can retract a saved final even when the detailed viewer has left.
       // Reload the complete baseline before changing a stored game from a score-only session.
       if (!previous.detailed && previous.stored) {
@@ -242,9 +279,27 @@ export class LiveSession {
         const saved = await restore(this.pool, key, true, this.now());
         if (!saved) continue;
         previous.rows = rowsOf(saved.state, saved.lifecycle);
-        const { header } = entry.state.data;
-        entry.state.data = header ? { ...saved.state.data, header } : saved.state.data;
+        previous.detailed = true;
+        takeStoredDetails(entry.state, saved.state);
       }
+      loaded.add(key);
+    }
+    // A confirmed final is completed in the same pass, even if its last viewer has just left.
+    if (!this.closed && !this.engine.halted) this.skippedHeaders = await this.engine.finish(loaded, unresolved, ready);
+    remember();
+    if (this.owner !== owner) return;
+    if (this.engine.halted) this.status = "halted";
+    for (const [key, entry] of this.games) {
+      if (!loaded.has(key)) {
+        const answer = earlier.get(key);
+        if (answer !== undefined) this.results.set(key, answer);
+        continue;
+      }
+      const previous = this.baseline.get(key)!;
+      if (!Object.keys(entry.state.data).length) continue;
+      // Without a detail viewer, only a confirmed final can create the first row.
+      const confirmedFinal = entry.state.phase === "final" && entry.fixture.finalAt !== null && !!entry.state.data.header;
+      if (!previous.stored && !admitted.has(key) && !confirmedFinal) continue;
       const next = rowsOf(entry.state, {
         collection: entry.state.phase === "final" ? "finished" : "collecting",
         finalSince: entry.fixture.finalAt, openedAt: previous.openedAt,
@@ -253,6 +308,8 @@ export class LiveSession {
       previous.rows = next;
       previous.stored = true;
       previous.detailed = true;
+      const attempt = nextAttempt(entry.state);
+      if (attempt !== undefined) this.results.set(key, attempt);
     }
     if (this.engine.halted || ![...this.games.values()].some(e => this.engine.coverage(e, demand).level !== "off")) {
       await this.release();

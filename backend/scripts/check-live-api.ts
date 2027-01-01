@@ -17,7 +17,9 @@ function fake(restoredFinal: number | null = null) {
   let now = start, reads = 0, restores = 0;
   const fixtures = [{ key, startAt: start, eligible: true, finalAt: null }];
   const levels: string[] = [];
-  const session: Pick<LiveSession, "status" | "games" | "snapshot" | "tick" | "close" | "effective"> = {
+  const session: Pick<LiveSession, "status" | "games" | "snapshot" | "tick" | "close" | "effective" | "results" | "skippedHeaders"> = {
+    results: new Map(),
+    skippedHeaders: new Set(),
     effective: f => f,
     snapshot: f => session.games.get(f.key),
     games: new Map<string, TrackedGame>(), status: "idle", async close() {},

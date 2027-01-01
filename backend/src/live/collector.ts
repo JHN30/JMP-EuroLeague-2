@@ -1,5 +1,6 @@
 import { liveCoverage, type LiveFixture, type ViewerDemand } from "./coverage";
 import { liveGameKey } from "./game";
+import { contradicted, endAttempt, missingDetails, nextAttempt, noteDetail } from "./final";
 import { endpoints, paths, type Endpoint, type GameState } from "./model";
 import { newGame, observe } from "./state";
 
@@ -9,7 +10,13 @@ export type TrackedGame = {
   state: GameState;
 };
 
+type Queue = { entry: TrackedGame; due: Endpoint[]; busy: number };
+
 const minute = 60_000;
+// An unattended check can find a final long after the whistle. Never date it later than any game lasts.
+const LATEST_FINAL = 180 * minute;
+// Finishing games shares a pass with live ones. Whatever is still missing after this waits for the next attempt.
+const FINISH_LIMIT = 10_000;
 const core = new Set<Endpoint>(["header", "boxscore", "playbyplay"]);
 
 function delay(endpoint: Endpoint, failures: number, final: boolean) {
@@ -98,12 +105,17 @@ export class Collector {
     return liveCoverage(this.effective(entry.fixture), demand(), this.now());
   }
 
-  private async get(url: string) {
+  private isDue(state: GameState, name: Endpoint) {
+    const next = state.sources[name].nextCheckAt;
+    return !next || Date.parse(next) <= this.now();
+  }
+
+  private async get(url: string, limit = 10_000) {
     let httpStatus = 0;
     try {
       const response = await this.request(url, {
         redirect: "error", headers: { "Cache-Control": "no-cache" },
-        signal: AbortSignal.any([this.stop.signal, AbortSignal.timeout(10_000)]),
+        signal: AbortSignal.any([this.stop.signal, AbortSignal.timeout(limit)]),
       });
       httpStatus = response.status;
       if (httpStatus === 403 || httpStatus === 429) {
@@ -149,7 +161,8 @@ export class Collector {
     if (this.now() >= this.scheduleDue) await this.refreshSchedule();
 
     const active = entries.filter(entry => this.coverage(entry, demand).level !== "off").slice(0, 10);
-    const queues = active.map(entry => {
+    const headers: Queue[] = [];
+    for (const entry of active) {
       const { state } = entry;
       const start = this.updates.get(state.key)?.startAt ?? entry.fixture.startAt!;
       const schedule = { start: new Date(start).toISOString(), opensAt: new Date(start - 5 * minute).toISOString() };
@@ -157,30 +170,98 @@ export class Collector {
         state.schedule = { ...state.schedule, ...schedule };
         state.revision++;
       }
-      const due = endpoints.filter(name => {
-        const next = state.sources[name].nextCheckAt;
-        return !next || Date.parse(next) <= this.now();
-      });
-      return { entry, due, busy: 0 };
-    });
+      if (this.isDue(state, "header")) headers.push({ entry, due: ["header"], busy: 0 });
+    }
+    // A Header can confirm the final or withdraw it for overtime. Only live details belong
+    // in this pass. Final corrections share the recovery deadline after scores are published.
+    await this.drain(headers, entry => this.coverage(entry, demand).level !== "off");
+    const live = active.filter(entry => entry.state.phase !== "final");
+    await this.drain(live.map(entry => ({
+      entry, busy: 0, due: endpoints.filter(name => name !== "header" && this.isDue(entry.state, name)),
+    })), entry => this.coverage(entry, demand).level === "full");
+  }
 
+  // Complete the confirmed results, with or without viewers. A due game whose result is still
+  // unknown gets one Header first. Read only the details that are missing or stale.
+  async finish(ready: ReadonlySet<string>, due: ReadonlySet<string>, demand: Demand) {
+    const until = performance.now() + FINISH_LIMIT;
+    const entries = [...this.games.values()].filter(e => ready.has(e.fixture.key) && this.effective(e.fixture).eligible);
+    const pending = ({ state }: TrackedGame) => (nextAttempt(state) ?? Infinity) <= this.now();
+    const unsure = entries.filter(entry => {
+      const { state, fixture } = entry;
+      if (!this.isDue(state, "header")) return false;
+      return state.phase === "final" ? pending(entry) && contradicted(state) : due.has(fixture.key);
+    });
+    // Give the oldest unchecked fixture the first worker after a crowded pass.
+    const lastCheck = (entry: TrackedGame) => entry.state.sources.header.checkedAt ?? "";
+    unsure.sort((a, b) => lastCheck(a).localeCompare(lastCheck(b)));
+    const known = new Set(unsure.filter(e => e.fixture.finalAt !== null));
+    // Leave time for known results even when another game's Header hangs.
+    const headerLimit = entries.some(pending) ? until - FINISH_LIMIT / 2 : until;
+    const checked = await this.drain(unsure.map(entry => ({ entry, due: ["header"], busy: 0 })), () => true, headerLimit);
+    const skipped = new Set<string>();
+    for (const entry of unsure) {
+      const { fixture } = entry;
+      if (!checked.has(entry) && !known.has(entry)) skipped.add(fixture.key);
+      if (fixture.finalAt !== null && !known.has(entry)) {
+        fixture.finalAt = Math.min(fixture.finalAt, this.effective(fixture).startAt! + LATEST_FINAL);
+      }
+    }
+    const open = entries.filter(pending).sort((a, b) => a.state.capture!.attempts - b.state.capture!.attempts);
+    const recovering = new Set(open);
+    const corrections = entries.filter(entry => entry.state.phase === "final" && !recovering.has(entry) &&
+      this.coverage(entry, demand).level === "full");
+    const started = await this.drain([...open, ...corrections].map(entry => {
+      const { state } = entry;
+      const missing = recovering.has(entry) ? missingDetails(state) : [];
+      const watched = this.coverage(entry, demand).level === "full";
+      const due = endpoints.filter(name => {
+        if (name === "header") return false;
+        // A follow-up pulse must not start another batch for feeds the deadline skipped.
+        if (!state.capture!.sources.includes(name)) return missing.includes(name);
+        return (watched || missing.includes(name)) && this.isDue(state, name);
+      });
+      // Each attempted feed gets a new deadline, even on timeout. Let skipped feeds
+      // go first on retries, including after a restart, before a slow pair can block them again.
+      if (missing.length && state.capture!.attempts > 0) {
+        const deadline = (name: Endpoint) => state.sources[name].nextCheckAt ?? "";
+        due.sort((a, b) => deadline(a).localeCompare(deadline(b)));
+      }
+      return { entry, busy: 0, due };
+    }), entry => recovering.has(entry) || this.coverage(entry, demand).level === "full", until);
+    if (this.stop.signal.aborted && !this.halted) return skipped;
+    for (const entry of open) {
+      if (started.has(entry)) endAttempt(entry.state, this.now());
+      // A shared deadline can expire before this game gets a worker. Retry ahead of
+      // the two-minute backoff without spending one of its five attempts.
+      else entry.state.capture!.retryAt = this.now() + minute;
+    }
+    return skipped;
+  }
+
+  // At most four requests at once, two per game.
+  private async drain(queues: Queue[], allowed: (entry: TrackedGame, endpoint: Endpoint) => boolean, until = Infinity) {
+    const started = new Set<TrackedGame>();
     const worker = async () => {
       while (!this.stop.signal.aborted) {
+        const left = Math.ceil(until - performance.now());
+        if (left <= 0) return;
         const queue = queues.find(q => q.busy < 2 && q.due.length);
         if (!queue) return;
         const endpoint = queue.due.shift()!;
         const { entry } = queue;
-        const allowed: readonly Endpoint[] = this.coverage(entry, demand).sources;
-        if (!allowed.includes(endpoint)) continue;
+        if (!allowed(entry, endpoint)) continue;
+        started.add(entry);
         queue.busy++;
         const { state, fixture } = entry;
         const query = new URLSearchParams({ gamecode: state.game, seasoncode: this.season });
-        const result = await this.get(`https://live.euroleague.net/api/${paths[endpoint]}?${query}`);
+        const result = await this.get(`https://live.euroleague.net/api/${paths[endpoint]}?${query}`, Math.min(left, 10_000));
         queue.busy--;
         if (this.stop.signal.aborted && !this.halted) return;
         const at = this.now();
         observe(state, { endpoint, at, ...result });
         const source = state.sources[endpoint];
+        if (source.status === "ok") noteDetail(state, endpoint);
         if (endpoint === "header" && source.status === "ok" && fixture.finalAt !== null && state.phase !== "final") {
           // A corrected tie or live overtime withdraws the final. Resume the ordinary cadence.
           fixture.finalAt = null;
@@ -197,5 +278,6 @@ export class Collector {
       }
     };
     await Promise.all(Array.from({ length: 4 }, worker));
+    return started;
   }
 }

@@ -83,6 +83,8 @@ if (fs.existsSync(frontendIndex)) {
 const server = app.listen(ENV.PORT, () => {
   console.log(`Server is running on port ${ENV.PORT}`);
   console.log(`Database: ${ENV.DB_TARGET}${ENV.DB_SCHEMA ? ` (${ENV.DB_SCHEMA})` : ""}`);
+  // Save finished games nobody is watching. A dev server restarts on every edit, so there it waits for the first visitor.
+  if (ENV.NODE_ENV === "production") void live.start();
 });
 
 process.once("SIGTERM", () => {

@@ -1,4 +1,4 @@
-import { endpoints, type CollectionState, type GameSchedule, type GameState, type Player } from "../model";
+import { endpoints, type CollectionState, type FinalCapture, type GameSchedule, type GameState, type Player } from "../model";
 
 // A game's state as table rows (build-plan 33), and what changed between two sets of rows. Pure: no database. Columns use
 // the database names (see backend/drizzle/live). `updated_at` is not part of a
@@ -14,7 +14,9 @@ export const TABLES = [
   "comparisons",
 ] as const;
 export type TableName = (typeof TABLES)[number];
-export type Row = Record<string, string | number | boolean | string[] | Record<string, string> | GameSchedule | null>;
+/** Deadlines per feed, the Header's last change, and what a final's details were read for. */
+export type CorrectionRecord = { [name: string]: string | FinalCapture };
+export type Row = Record<string, string | number | boolean | string[] | CorrectionRecord | GameSchedule | null>;
 /** Per table, each row by its primary key (the key columns' values as a JSON array). */
 export type GameRows = Record<TableName, Map<string, Row>>;
 export type TableChange = { upsert: Row[]; remove: Row[] };
@@ -76,13 +78,16 @@ export function rowsOf(state: GameState, lifecycle: Lifecycle = NO_LIFECYCLE): G
 
   // Keep the Header change time alongside correction deadlines. It survives a restart
   // and only moves when the Header changes, so ordinary polls do not cause writes.
-  const correction: Record<string, string> = {};
+  const correction: CorrectionRecord = {};
   if (h && state.sources.header.changedAt) correction.headerChangedAt = state.sources.header.changedAt;
   if (lifecycle.finalSince !== null) {
     for (const endpoint of endpoints) {
       const due = state.sources[endpoint].nextCheckAt;
       if (due) correction[endpoint] = due;
     }
+    // A copy in a fixed order: these rows are compared with later ones, and the capture changes in place.
+    const { capture } = state;
+    if (capture) correction.capture = { ...capture, sources: endpoints.filter(e => capture.sources.includes(e)) };
   }
 
   add("games", {

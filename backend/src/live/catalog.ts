@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, lte } from "drizzle-orm";
+import { and, asc, eq, gte } from "drizzle-orm";
 import { db, pool } from "../db/client";
 import { getDefaultSeasonCode } from "../db/season-catalog";
 import { games } from "../db/season-schema";
@@ -7,6 +7,7 @@ import { LiveHub } from "./hub";
 import { restore, RETENTION } from "./storage/postgres";
 import { LiveSession } from "./storage/session";
 
+// Unpublished games in tip order. The hub serves those near today and plans its checks from the rest.
 async function fixtures(now: number) {
   const season = await getDefaultSeasonCode();
   if (!season) return [];
@@ -16,7 +17,6 @@ async function fixtures(now: number) {
   }).from(games).where(and(
     eq(games.competitionCode, "E"), eq(games.seasonCode, season),
     gte(games.scheduledAt, new Date(now - RETENTION)),
-    lte(games.scheduledAt, new Date(now + 24 * 3600_000)),
   )).orderBy(asc(games.scheduledAt), asc(games.gameCode)).limit(100);
   return rows.flatMap(row => {
     const key = liveGameKey(season, row.code);

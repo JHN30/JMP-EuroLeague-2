@@ -185,6 +185,9 @@ async function overtime() {
   const detail: ViewerDemand = { key, level: "full", endedAt: null };
   const tick = () => collector.tick(() => [detail, { key, level: "score", endedAt: null }]);
   await tick();
+  assert.equal(entry.state.phase, "final");
+  assert.equal(Object.hasOwn(entry.state.data, "playbyplay"), false, "Publish scores before loading final details");
+  await collector.finish(new Set([key]), new Set(), () => [detail]);
   assert.equal(entry.state.data.playbyplay?.ended, true);
   assert.equal(entry.state.phase, "final");
   detail.endedAt = now;

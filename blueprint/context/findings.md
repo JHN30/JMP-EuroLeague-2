@@ -86,3 +86,27 @@
 **Why it matters:** Deleting `grouped-four-groups.spec.js` (approved in the fix spec) leaves the `E2008`-`E2011` (`top16Bo5Playoffs`) era without a test covering its season-format registry entry, `E1 v F2` quarterfinal bracket assembly, or four-group Top 16 UI on Standings, Home, and Games (only `qualifying-note.spec.js` and `records-api.spec.js` still touch `E2010` or `E2011`). Although `buildGroupedBracket` shares its code paths with `E2004` (two qualifiers per four-team group) and `E2012` (best-of-five playoffs), a registry regression specific to `E2008`-`E2011` would not be caught directly by the browser suite.
 **Suggested fix:** Add a lightweight `E2008` `buildGroupedBracket` API check in `grouped-postseason.spec.js` or `grouped-three-groups.spec.js` if per-era registry coverage is desired; no application code change is needed.
 **Resolution:**
+
+### F-48 [P3] open - Games added to the schedule after an empty plan are not checked until someone requests a live score
+
+**File:** backend/src/live/hub.ts:131
+**Found:** 2026-12-30 by /audit (scope: current, base live; lens: quality)
+**Why it matters:** The schedule is reloaded only by a live request or a planned check. If the server starts with no upcoming fixture, or the last planned check passes before new ones are loaded (for example playoff pairings), no timer is set. An offline probe confirmed that no timer exists after an empty plan. A new game with no live visitor before or after it would then not be saved. Any live score request or restart fixes the plan. A game moved to an earlier time has the same gap.
+**Suggested fix:** Reload the plan at a low fixed rate, such as every 12 hours, or accept and document the limit, since each reload wakes the database.
+**Resolution:**
+
+### F-49 [P3] unverified - A scoring play numbered after the last basket may prevent a final from ever being complete
+
+**File:** backend/src/live/final.ts:15
+**Found:** 2026-12-30 by /audit (scope: current, base live; lens: quality)
+**Why it matters:** The last play check uses play-number order. The play-by-play clock-order fix records that late corrections get higher numbers than newer actions, though the examples were assists without a score. In an offline probe a Q3 basket numbered after the final one kept a correct final incomplete through all five attempts, costing eight extra requests. The data was still saved. No recorded game with a late scoring row was available to confirm it.
+**Suggested fix:** Check real finals for such rows. If they exist, accept a final when any scored play in the last period matches the result.
+**Resolution:**
+
+### F-57 [P3] open - Unwatched finals use the save time for seven-day cleanup
+
+**File:** backend/src/live/collector.ts:157-172,186-189 and backend/src/live/storage/postgres.ts:47-48,136-137
+**Found:** 2026-12-31 by /audit (scope: current against live through 3aee987 plus working tree repairs, lens: quality)
+**Why it matters:** Only the viewer polling path sets state.schedule. A new game first collected without viewers has a null schedule, so both restore() and prune() measure age from the last write. In a controlled catch-up at minute 600 the saved game still restored seven days and one minute after tip. It expired at seven days and 600 minutes. The public catalog still cuts off at seven days from tip, so this affects storage cleanup.
+**Suggested fix:** Reuse the existing schedule assignment for unattended games using the effective fixture start. In the unwatched check, verify that restore() expires exactly seven days after tip, including a late catch-up.
+**Resolution:**

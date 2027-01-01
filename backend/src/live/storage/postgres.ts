@@ -1,4 +1,5 @@
 import type { Pool, PoolClient } from "pg";
+import { acceptStoredFinal, storedCapture } from "../final";
 import { liveGameKey } from "../game";
 import { endpoints } from "../model";
 import { newGame } from "../state";
@@ -54,6 +55,7 @@ export async function restore(pool: LivePool, key: string, detail: boolean, now:
       state.sources.header.changedAt = changedAt;
     }
     if (stored.lifecycle.finalSince !== null) {
+      state.capture = storedCapture(games[0].correction_due?.capture);
       for (const name of endpoints) {
         const deadline = games[0].correction_due?.[name];
         if (typeof deadline === "string" && Number.isFinite(Date.parse(deadline))) {
@@ -69,6 +71,7 @@ export async function restore(pool: LivePool, key: string, detail: boolean, now:
       const rows = { games } as StoredRows;
       for (const table of TABLES) if (table !== "games") rows[table] = await read(table);
       state.data = dataFromRows(rows);
+      acceptStoredFinal(state);
     } else if (stored.header) state.data.header = stored.header;
     return { state, lifecycle: stored.lifecycle };
   });

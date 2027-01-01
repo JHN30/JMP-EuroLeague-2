@@ -18,7 +18,9 @@ export type SourceState = {status:'waiting'|'ok'|'empty'|'error'|'blocked';check
 /** Scheduled start and the time polling opens (ISO, UTC); `opensAt` is the start minus the opening lead. */
 /** home/away: club codes from the season schedule, when it lists both; tvCodes and names: the season's display codes and team names likewise; capacity: the venue's seats, when listed; round and venue: the round number and venue name, when listed; crests: home then away crest image URLs from the season's clubs list (absolute https, or "" for a side without one), only when at least one side has one. */
 export type GameSchedule = {start:string;opensAt:string;home?:string;away?:string;tvCodes?:[string,string];names?:[string,string];capacity?:number;round?:number;venue?:string;crests?:[string,string];shortNames?:[string,string]};
-export type GameState = {schedule?:GameSchedule;key:string;season:string;game:string;mode:GameMode;revision:number;sourceTime:string;phase:'waiting'|'pregame'|'in-progress'|'finalizing'|'final';sources:Record<Endpoint,SourceState>;data:Partial<EndpointData>;halted:boolean};
+/** What has been read for one confirmed result ("91-89"): the detail feeds, the attempts so far and when to try again (epoch ms). */
+export type FinalCapture = {result:string;sources:Endpoint[];attempts:number;retryAt:number};
+export type GameState = {capture?:FinalCapture;schedule?:GameSchedule;key:string;season:string;game:string;mode:GameMode;revision:number;sourceTime:string;phase:'waiting'|'pregame'|'in-progress'|'finalizing'|'final';sources:Record<Endpoint,SourceState>;data:Partial<EndpointData>;halted:boolean};
 export type GameMode = 'live'|'playback';
 /** Where a live game is in collection, separate from its feed phase: not open yet, polled, due without a slot, done after its correction window, or stopped at its maximum tracking time. */
 export type CollectionState = 'scheduled'|'collecting'|'excluded'|'finished'|'expired';

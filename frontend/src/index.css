@@ -945,9 +945,6 @@ button {
   opacity: 0.7;
 }
 .match-card-scorer {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
   opacity: 0.75;
 }
 .match-card-scorer b {

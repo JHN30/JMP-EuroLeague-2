@@ -40,6 +40,44 @@ test("Home tip-off times stay readable on narrow cards in both themes", async ({
   }
 });
 
+test("Latest scores keep points and blowout badges together with enlarged phone text", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: HEIGHT });
+  const scorers = [
+    { name: "Ward, Tyson", club: "OLY", opponent: "ASV" },
+    { name: "Strazel, Matthew", club: "EFS", opponent: "BAR" },
+    { name: "Papagiannis, Georgios", club: "MON", opponent: "VIR" },
+  ];
+  await serveHome(page, home => {
+    home.recent.games = scorers.map(({ name, club, opponent }, index) => ({
+      gameCode: index + 1, phaseCode: "RS", roundNumber: 1, played: true,
+      localTeam: { clubCode: club }, roadTeam: { clubCode: opponent },
+      localScore: 101, roadScore: 75, topScorers: { local: { personName: name, points: 19 } },
+    }));
+  });
+  await page.goto("/2026/home");
+  const rows = page.locator("#latest-scores-list .result-row");
+  await expect(rows).toHaveCount(scorers.length);
+  await page.evaluate(() => document.fonts.ready);
+  const names = rows.locator(".match-card-scorer .truncate");
+  await expect(names).toHaveCount(scorers.length);
+  expect(await names.evaluateAll(els => els.every(el => el.scrollWidth <= el.clientWidth))).toBe(true);
+  await page.addStyleTag({ content: ":root { font-size: 22px; } * { transition: none !important; }" });
+  expect(await names.last().evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
+
+  for (const [index, { name, club }] of scorers.entries()) {
+    const row = rows.nth(index);
+    const [last, first] = name.split(", ");
+    await expect(row).toHaveAccessibleName(new RegExp(`${first} ${last}`));
+    await expect(row.getByText(`${club} 19 PTS`, { exact: true })).toBeVisible();
+    const points = await row.getByText("19 PTS", { exact: true }).boundingBox();
+    const badge = await row.getByText("Blowout +26", { exact: true }).boundingBox();
+    expect(Math.abs(points.y + points.height / 2 - badge.y - badge.height / 2)).toBeLessThan(2);
+    expect(points.x + points.width).toBeLessThanOrEqual(badge.x);
+    const footer = row.locator(".match-card-foot");
+    expect(await footer.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  }
+});
+
 test("Home shortcuts focus each section below the sticky header on phones", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 800 });
   await page.goto("/2026/home");

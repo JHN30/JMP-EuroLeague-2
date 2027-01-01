@@ -44,7 +44,7 @@ function ResultRow({ game, racePositions, seasonCode }) {
         </span>
         <Team team={game.roadTeam} won={awayWon} />
       </div>
-      <div className="match-card-foot mt-1 flex flex-wrap items-center justify-center gap-x-2 text-xs empty:hidden">
+      <div className="match-card-foot mt-1 flex w-fit max-w-full flex-wrap items-center justify-center gap-x-1 self-center text-xs empty:hidden sm:gap-x-2">
         <ResultFooter game={game} racePositions={racePositions} />
       </div>
     </Link>
@@ -92,7 +92,7 @@ function resultTag(game, racePositions) {
   return { text, spoken: details.length ? `${heading}: ${details.join(", ")}` : heading, tone: upset ? "upset" : "" };
 }
 
-// A result's last line: its top scorer (the surname, the full name in the tooltip and for screen readers) and its tag.
+// The surname can shrink to an ellipsis before the tag wraps. Keep the full name in the tooltip and for screen readers.
 function ResultFooter({ game, racePositions }) {
   if (isForfeit(game)) return <span className="match-card-tag">Forfeit</span>;
   const { scorer = null, team = null } = topScorer(game) ?? {};
@@ -102,9 +102,10 @@ function ResultFooter({ game, racePositions }) {
   return (
     <>
       {scorer ? (
-        <span className="match-card-scorer" title={`Top scorer: ${full} (${club}), ${scorer.points} points`}>
-          <span aria-hidden="true">
-            {nameParts(scorer.personName ?? scorer.personKey).last || full} {teamCode(team)} <b>{scorer.points} PTS</b>
+        <span className="match-card-scorer max-w-max flex-1" title={`Top scorer: ${full} (${club}), ${scorer.points} points`}>
+          <span aria-hidden="true" className="grid grid-cols-[minmax(1em,1fr)_auto] gap-[0.25em]">
+            <span className="truncate">{nameParts(scorer.personName ?? scorer.personKey).last || full}</span>
+            <span className="whitespace-nowrap">{teamCode(team)} <b>{scorer.points} PTS</b></span>
           </span>
           <span className="sr-only">Top scorer: {full} ({club}), {scorer.points} points</span>
         </span>
